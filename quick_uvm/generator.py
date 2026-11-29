@@ -4,6 +4,7 @@ Generator — orchestrates Jinja2 rendering and output file management.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -15,7 +16,7 @@ import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
-from .merger import MergeError, merge
+from .merger import MergeError, merge, section_fingerprints
 from .models import AgentConfig, InstanceView, ProjectConfig, ScoreboardSpec, TestConfig
 
 # ---------------------------------------------------------------------------
@@ -114,6 +115,59 @@ def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
     return files, incdirs
 
 
+# The record of what was generated inside each marked section, kept next to the
+# generated files (see `merger.merge`): {output file: {section: fingerprint}}.
+SECTIONS_RECORD = "quickuvm_sections.json"
+_SECTIONS_ABOUT = (
+    "QuickUVM: fingerprints of the body it generated inside each marked "
+    "(pragma) section. Keep this file with the generated files: it is what tells "
+    "a body you edited from one that was generated and is safe to refresh."
+)
+
+
+def read_sections_record(output_dir: Path) -> dict[str, dict[str, str]] | None:
+    """The record kept in *output_dir*, or None when there is none (an output
+    folder of an older QuickUVM) or it cannot be read — then nothing is known,
+    and every body that differs from the new default is kept, as before."""
+    path = Path(output_dir) / SECTIONS_RECORD
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        return None
+    return {
+        str(name): {str(k): str(v) for k, v in sections.items()}
+        for name, sections in files.items()
+        if isinstance(sections, dict)
+    }
+
+
+def _write_sections_record(output_dir: Path, files: dict[str, dict[str, str]]) -> None:
+    """Write the record (sorted, no timestamp: it must regenerate byte-identical)."""
+    # Only bodies that WERE generated: an empty section has nothing to refresh,
+    # and most sections are empty hooks — the record stays a short file.
+    kept = {}
+    for name in sorted(files):
+        marked = {k: v for k, v in files[name].items() if v}
+        if marked:
+            kept[name] = marked
+    text = (
+        json.dumps(
+            {"about": _SECTIONS_ABOUT, "version": 1, "files": kept},
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    path = Path(output_dir) / SECTIONS_RECORD
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
 def _next_backup_path(path: Path) -> Path:
     """Return the first free rolling backup path ``<file>.bak.<N>``.
 
@@ -141,6 +195,12 @@ class Generator:
         # emitted RELATIVE to it (Cadence -F). None for list/status/dry-run without
         # an -o → the absolute path from the manifest is used as-is.
         self._output_dir: Path | None = None
+        # What the last generate_all did with GENERATED section bodies, for the
+        # caller to report: (kind, path, section), kind = refreshed | stale |
+        # dropped (merger.MergeResult) — and the bodies (path, section) kept in
+        # a folder that has no record of what was generated in them.
+        self.section_notes: list[tuple[str, str, str]] = []
+        self.untracked_sections: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------------
     # Build the ordered list of files to generate
@@ -1035,10 +1095,15 @@ class Generator:
         dry_run: bool = False,
         allow_drop: bool = False,
         backup: bool = True,
+        generated_before: dict[str, str] | None = None,
     ) -> tuple[str, str]:
         """Write *content* to *output_path*, merging user sections if the
         file already exists.  Returns (status, output_path_str) where
         status is one of 'created', 'updated', 'unchanged'.
+
+        *generated_before* is the record of what was generated in this file's
+        sections last time (see :func:`~quick_uvm.merger.merge`); what the merge
+        did with it is appended to ``self.section_notes``.
 
         Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
         written (unless *backup* is False), keeping every prior version so any
@@ -1046,8 +1111,27 @@ class Generator:
         :class:`~quick_uvm.merger.MergeError` if the merge would be unsafe and
         *allow_drop* is False.
         """
-        result = merge(output_path, content, allow_drop=allow_drop)
+        result = merge(
+            output_path,
+            content,
+            allow_drop=allow_drop,
+            generated_before=generated_before,
+        )
         merged = result.text
+        for kind, names in (
+            ("refreshed", result.refreshed),
+            ("stale", result.stale),
+            ("dropped", result.dropped),
+        ):
+            self.section_notes.extend((kind, str(output_path), n) for n in names)
+        if generated_before is None:
+            # Ambiguous only where QuickUVM generates a body: there the one on
+            # disk may be an older generated body. Code in a hook that is
+            # generated empty is plainly the user's.
+            fresh = section_fingerprints(content)
+            self.untracked_sections.extend(
+                (str(output_path), n) for n in result.preserved if fresh.get(n)
+            )
 
         self._check_clocks_are_connected(output_path, merged)
 
@@ -1114,16 +1198,36 @@ class Generator:
         results: list[tuple[str, str]] = []
         self._output_dir = Path(output_dir)
         only_set = {only} if isinstance(only, str) else (set(only) if only else None)
-        for spec in self.files_to_generate():
-            if only_set is not None and spec.output not in only_set:
-                continue
-            content = self.render(spec)
-            status, path = self._write(
-                output_dir / spec.output,
-                content,
-                dry_run,
-                allow_drop=allow_drop,
-                backup=backup,
-            )
-            results.append((status, path))
+        # What was generated in each marked section last time: it is what lets an
+        # untouched generated body follow the configuration (merger.merge).
+        before = read_sections_record(Path(output_dir))
+        record: dict[str, dict[str, str]] = dict(before or {})
+        self.section_notes = []
+        self.untracked_sections = []
+        specs = self.files_to_generate()
+        try:
+            for spec in specs:
+                if only_set is not None and spec.output not in only_set:
+                    continue
+                content = self.render(spec)
+                status, path = self._write(
+                    output_dir / spec.output,
+                    content,
+                    dry_run,
+                    allow_drop=allow_drop,
+                    backup=backup,
+                    generated_before=(
+                        None if before is None else before.get(spec.output, {})
+                    ),
+                )
+                record[spec.output] = section_fingerprints(content)
+                results.append((status, path))
+        finally:
+            # Also after a refused merge: the record must describe the files that
+            # WERE written. A file this configuration no longer generates leaves
+            # it (with `--only` too: the set of files is the configuration's).
+            if not dry_run and (results or before is not None):
+                produced = {spec.output for spec in specs}
+                record = {n: s for n, s in record.items() if n in produced}
+                _write_sections_record(Path(output_dir), record)
         return results

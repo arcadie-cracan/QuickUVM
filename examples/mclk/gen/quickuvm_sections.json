@@ -1,0 +1,29 @@
+{
+  "about": "QuickUVM: fingerprints of the body it generated inside each marked (pragma) section. Keep this file with the generated files: it is what tells a body you edited from one that was generated and is safe to refresh.",
+  "files": {
+    "clkgen.sv": {
+      "clock_generator": "017240fd35661ade"
+    },
+    "io_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "mclk.sv": {
+      "dut_logic": "8e72e5da5499ed3e"
+    },
+    "mclk_io_sb_reference_model.svh": {
+      "prediction_logic": "7afaa121fdec445b"
+    },
+    "mclk_sys_sb_reference_model.svh": {
+      "prediction_logic": "60fd58aadaec9977"
+    },
+    "sys_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "tb_top.sv": {
+      "dut_connections": "bb20177fc039e4bd",
+      "reset_generator_rst_io_n": "96aee7b5d2ad514a",
+      "reset_generator_rst_sys_n": "fdf25075b605aaa4"
+    }
+  },
+  "version": 1
+}

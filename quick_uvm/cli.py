@@ -11,7 +11,7 @@ import click
 import yaml
 
 from . import __version__
-from .generator import Generator
+from .generator import SECTIONS_RECORD, Generator, read_sections_record
 from .merger import MergeError, analyze
 from .models import ProjectConfig
 
@@ -27,6 +27,36 @@ def _status_icon(status: str) -> str:
         "unchanged": "[ ]",
         "dry-run": "[?]",
     }.get(status, status)
+
+
+def _echo_section_notes(gen: Generator) -> None:
+    """Say what the merge did with generated section bodies (see merger.merge)."""
+    notes = gen.section_notes
+    if notes:
+        click.echo("")
+    for kind, path, name in notes:
+        where = f'{Path(path).name}: section "{name}"'
+        if kind == "refreshed":
+            click.echo(f"  [=]  {where} follows the configuration (never edited)")
+        elif kind == "dropped":
+            click.echo(f"  [=]  {where} is gone with its generated body (never edited)")
+        else:
+            click.echo(
+                f"  [!]  {where} is kept as you edited it, but what QuickUVM "
+                "generates there has changed — review it, or empty the section "
+                "and generate again to take the new content",
+                err=True,
+            )
+    if gen.untracked_sections:
+        kept = ", ".join(f"{Path(p).name}:{n}" for p, n in gen.untracked_sections)
+        click.echo(
+            f"\n  [!]  kept as found: {kept}. This output folder has no record "
+            f"of what QuickUVM generated in its sections ({SECTIONS_RECORD}), so "
+            "a body generated for an older configuration cannot be told from "
+            "one you edited — compare these with a fresh generation if the "
+            "configuration has changed. The record is kept from now on.",
+            err=True,
+        )
 
 
 def _load_config(config: str) -> ProjectConfig:
@@ -137,6 +167,8 @@ def generate(
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
+
+    _echo_section_notes(gen)
 
     if not dry_run:
         created = sum(1 for s, _ in results if s == "created")
@@ -444,11 +476,16 @@ def status(config: str, output: str | None) -> None:
     gen._output_dir = out_dir  # F2': relative -F path for referenced VIP filelists
 
     any_findings = False
+    record = read_sections_record(out_dir)
     for spec in gen.files_to_generate():
         dest = out_dir / spec.output
         if not dest.exists():
             continue
-        st = analyze(dest, gen.render(spec))
+        st = analyze(
+            dest,
+            gen.render(spec),
+            None if record is None else record.get(spec.output, {}),
+        )
         if st is None or st.clean:
             continue
         any_findings = True
@@ -461,6 +498,16 @@ def status(config: str, output: str | None) -> None:
             notes.append(f"ORPHANED (will be LOST): {', '.join(st.orphaned)}")
         if st.user_modified:
             notes.append(f"user-modified: {', '.join(st.user_modified)}")
+        if st.stale:
+            notes.append(
+                "user-modified, and the generated content has changed since "
+                f"(review): {', '.join(st.stale)}"
+            )
+        if st.refreshable:
+            notes.append(
+                "generated content, never edited (regen will refresh): "
+                f"{', '.join(st.refreshable)}"
+            )
         if st.structure_changed:
             notes.append("out-of-band edits to generated region (regen will overwrite)")
         click.echo(f"  {spec.output}")
