@@ -1,5 +1,8 @@
 // Top (subsystem) run filelist (H1). Run from this gen/ directory:
-//   xrun -uvm -access +rwc -f run.f +UVM_TESTNAME={{ tests[0].name }}
+//   xrun -uvm -access +rwc -f run.f +UVM_TESTNAME={{ tests[0].name if tests else dut.name ~ '_base_test' }}
+{% if not tests %}
+//   (no `tests:` declared: the base test builds the env and starts no sequence)
+{% endif %}
 -timescale 1{{ timescale_unit }}/1{{ timescale_unit }}
 -top {{ top_name }}
 +incdir+.

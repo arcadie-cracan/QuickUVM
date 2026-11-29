@@ -96,8 +96,8 @@ Axes: **MA** ≥2 agents (flat) · **RE** `replicas` · **IN** `instances`/`para
 |      | RE | IN | SU | BA | MC | IO | RS | PR | RR | WI | OO | RC | RM | PB | VP | CV | RG |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **MA** | 🚫 | 🚫 | · | · | ✅ | ✅ | ✅ | · | · | · | ✅ | · | ✅ | · | · | ✅ | ✅ |
-| **RE** |    | 🚫ᵗ | · | 🚫 | 🚫 | 🚫 | ⚠¹ | ✅ | · | 🚫 | 🚫 | 🚫 | · | · | · | 🚫 | ✅ |
-| **IN** |    |    | · | 🚫 | 🚫 | · | 🚫 | · | · | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | · | 🚫 | · |
+| **RE** |    | 🚫ᵗ | 🚫 | 🚫 | 🚫 | 🚫 | ⚠¹ | ✅ | · | 🚫 | 🚫 | 🚫 | · | · | ⚠⁶ | 🚫 | ✅ |
+| **IN** |    |    | 🚫 | 🚫 | 🚫 | · | 🚫 | · | · | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | · | 🚫 | · |
 | **SU** |    |    |    | ✅ | ⚠² | · | · | · | · | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | · | 🚫 |
 | **BA** |    |    |    |    | · | · | 🚫 | · | · | · | · | · | · | · | · | · | · |
 | **MC** |    |    |    |    |    | ✅ | ✅ | · | · | · | · | · | · | · | · | · | ✅ |
@@ -122,7 +122,9 @@ must not be a non-proactive responder (the sequencer-clobber trap); a hybrid is
 exempt. ⁴ `proactive` + `request_ready` both require `respond: on_request`, so they
 can co-exist — probe-verified during the schema audit, no committed example yet.
 ⁵ rich coverage entries are fence-*permitted* on a VIP (the covergroup ships in the
-agent package; unit-tested) — no committed example yet.
+agent package; unit-tested) — no committed example yet. ⁶ a `kind: vip` with
+`replicas` generates (agent packages, no env package), but nothing generated can
+consume it yet: a by-reference consumer is packaged, and `replicas` is flat-only.
 
 ### Proven compositions (each cell's citation)
 
@@ -145,12 +147,14 @@ agent package; unit-tested) — no committed example yet.
 ### The wall annotations (what each 🚫 says, condensed)
 
 - **replicas**: sole agent · no multi-clock · no inouts · no coverage collectors ·
-  plain single-stream scoreboard only · no `language: c` · *(theorem)* no
-  instances/parameters.
+  plain single-stream scoreboard only · no `language: c` · flat layout only (so no
+  `kind: selftest`, no by-reference consumer) · not as a composed block ·
+  *(theorem)* no instances/parameters.
 - **instances**: single-agent bench · no responder · no analysis customization
   (window/OoO/rich coverage) · no `language: c` · no parameterized RAL bus agent ·
-  no probes · no multi-clock.
+  no probes · no multi-clock · flat layout only · not as a composed block.
 - **subenvs**: no register model (top or child) · no regress · no probes ·
+  no replicated/instanced child block ·
   composition scoreboards are in-order two-stream SV (no window/OoO/DPI).
 - **boundary agents**: no responder shape · no parameters/instances/replicas ·
   top level only.

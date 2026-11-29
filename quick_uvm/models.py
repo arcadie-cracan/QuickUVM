@@ -3650,6 +3650,18 @@ class ProjectConfig(_SchemaModel):
                     f"subenv '{s.name}': a NESTED subsystem may not declare "
                     f"boundary agents (this slice) — only the top level may."
                 )
+            # Every composed block is emitted as an ENV PACKAGE, whatever its own
+            # `layout` says -- and that package has no per-instance branch (#125);
+            # the subsystem top also wires ONE interface per agent, so the array
+            # would not even be connected. Fail closed rather than exit 0.
+            if child.instance_views:
+                raise ValueError(
+                    f"subenv '{s.name}': block '{child.dut.name}' uses agent "
+                    f"`replicas`/`instances`, which a composition does not carry yet "
+                    f"— a composed block is emitted as an env package (no "
+                    f"per-instance scoreboards there) and the subsystem top wires "
+                    f"one interface per agent. Verify it in its own flat bench."
+                )
             if not child.dut.combinational:
                 # Clocked child (a registered, typically external-reset block): the
                 # subenv tb_top generates a per-leaf clock + reset with pathname-
@@ -4056,6 +4068,21 @@ class ProjectConfig(_SchemaModel):
                         f"out-of-order one is flattened per-instance, dropping its "
                         f"customization."
                     )
+        # The packaged env package (env_pkg.sv.j2) knows the single scoreboard and
+        # the declared set, not the per-instance one: it would include files that
+        # are not generated and leave the generated ones included by nothing (exit
+        # 0, #125). `instances` has the same fence. A VIP emits no env package, so
+        # it is not concerned. A `subenvs` top is packaged by rule and is left to
+        # `validate_agents`, whose boundary-agent message is the specific one; a
+        # replicated CHILD is refused in `validate_subenv_composition`.
+        if self.layout != "flat" and not self.is_vip and not self.subenvs:
+            raise ValueError(
+                f"`replicas` (agent '{ca.name}') is supported on the default "
+                f"`layout: flat` only — the packaged env package does not yet thread "
+                f"the per-instance scoreboards. That rules out `kind: selftest` and a "
+                f"bench that consumes the agent by reference (`from_vip`), which are "
+                f"packaged."
+            )
         return self
 
     @model_validator(mode="after")
