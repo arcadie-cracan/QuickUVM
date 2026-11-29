@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Legal configurations that did not produce a bench
+
+- **A composition with `tests: []` generates** (#124). `tests: []` is a legal
+  configuration, and on a bench with `subenvs` `generate` crashed with a Jinja
+  traceback (`list object has no element 0`): the comment at the head of the
+  subsystem `run.f` named `tests[0]`. With no test declared it now names
+  `<dut>_base_test` — the one test class that is generated; it builds the env and
+  starts no sequence, and the comment says so. With a test declared the output is
+  unchanged.
+- **`replicas` / `instances` where the env is packaged are refused** (#125). The
+  packaged env package (`<dut>_env_pkg.sv`) knows the single scoreboard and the
+  declared set, not the per-instance one: it included files that are not generated
+  (four, with at most one declared scoreboard) and left the per-instance files
+  that ARE generated included by nothing — exit 0. This is read from the generated
+  includes; no simulator was run. Two routes reached it, and both are now
+  validation errors:
+  - `replicas` on `layout: packaged`. That covers `kind: selftest` and a bench that
+    consumes the agent by reference (`from_vip`), which are packaged. Agent
+    `instances` already had a fence of this kind.
+  - a block with `replicas` or `instances` composed under `subenvs`: every composed
+    block is emitted as an env package, whatever its own `layout` says, and the
+    subsystem top wired a single interface for the whole array.
+
+  **These refuse configurations that used to exit 0.** A `kind: vip` with `replicas`
+  is not refused — it emits agent packages and no env package — but nothing
+  generated can consume it yet: a by-reference consumer is packaged.
+- **Locked against the output**: for the top configuration of every example
+  directory, every `` `include`` in a generated file names a generated file, every
+  generated `.svh` is included by something, and every generated `.sv` / `.c` is
+  named in a generated filelist.
+
 ## 1.3.0 — 2026-11-28
 
 One change since 1.2.0: `quick-uvm resolve` now answers by the bench's shape. Its
