@@ -5517,8 +5517,8 @@ class ProjectConfig(_SchemaModel):
             # its own `vseq:` / `sequence:`, the top sequence, or — the automatic
             # sequence off — a boundary agent's default sequence. Not reported on a
             # flat bench, where the test template decides by itself.
-            for entry, t in zip(tests, self.tests):
-                entry["starts"] = self.subsystem_test_start(t)[0]
+            for test_entry, t in zip(tests, self.tests):
+                test_entry["starts"] = self.subsystem_test_start(t)[0]
             # the composition's own rules: `<top>_vseq` is generated at every level
             # (with or without boundary agents, whatever `auto_virtual_sequences`
             # says — a parent composition starts it), in the mode `auto_vseq_mode`
