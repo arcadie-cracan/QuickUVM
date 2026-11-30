@@ -98,8 +98,8 @@ what changes is the output of configurations that used one of these.
 
 **Known, and not changed here**
 
-- A subsystem top's boundary agents have no reset, and start driving at the first
-  `clk` edge, while every clocked block is held in reset for five edges of its own
+- (#145) A subsystem top's boundary agents have no reset, and start driving at the
+  first `clk` edge, while every clocked block is held in reset for five edges of its own
   clock. A test that only runs a short boundary sequence can end before the blocks
   leave reset (the simulated `sequence:` test ended at 35 ns, the blocks' resets are
   released after 45), and a scoreboard from a boundary agent to a clocked block's
