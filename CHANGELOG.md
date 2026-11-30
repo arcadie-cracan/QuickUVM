@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-11-30
+
+Three changes since 1.3.0, each about a bench doing what its configuration says.
+`generate` over an existing output folder lets a generated section body follow the
+configuration when it was never edited — one new file in every output folder,
+`quickuvm_sections.json`. A subsystem top (`subenvs`) does six things it used to accept
+and ignore. And two legal configurations that produced no bench do. **Several
+configurations that exited 0 are now refused**, each listed where it is introduced;
+`quick-uvm resolve` and the VIP manifest (`.qvip`) each gain a key, so a tool that
+reads either should be checked against this section. The schema is untouched — no
+key was added, removed or changed its meaning.
 
 ### Regeneration: a generated section body follows the configuration
 
@@ -119,7 +129,8 @@ what changes is the output of configurations that used one of these.
   - `sim: {bender: true}` on a packaged bench or a subsystem. It was already refused,
     by a bare exception out of `generate`, `list` and `manifest`.
 - **New refusals at `generate`**, about what is already in the output folder
-  (nothing is written, nothing is deleted):
+  (nothing is deleted; the first stops before any file is written, the second leaves
+  the top as it was):
   - a generated copy of a `from_vip` agent's files next to the bench — see
     "Upgrading" below;
   - `clk` declared or driven twice in a subsystem's top.
