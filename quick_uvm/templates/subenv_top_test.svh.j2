@@ -5,6 +5,26 @@
 // Author:   {{ project.author }}
 // SPDX-License-Identifier: MIT
 //----------------------------------------------------------------------
+{# What the test starts — the flat bench's order (test.svh.j2), on a subsystem top
+   (#141: every test started `<top>_vseq`, whatever it named):
+     1. its `vseq:` — a declared virtual sequence, or `<top>_vseq` by name;
+     2. its `sequence:` — one library sequence of a boundary agent;
+     3. `<top>_vseq`, the conductor of every block's stimulus;
+     4. with `auto_virtual_sequences: false`: the default sequence of the first
+        boundary agent that sends stimulus (validation makes sure there is one). #}
+{% if test.vseq %}
+{% set seq_type = test.vseq %}
+{% set seq_start = 'e.vsqr' %}
+{% elif test.sequence %}
+{% set seq_type = test.sequence.name %}
+{% set seq_start = 'e.' ~ test.sequence.agent ~ '_agnt.sqr' %}
+{% elif tests_start_top_vseq %}
+{% set seq_type = dut.name ~ '_vseq' %}
+{% set seq_start = 'e.vsqr' %}
+{% else %}
+{% set seq_type = stimulus_primary.default_seq_name %}
+{% set seq_start = 'e.' ~ stimulus_primary.name ~ '_agnt.sqr' %}
+{% endif %}
 
 class {{ test.name }} extends {{ dut.name }}_base_test;
   `uvm_component_utils({{ test.name }})
@@ -20,12 +40,15 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
   endfunction
 
   task run_phase(uvm_phase phase);
-    {{ dut.name }}_vseq seq;
-    seq = {{ dut.name }}_vseq::type_id::create("seq");
+    {{ seq_type }} seq;
+    seq = {{ seq_type }}::type_id::create("seq");
+{% if test.sequence and test.sequence.count %}
+    seq.count = {{ test.sequence.count }};   // per-test count override (S2)
+{% endif %}
     //----------------------------------------------------
     phase.raise_objection(this);
-    `uvm_info("{{ test.name }}", "about to start {{ dut.name }}_vseq", UVM_FULL)
-    seq.start(e.vsqr);
+    `uvm_info("{{ test.name }}", "about to start {{ seq_type }}", UVM_FULL)
+    seq.start({{ seq_start }});
     // pragma quickuvm custom run_phase_additional begin
     // pragma quickuvm custom run_phase_additional end
     phase.drop_objection(this);

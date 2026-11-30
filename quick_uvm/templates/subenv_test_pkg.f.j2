@@ -5,7 +5,14 @@
 -f {{ pkg }}.f
 {% endfor %}
 {% for agent in boundary_agents %}
+{% if agent.is_reference %}
+// F2' — boundary agent '{{ agent.name }}' is consumed BY REFERENCE from an external
+// VIP. Its package is NOT regenerated here; chain the VIP's own filelist with -F
+// (paths resolve relative to that file's directory).
+-F {{ agent_ref_filelists[agent.name] }}
+{% else %}
 -f {{ agent.name }}_pkg.f
+{% endif %}
 {% endfor %}
 // Extra top test sources (preserved on regen):
 // pragma quickuvm custom test_pkg_extra_files begin

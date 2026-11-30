@@ -133,6 +133,19 @@ def _next_backup_path(path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+# The `sim:` block's vendor wrappers: tool -> (template, output file).
+_SIM_WRAPPERS = {
+    "xcelium": ("sim_xcelium.sh.j2", "sim_xcelium.sh"),
+    "vcs": ("sim_vcs.sh.j2", "sim_vcs.sh"),
+    "questa": ("sim_questa.sh.j2", "sim_questa.sh"),
+}
+
+_BENDER_FLAT_ONLY = (
+    "sim.bender currently supports only `layout: flat` — the "
+    "packaged layout's multi-package source graph is a follow-up."
+)
+
+
 class Generator:
     def __init__(self, config: ProjectConfig) -> None:
         self.config = config
@@ -284,6 +297,34 @@ class Generator:
             # no scoreboard checks (empty unless >=2 stimulus agents AND no
             # `analysis:` block — byte-identical for every committed example).
             "unchecked_agents": cfg.unchecked_stimulus_agents,
+            # compile.f.j2 is shared with the subsystem top, which has no DUT stub
+            "is_subsystem": False,
+        }
+
+    def _sim_core_specs(self, ctx: dict) -> list[FileSpec]:
+        """The `sim:` block's files that every bench shape gets: the portable core
+        `compile.f` and one thin wrapper per requested tool. Shared by the flat
+        bench and the subsystem top (#143: a subsystem's `sim:` block validated and
+        produced none of them)."""
+        specs = [FileSpec("compile.f.j2", "compile.f", ctx)]
+        for tool in self.config.sim.tools:
+            template, out = _SIM_WRAPPERS[tool]
+            specs.append(FileSpec(template, out, ctx))
+        return specs
+
+    def _agent_ref_filelists(self) -> dict[str, str]:
+        """F2' — each referenced VIP's package filelist, RELATIVE to the output dir
+        (where the consumer's filelists live, so Cadence `-F` resolves it). Absolute
+        fallback when no output dir is known. Empty for a bench that references
+        none. One rule for the flat bench and for a subsystem top's boundary
+        agents (#142)."""
+        return {
+            a.name: (
+                _filelist_path(os.path.relpath(a.ref_filelist, self._output_dir))
+                if self._output_dir and a.ref_filelist
+                else a.ref_filelist
+            )
+            for a in self.config.referenced_agents
         }
 
     def files_to_generate(self, subenv: bool = False) -> list[FileSpec]:
@@ -361,17 +402,7 @@ class Generator:
             else None
         )
         base_ctx["sb_window"] = _sole_sb.window if _sole_sb is not None else None
-        # F2' — each referenced VIP's package filelist, RELATIVE to the output dir
-        # (where the consumer's filelists live, so Cadence `-F` resolves it). Absolute
-        # fallback when no output dir is known. Empty for an ordinary bench.
-        base_ctx["agent_ref_filelists"] = {
-            a.name: (
-                _filelist_path(os.path.relpath(a.ref_filelist, self._output_dir))
-                if self._output_dir and a.ref_filelist
-                else a.ref_filelist
-            )
-            for a in cfg.referenced_agents
-        }
+        base_ctx["agent_ref_filelists"] = self._agent_ref_filelists()
         base_ctx["is_selftest"] = cfg.is_selftest
 
         # DUT stub — ALL agents' ports deduped by name (first occurrence wins), so the
@@ -623,15 +654,7 @@ class Generator:
         # (byte-identical). The portable core is always emitted when `sim:` is
         # present; each requested vendor gets its thin wrapper.
         if cfg.sim is not None:
-            specs.append(FileSpec("compile.f.j2", "compile.f", base_ctx))
-            wrappers = {
-                "xcelium": ("sim_xcelium.sh.j2", "sim_xcelium.sh"),
-                "vcs": ("sim_vcs.sh.j2", "sim_vcs.sh"),
-                "questa": ("sim_questa.sh.j2", "sim_questa.sh"),
-            }
-            for tool in cfg.sim.tools:
-                template, out = wrappers[tool]
-                specs.append(FileSpec(template, out, base_ctx))
+            specs.extend(self._sim_core_specs(base_ctx))
 
             # Bender.yml — the composable-package / long-tail path (opt-in). Bender
             # needs actual file PATHS (not a `-f` reference), so the referenced RTL
@@ -639,10 +662,7 @@ class Generator:
             # vsim/vcs/verilator/vivado/flist (no native xcelium — use sim_xcelium.sh).
             if cfg.sim.bender:
                 if cfg.layout != "flat":
-                    raise ValueError(
-                        "sim.bender currently supports only `layout: flat` — the "
-                        "packaged layout's multi-package source graph is a follow-up."
-                    )
+                    raise ValueError(_BENDER_FLAT_ONLY)
                 # the TB sources QuickUVM owns, in compile-order (package,
                 # interfaces, clkgen, [probe if], top) — the set compile.f pulls
                 # via `-f pkg.f`.
@@ -834,9 +854,20 @@ class Generator:
             # driven-but-unchecked shape — the env raises UNCHECKED_AGENT for each.
             # ONE rule, in the model, read here and by `resolved()` (#121).
             "unchecked_boundary": cfg.unchecked_boundary_agents,
-            # env_vseq_base.svh.j2 (reused) reads these; a top vseq is virtual-only.
+            # the FLAT templates' key, kept empty: nothing here is the flat bench's
+            # "explicit ones or the auto default" list. A level's own virtual-
+            # sequence layer is always there (`<name>_vseq`, the conductor of the
+            # blocks' stimulus), and what the config DECLARES comes on top of it:
             "virtual_sequences": [],
             "auto_vseq": f"{name}_vseq",
+            # #126 / #141 — what the config says about sequences is rendered, as on
+            # a flat bench: the mode of `<name>_vseq`, and what a test with no
+            # selector starts (`<name>_vseq`, or — `auto_virtual_sequences: false`
+            # — the first boundary stimulus agent's default sequence). The declared
+            # virtual sequences are emitted by `_subenv_env_classes`.
+            "auto_vseq_mode": cfg.auto_vseq_mode,
+            "tests_start_top_vseq": cfg.auto_virtual_sequences,
+            "stimulus_primary": cfg.stimulus_primary,
         }
         return ctx, xsbs
 
@@ -881,6 +912,19 @@ class Generator:
         )
         specs.append(FileSpec("env_vseq_base.svh.j2", f"{name}_base_vseq.svh", ctx))
         specs.append(FileSpec("subenv_top_vseq.svh.j2", f"{name}_vseq.svh", ctx))
+        # the DECLARED virtual sequences of this level: the flat bench's template,
+        # which fits as it is — `<name>_base_vseq` and the `<agent>_sqr` handles of
+        # this level's virtual sequencer are what it reads (#126: they were given
+        # no file, at any level)
+        for vseq in cfg.virtual_sequences:
+            specs.append(
+                FileSpec(
+                    "env_vseq.svh.j2",
+                    f"{vseq.name}.svh",
+                    {**ctx, "vseq": vseq},
+                    f"vseq:{vseq.name}",
+                )
+            )
         return specs
 
     def _subenv_composition_files(self) -> list[FileSpec]:
@@ -911,9 +955,13 @@ class Generator:
         # 1b. H2 — BOUNDARY agents: the top's own agents, generated exactly like a
         # flat packaged bench's (same specs, same ctx builder), so an agent's files
         # are byte-identical whether it lives on a flat bench or a subsystem top.
-        if cfg.agents:
+        # `generated_agents`, as on the flat bench: an agent consumed BY REFERENCE
+        # (`from_vip`) is the VIP's source, never regenerated here — the top test
+        # package's filelist chains the VIP's own instead (#142: this loop walked
+        # `cfg.agents`, and the bench compiled a fresh skeleton of the VIP agent).
+        if cfg.generated_agents:
             flat_ctx = self._flat_base_ctx()
-            for agent in cfg.agents:
+            for agent in cfg.generated_agents:
                 specs.extend(self._agent_source_specs(agent, flat_ctx))
                 specs.extend(self._agent_seq_specs(agent, flat_ctx))
                 actx = {**flat_ctx, "agent": agent}
@@ -934,6 +982,15 @@ class Generator:
             "composition_levels": cfg.composition_levels,
             "leaf_env_pkgs": cfg.leaf_env_pkgs,
             "leaf_agent_pkgs": cfg.leaf_agent_pkgs,
+            "agent_ref_filelists": self._agent_ref_filelists(),
+            # what compile.f.j2 and the sim wrappers read (shared with the flat
+            # bench): a subsystem top has no DUT stub, no probe interface and — its
+            # scoreboards being SystemVerilog-only — no C reference model.
+            "sim": cfg.sim,
+            "is_subsystem": True,
+            "is_selftest": False,
+            "probes": [],
+            "reference_model": cfg.reference_model,
         }
         specs.append(FileSpec("clkgen.sv.j2", "clkgen.sv", ctx))
         specs.append(
@@ -949,6 +1006,13 @@ class Generator:
         specs.append(FileSpec("subenv_test_pkg.sv.j2", f"{top}_test_pkg.sv", ctx))
         specs.append(FileSpec("subenv_test_pkg.f.j2", f"{top}_test_pkg.f", ctx))
         specs.append(FileSpec("subenv_run.f.j2", "run.f", ctx))
+
+        # Multi-vendor sim filelists — the same opt-in core + wrappers as on a flat
+        # bench. Bender stays flat-only (a subsystem is packaged by construction).
+        if cfg.sim is not None:
+            if cfg.sim.bender:
+                raise ValueError(_BENDER_FLAT_ONLY)
+            specs.extend(self._sim_core_specs(ctx))
         return specs
 
     # ------------------------------------------------------------------

@@ -4767,6 +4767,42 @@ class ProjectConfig(_SchemaModel):
                 )
         # A test may name an explicit vsequence or the auto-default (<project>_vseq).
         valid_vseqs = vseq_names | ({self.auto_vseq_name} - {None})
+        if self.subenvs:
+            # A subsystem top ALWAYS has `<top>_vseq` — the conductor of every block's
+            # stimulus, whatever `auto_virtual_sequences` says and however many
+            # boundary agents there are — so a test may always name it, and a
+            # declared virtual sequence may not take its name (two classes, one
+            # file: the declared ones are generated next to it, #126).
+            top_vseq = f"{self.dut.name}_vseq"
+            if top_vseq in vseq_names:
+                raise ValueError(
+                    f"virtual_sequences: '{top_vseq}' is the subsystem top's own "
+                    f"virtual sequence (it starts every composed block's stimulus and "
+                    f"is always generated) — give the declared one another name. "
+                    f"Custom stimulus inside `{top_vseq}` goes in its "
+                    f"`vseq_body_pre` / `vseq_body_post` pragma regions."
+                )
+            valid_vseqs.add(top_vseq)
+            # `auto_virtual_sequences: false` means here what it means on a flat
+            # bench: a test that names nothing starts the default sequence of the
+            # first agent that sends stimulus, not the automatic virtual sequence.
+            # On a subsystem top that agent is a BOUNDARY agent; with none there is
+            # nothing for such a test to start (#141: the key used to be accepted
+            # and ignored — every test started `<top>_vseq`).
+            if not self.auto_virtual_sequences and self.stimulus_primary is None:
+                idle = [
+                    t.name for t in self.tests if t.vseq is None and t.sequence is None
+                ]
+                if idle:
+                    raise ValueError(
+                        f"`auto_virtual_sequences: false` on a subsystem top leaves "
+                        f"test{'s' if len(idle) > 1 else ''} {idle} with nothing to "
+                        f"start: a test that names no `vseq:` / `sequence:` then "
+                        f"starts the first boundary agent's default sequence, and "
+                        f"this top has no active boundary agent. Name `vseq: "
+                        f"{top_vseq}` on the test (the composed blocks' stimulus), or "
+                        f"leave `auto_virtual_sequences` on."
+                    )
         for t in self.tests:
             if t.vseq is not None and t.vseq not in valid_vseqs:
                 raise ValueError(
@@ -5184,7 +5220,8 @@ class ProjectConfig(_SchemaModel):
             per-instance scoreboards, each with the `owner` its files have in
             `manifest`.
           - a composition (`subenvs`): no implicit pair; the top virtual sequence
-            `<top>_vseq` is always generated, so it is always reported; `guards` are
+            `<top>_vseq` is always generated, so it is always reported, with its
+            `mode`; a declared virtual sequence is a class next to it; `guards` are
             the composition's (`unchecked_boundary_agents`). Only the TOP level is
             described: each block's env, guards and virtual sequences are its own
             config's answer, and a nested cluster's `<cluster>_vseq` is not listed.
@@ -5195,14 +5232,15 @@ class ProjectConfig(_SchemaModel):
         `wired: false` marks an entry that IS in the YAML, is accepted, and for which
         no component of that name is rendered -- reported because it was written,
         marked because presenting it as part of the bench would be the #121 lie
-        told about a declared entry. Three places, each read off the templates:
+        told about a declared entry. Two places, each read off the templates:
 
           - a scoreboard declared on a `replicas` bench (the env holds only the
             per-instance ones);
-          - a virtual sequence declared on a composition (the level's templates are
-            given none; only `<top>_vseq` exists);
           - a coverage entry on a VIP (its covergroup ships in the agent package;
             there is no env to hold a collector).
+
+        (A virtual sequence declared on a composition was the third until #126: it
+        is rendered now, and no longer marked.)
 
         NOT covered, known: the tests a `register_model` generates (`<dut>_reg_test`
         and one per `csr_tests` kind) are not listed under `tests`.
@@ -5312,13 +5350,19 @@ class ProjectConfig(_SchemaModel):
             tests, vseqs, guards = [], [], []
         elif self.subenvs:
             # the composition's own rules: `<top>_vseq` is generated at every level
-            # (with or without boundary agents), and the env warns about every
-            # active boundary agent no scoreboard names. A DECLARED virtual sequence
-            # is accepted here and not rendered: `_subenv_level_ctx` hands the
-            # templates an empty list.
-            for declared_vseq in vseqs:
-                declared_vseq["wired"] = False
-            vseqs.append({"name": f"{self.dut.name}_vseq", "origin": "inferred"})
+            # (with or without boundary agents, whatever `auto_virtual_sequences`
+            # says — a parent composition starts it), in the mode `auto_vseq_mode`
+            # names, and the env warns about every active boundary agent no
+            # scoreboard names. A DECLARED virtual sequence is rendered next to it
+            # (#126 — it used to be accepted and given no file, and was reported
+            # here as `wired: false`).
+            vseqs.append(
+                {
+                    "name": f"{self.dut.name}_vseq",
+                    "origin": "inferred",
+                    "mode": self.auto_vseq_mode,
+                }
+            )
             guards = [f"UNCHECKED_AGENT: {a}" for a in self.unchecked_boundary_agents]
         else:
             auto_vseq = self.auto_vseq_name

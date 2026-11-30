@@ -548,7 +548,10 @@ SAMPLES), and composition scoreboards accept the BARE agent name as source/monit
 agent's analysis port lives on the top env — empty handle chain). The top vseq drives
 active boundary agents concurrently with the blocks; the boundary agent's package is
 generated exactly like a flat packaged bench's (same specs + ctx, byte-identical
-however hosted). A boundary stimulus agent no cross-block scoreboard touches raises
+however hosted) — or, for a boundary agent consumed BY REFERENCE (`from_vip`), not
+generated at all: the top test package's filelist chains the VIP's own with `-F`, as a
+flat bench's env package does (#142). The top's interfaces sit on the shared `clk`,
+which the top declares and drives whatever the blocks are (#140). A boundary stimulus agent no cross-block scoreboard touches raises
 UNCHECKED_AGENT at elaboration (checking scales with stimulus). Fail-closed this
 slice: no responder / parameterized / replicated boundary agents; only the TOP level
 may declare them (a nested subsystem may not). Built + mutation-proved on

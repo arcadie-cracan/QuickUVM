@@ -488,10 +488,10 @@ def test_a_scoreboard_declared_on_replicas_is_reported_as_not_wired(tmp_path):
     assert "sbd" not in _declared_by(env)[0]
 
 
-def test_a_virtual_sequence_declared_on_a_composition_is_not_wired(tmp_path):
-    """Accepted, and rendered nowhere: the composition's templates are handed no
-    declared virtual sequence, only `<top>_vseq` exists. Reported -- it is in the
-    YAML -- and marked."""
+def test_a_virtual_sequence_declared_on_a_composition_is_wired(tmp_path):
+    """Rendered next to `<top>_vseq`, as on a flat bench, and reported unmarked.
+    (It used to be accepted and given no file, and this report said `wired:
+    false` -- #126.)"""
     cfg = _composition(
         tmp_path,
         extra="virtual_sequences:\n"
@@ -499,14 +499,12 @@ def test_a_virtual_sequence_declared_on_a_composition_is_not_wired(tmp_path):
         "    body: [{agent: topcmd, sequence: topcmd_seq}]\n",
     )
     assert cfg.resolved()["virtual_sequences"] == [
-        {"name": "myvs", "origin": "declared", "wired": False},
-        {"name": "sys_top_vseq", "origin": "inferred"},
+        {"name": "myvs", "origin": "declared"},
+        {"name": "sys_top_vseq", "origin": "inferred", "mode": "parallel"},
     ]
     files = _tree(cfg, tmp_path / "g")
-    assert not [f for f, t in files.items() if "myvs" in f or "myvs" in t], (
-        "a declared vseq is rendered on a composition now: `wired: false` is no "
-        "longer true"
-    )
+    assert any(f.endswith("myvs.svh") for f in files), sorted(files)
+    assert any("class myvs extends sys_top_base_vseq" in t for t in files.values())
     # the control: on a flat bench the same declaration IS a class, and unmarked
     flat = _cfg(
         agents=[_AGENT, _SECOND],
@@ -669,7 +667,7 @@ def test_a_composition_always_has_its_top_virtual_sequence(tmp_path):
         cfg = _composition(d, top=top)
         assert cfg.auto_vseq_name is None, "the flat rule has nothing to say"
         assert cfg.resolved()["virtual_sequences"] == [
-            {"name": "sys_top_vseq", "origin": "inferred"}
+            {"name": "sys_top_vseq", "origin": "inferred", "mode": "parallel"}
         ]
         assert any(f.endswith("sys_top_vseq.svh") for f in _tree(cfg, d / "g")), name
         if name == "pure":

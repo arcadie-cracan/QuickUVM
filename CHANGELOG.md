@@ -2,6 +2,62 @@
 
 ## Unreleased
 
+### A subsystem top does what its configuration says
+
+Six things a bench with `subenvs` accepted and did not do — each validated, each
+exited 0 with no warning. Found from QuickUVM Architect's "Create subenv" on a bench
+that has agents of its own. **Every committed example regenerates byte-identically**;
+what changes is the output of configurations that used one of these.
+
+- **The boundary agents' clock** (#140). A subsystem top instantiates its own
+  (boundary) agents' interfaces on `clk`, and declared and drove that net only when no
+  composed block was clocked, or when at least one was combinational. With EVERY block
+  clocked — each on its own `<block>_clk` — `clk` was an implicit, undriven wire: the
+  bench elaborated with a warning (`*W,CSINFI implicit wire has no fanin`) and its
+  test never ended. The top now declares and drives `clk` whenever it has boundary
+  agents.
+- **A declared virtual sequence is generated** (#126): `<name>.svh`, a class over the
+  top's boundary agents, next to `<top>_vseq`. It used to get no file.
+- **A test starts what it names** (#141). Every test of a subsystem top started
+  `<top>_vseq`. Now, as on a flat bench: its `vseq:` (a declared one, or `<top>_vseq`
+  by name), else its `sequence:` (a library sequence of a boundary agent, with the
+  `count` override), else `<top>_vseq`. A test that names one runs that and nothing
+  else — the composed blocks' stimulus is `<top>_vseq`'s.
+- **`auto_vseq_mode` and `auto_virtual_sequences` are read** (#141).
+  `auto_vseq_mode: sequential` starts `<top>_vseq`'s sequences one after another
+  instead of in a `fork … join`. With `auto_virtual_sequences: false` a test that
+  names nothing starts the first boundary stimulus agent's default sequence, as on a
+  flat bench; `<top>_vseq` is still generated (a parent composition starts it, and a
+  test may name it).
+- **A `from_vip` boundary agent is referenced** (#142). Its source was generated
+  again inside the bench — eleven files — and the bench compiled that copy, not the
+  VIP. The top test package's filelist now chains the VIP's own with `-F`, as a flat
+  bench's env package does, and no agent file is generated.
+- **`sim:` generates its files** (#143): `compile.f` and one wrapper per requested
+  tool, as on a flat bench. A subsystem's `compile.f` has no DUT stub line — the
+  composed blocks' RTL comes from `sim.rtl_filelist` or the `extra_compile_files`
+  block. `bender: true` stays flat-only and is refused, as on any packaged bench.
+
+**What a tool or a user will notice**
+
+- `quick-uvm resolve`: a virtual sequence declared on a composition is no longer
+  marked `"wired": false`, and the top sequence's entry carries its `mode`
+  (`{"name": "<top>_vseq", "origin": "inferred", "mode": "parallel"}`).
+- Two new refusals, both for configurations that had no meaning before:
+  - a declared virtual sequence named `<top>_vseq` on a subsystem top (it is the top's
+    own sequence, always generated — two classes of one name);
+  - `auto_virtual_sequences: false` on a subsystem top with NO active boundary agent
+    and a test that names neither `vseq:` nor `sequence:` (nothing for it to start).
+    Name `vseq: <top>_vseq` on the test, or leave the key on.
+- One difference from a flat bench, on purpose: declaring `virtual_sequences` does not
+  REPLACE the automatic one. `<top>_vseq` is how the composed blocks get their
+  stimulus, so it stays, and a test that names nothing still starts it.
+
+Simulated on Xcelium 25.09 (by hand, not in CI): two clocked blocks, three boundary
+agents — one consumed from a VIP — run through the generated `sim_xcelium.sh`; four
+tests, each starting what it names, and the sequential / automatic-off variants. All
+end with 0 errors, and the elaboration warning is gone.
+
 ### Legal configurations that did not produce a bench
 
 - **A composition with `tests: []` generates** (#124). `tests: []` is a legal

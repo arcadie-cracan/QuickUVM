@@ -17,7 +17,12 @@
 {% else %}
 -f pkg.f
 {% endif %}
-{% if not sim.rtl_filelist and not is_selftest %}
+{% if is_subsystem %}
+{% if not sim.rtl_filelist %}
+// A subsystem emits NO per-block DUT stubs: name the composed blocks' RTL in
+// `sim.rtl_filelist`, or list it in the block at the end of this file.
+{% endif %}
+{% elif not sim.rtl_filelist and not is_selftest %}
 {{ dut.name }}.sv
 {% endif %}
 clkgen.sv

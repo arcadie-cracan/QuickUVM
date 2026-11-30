@@ -11,6 +11,12 @@ module {{ top_name }};
   import uvm_pkg::*;
   import {{ dut.name }}_test_pkg::*;
 {% if multi_domain %}
+{# The shared cadence `clk`: the combinational leaves sit on it, and so does every
+   BOUNDARY agent's interface (H2) — a subsystem top is a combinational shell and
+   has no clock of its own to give them. Declared for either: with every leaf
+   clocked and boundary agents present it used to be declared for neither, and
+   the boundary interfaces sat on an implicit, undriven wire (#140). #}
+{% set shared_clk = boundary_agents or (leaf_views | rejectattr('clocked') | list | length > 0) %}
 
   // M1 — a clock (and reset) net per CLOCKED leaf; combinational leaves share `clk`.
 {% for lv in leaf_views %}
@@ -21,7 +27,7 @@ module {{ top_name }};
 {% endif %}
 {% endif %}
 {% endfor %}
-{% if leaf_views | rejectattr('clocked') | list | length > 0 %}
+{% if shared_clk %}
   logic clk;
 {% endif %}
 
@@ -31,7 +37,7 @@ module {{ top_name }};
   clkgen #({{ lv.clock_period_ts }}) ck_{{ lv.clock_net }} ({{ lv.clock_net }});
 {% endif %}
 {% endfor %}
-{% if leaf_views | rejectattr('clocked') | list | length > 0 %}
+{% if shared_clk %}
   clkgen ck (clk);
 {% endif %}
 {% for lv in leaf_views %}
