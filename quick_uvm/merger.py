@@ -16,11 +16,25 @@ Safety contract (fail-closed, modelled on UVMF's ``regen.py``):
     rendered template no longer emits, that code is *orphaned*.  By default this
     raises :class:`MergeError` ("potential loss of hand edits").  The caller must
     pass ``allow_drop=True`` to proceed past it.
+
+Generated bodies (what tells "untouched" from "edited"):
+  Some sections ship a generated DEFAULT body — the DUT instance in ``tb_top.sv``,
+  the predictor stub — and that body follows the configuration. Comparing the
+  body on disk with the freshly rendered default is not enough: a default
+  generated for an OLDER configuration differs from the new one exactly as a
+  hand edit does, so it used to be carried over verbatim (an agent added later
+  was never connected to the DUT, exit 0). :func:`merge` therefore takes the
+  fingerprints of what was generated in each section the last time
+  (``generated_before``, kept by the generator in ``quickuvm_sections.json``):
+  a body that still carries its fingerprint was never edited, and the new
+  default flows through. Without a record nothing changes — the body is kept.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +66,13 @@ class MergeResult:
     preserved: list[str] = field(default_factory=list)  # user code carried over
     created: list[str] = field(default_factory=list)  # new sections (no saved code)
     orphaned: list[str] = field(default_factory=list)  # saved code with no new home
+    # With a record of what was generated last time (``generated_before``):
+    #   refreshed — a generated body, never edited, replaced by the new default
+    #   stale     — an EDITED body kept, while the generated default has changed
+    #   dropped   — a generated body, never edited, whose section no longer exists
+    refreshed: list[str] = field(default_factory=list)
+    stale: list[str] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -123,6 +144,28 @@ def _all_sections(content: str) -> dict[str, str]:
     return {m.group(2): m.group(3) for m in _SECTION_RE.finditer(content)}
 
 
+def fingerprint(body: str) -> str:
+    """Stable fingerprint of a section body; ``""`` for an empty one.
+
+    Computed on the text as Python reads it (``\n`` line ends), so the same body
+    has the same fingerprint on every platform.
+    """
+    if not body.strip():
+        return ""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+def section_fingerprints(generated_content: str) -> dict[str, str]:
+    """Return {section_name: fingerprint} of the DEFAULT bodies in a fresh render."""
+    return {n: fingerprint(b) for n, b in _all_sections(generated_content).items()}
+
+
+def _untouched(name: str, body: str, generated_before: Mapping[str, str]) -> bool:
+    """Is *body* exactly what the generator wrote into section *name* last time?"""
+    before = generated_before.get(name)
+    return bool(before) and fingerprint(body) == before
+
+
 def extract_user_sections(content: str) -> dict[str, str]:
     """Return {section_name: body} for pragma blocks whose body is non-empty.
 
@@ -155,10 +198,20 @@ def merge(
     generated_content: str,
     *,
     allow_drop: bool = False,
+    generated_before: Mapping[str, str] | None = None,
 ) -> MergeResult:
     """Merge saved user sections from *existing_path* into *generated_content*.
 
     If *existing_path* does not exist, the generated content is returned as-is.
+
+    *generated_before* maps section name -> :func:`fingerprint` of the body the
+    generator wrote there on the previous run. A body that still matches it was
+    never edited: the new default replaces it (``refreshed``), or it goes with a
+    section that no longer exists (``dropped``) instead of being reported as
+    orphaned user code. A body that does NOT match is the user's and is kept as
+    before — reported ``stale`` when the generated default has changed since.
+    Without a record (``None``, or no entry for a section) the behaviour is the
+    historical one: any body that differs from the new default is kept.
 
     Raises :class:`MergeError` if the existing file has malformed markers, or if
     it holds hand-written code in a section the new template no longer emits and
@@ -181,18 +234,34 @@ def merge(
     existing_sections = _all_sections(existing)
     new_sections = _all_sections(generated_content)
 
+    known = generated_before or {}
     inject: dict[str, str] = {}
     preserved: list[str] = []
     orphaned: list[str] = []
+    refreshed: list[str] = []
+    stale: list[str] = []
+    dropped: list[str] = []
 
     for name, body in existing_sections.items():
         if not body.strip():
             continue  # nothing to preserve
+        untouched = _untouched(name, body, known)
         if name in new_sections:
             # Only carry over genuine user edits, not an unchanged default body.
-            if body != new_sections[name]:
-                inject[name] = body
-                preserved.append(name)
+            if body == new_sections[name]:
+                continue
+            if untouched:
+                # The default generated last time, never edited: the configuration
+                # (or the generator) changed what belongs here, so the new default
+                # flows through.
+                refreshed.append(name)
+                continue
+            inject[name] = body
+            preserved.append(name)
+            if name in known and known[name] != fingerprint(new_sections[name]):
+                stale.append(name)
+        elif untouched:
+            dropped.append(name)  # generated, never edited: nothing of the user's
         else:
             orphaned.append(name)
 
@@ -210,7 +279,13 @@ def merge(
 
     text = inject_user_sections(generated_content, inject)
     return MergeResult(
-        text=text, preserved=preserved, created=created, orphaned=orphaned
+        text=text,
+        preserved=preserved,
+        created=created,
+        orphaned=orphaned,
+        refreshed=refreshed,
+        stale=stale,
+        dropped=dropped,
     )
 
 
@@ -235,6 +310,9 @@ class FileStatus:
     user_modified: list[str] = field(default_factory=list)  # edited fenced sections
     orphaned: list[str] = field(default_factory=list)  # user code with no new home
     structure_changed: bool = False  # non-fenced content differs from a fresh render
+    # With the record of what was generated last time:
+    refreshable: list[str] = field(default_factory=list)  # generated body, new default
+    stale: list[str] = field(default_factory=list)  # edited, and the default changed
 
     @property
     def clean(self) -> bool:
@@ -243,6 +321,7 @@ class FileStatus:
             or self.user_modified
             or self.orphaned
             or self.structure_changed
+            or self.refreshable
         )
 
 
@@ -251,8 +330,16 @@ def _skeleton(content: str) -> str:
     return _SECTION_RE.sub(lambda m: m.group(1) + m.group(4), content)
 
 
-def analyze(existing_path: Path, generated_content: str) -> FileStatus | None:
+def analyze(
+    existing_path: Path,
+    generated_content: str,
+    generated_before: Mapping[str, str] | None = None,
+) -> FileStatus | None:
     """Classify an existing file against freshly rendered *generated_content*.
+
+    With *generated_before* (see :func:`merge`) a body the generator wrote and
+    nobody edited is not counted as a user edit: it is ``refreshable`` when the
+    default has changed, and not ``orphaned`` when its section is gone.
 
     Returns None if the file does not exist yet.  Distinguishes genuine user
     edits (``user_modified``) from code that would be lost (``orphaned``), and
@@ -272,13 +359,23 @@ def analyze(existing_path: Path, generated_content: str) -> FileStatus | None:
     existing_sections = _all_sections(existing)
     new_sections = _all_sections(generated_content)
 
-    user_modified = [
+    known = generated_before or {}
+    differing = [
         n
         for n, b in existing_sections.items()
         if b.strip() and n in new_sections and b != new_sections[n]
     ]
+    refreshable = [n for n in differing if _untouched(n, existing_sections[n], known)]
+    user_modified = [n for n in differing if n not in refreshable]
+    stale = [
+        n
+        for n in user_modified
+        if n in known and known[n] != fingerprint(new_sections[n])
+    ]
     orphaned = [
-        n for n, b in existing_sections.items() if b.strip() and n not in new_sections
+        n
+        for n, b in existing_sections.items()
+        if b.strip() and n not in new_sections and not _untouched(n, b, known)
     ]
     structure_changed = _skeleton(existing) != _skeleton(generated_content)
 
@@ -286,4 +383,6 @@ def analyze(existing_path: Path, generated_content: str) -> FileStatus | None:
         user_modified=user_modified,
         orphaned=orphaned,
         structure_changed=structure_changed,
+        refreshable=refreshable,
+        stale=stale,
     )

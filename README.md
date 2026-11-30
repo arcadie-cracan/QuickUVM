@@ -19,7 +19,10 @@ inspired by the Siemens UVMF framework:
 Preservation is **fail-closed**: if a regeneration would orphan code you wrote (a
 section the new template no longer emits) or finds a malformed marker, `generate`
 aborts before writing anything, and a rolling `<file>.bak.<N>` backup is taken on every
-overwrite (existing backups are never overwritten).
+overwrite (existing backups are never overwritten). A section that holds a body QuickUVM
+generated — the DUT instance, the stubs — follows the configuration for as long as you have
+not edited it; `quickuvm_sections.json`, written next to the generated files, is the record
+that tells the two apart.
 See [`docs/code_preservation.md`](docs/code_preservation.md) for the full contract, the
 list of available sections, and the `status` command; a comparison against UVMF, Doulos
 Easier UVM, icdk uvmgen and gen_uvm is in [`docs/comparison.md`](docs/comparison.md).

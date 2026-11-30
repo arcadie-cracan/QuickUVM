@@ -1,0 +1,42 @@
+{
+  "about": "QuickUVM: fingerprints of the body it generated inside each marked (pragma) section. Keep this file with the generated files: it is what tells a body you edited from one that was generated and is safe to refresh.",
+  "files": {
+    "clkgen.sv": {
+      "clock_generator": "b6eba1b1b9ce60d0"
+    },
+    "dsoc_l2r_reference_model.svh": {
+      "prediction_logic": "9e7bda2558ddf460"
+    },
+    "dsoc_r2l_reference_model.svh": {
+      "prediction_logic": "9e7bda2558ddf460"
+    },
+    "left_snk_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "left_snk_reference_model.svh": {
+      "prediction_logic": "279545ff83a63286"
+    },
+    "left_src_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "left_src_reference_model.svh": {
+      "prediction_logic": "279545ff83a63286"
+    },
+    "right_snk_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "right_snk_reference_model.svh": {
+      "prediction_logic": "279545ff83a63286"
+    },
+    "right_src_item.svh": {
+      "convert2string_additional": "354540845be99409"
+    },
+    "right_src_reference_model.svh": {
+      "prediction_logic": "279545ff83a63286"
+    },
+    "tb_top.sv": {
+      "dut_connections": "5ce48cd91d1cef4f"
+    }
+  },
+  "version": 1
+}

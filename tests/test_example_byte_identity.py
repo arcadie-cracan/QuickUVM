@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from quick_uvm.generator import Generator
+from quick_uvm.generator import SECTIONS_RECORD, Generator
 from quick_uvm.models import ProjectConfig
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -69,6 +69,10 @@ def test_committed_example_regenerates_byte_identical(example: Path, tmp_path: P
     cfg = ProjectConfig.from_yaml(sandbox / f"{name}.yaml")
     results = Generator(cfg).generate_all(sandbox / "gen", backup=False)
     generated_names = {Path(path).name for _status, path in results}
+    # The record of generated section bodies is written with the files (it is
+    # not a rendered template, so `results` does not list it) and is committed
+    # with them: it must regenerate byte-identically too.
+    generated_names.add(SECTIONS_RECORD)
 
     # 1) Same set of files: no new output, no orphaned committed file.
     assert generated_names == committed_names, (
