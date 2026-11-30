@@ -29,7 +29,7 @@ _NESTED = Path(__file__).resolve().parents[1] / "examples" / "nested"
 _COMB = "dut: {{name: {n}, clock: clk, reset: '', combinational: true}}\n"
 _CLOCKED = "dut: {{name: {n}, clock: clk, reset: rst_n}}\nreset: {{external: true}}\n"
 _LEAF = """project: {{name: {n}}}
-{dut}clock: {{period: 10, unit: ns}}
+{dut}clock: {{period: {period}, unit: {unit}}}
 agents:
   - name: {a}
     interface: {a}_if
@@ -38,7 +38,7 @@ agents:
       inputs:  [{{name: din,  width: 8}}]
       outputs: [{{name: dout, width: 8, randomize: false}}]
 tests: [{{name: {n}_t}}]
-"""
+{extra}"""
 
 _CMD = """  - name: cmd
     interface: cmd_if
@@ -49,18 +49,22 @@ _CMD = """  - name: cmd
 _RSP = """  - name: rsp
     interface: rsp_if
     sequence_item: rsp_item
-    ports:
-      inputs: [{name: r, width: 8}]
-      outputs: [{name: y, width: 8, randomize: false}]
+{rsp_extra}    ports:
+      inputs: [{{name: r, width: 8}}]
+      outputs: [{{name: y, width: 8, randomize: false}}]
 """
+_PASSIVE = "    active: false\n"
 
 
-def _leaf(n, a, clocked, active=True):
+def _leaf(n, a, clocked, active=True, clock=(10, "ns"), extra=""):
     return _LEAF.format(
         n=n,
         a=a,
         dut=(_CLOCKED if clocked else _COMB).format(n=n),
-        passive="" if active else "    active: false\n",
+        passive="" if active else _PASSIVE,
+        period=clock[0],
+        unit=clock[1],
+        extra=extra,
     )
 
 
@@ -72,24 +76,35 @@ def _write_top(
     extra="",
     tests="tests: [{name: soc_t}]\n",
     cmd_extra="",
+    rsp_extra="",
     more_agents="",
     subenvs=True,
+    leaf_clock=(10, "ns"),
+    top_clock=(10, "ns"),
+    producer_extra="",
 ):
     """A top with two blocks (`p1` produces, `c1` consumes) and, by default, two
     boundary agents `cmd` and `rsp`. `subenvs=False` writes the same top as an
     ordinary bench — the control for "on a bench it IS generated"."""
-    (tmp_path / "producer.yaml").write_text(_leaf("producer", "pa", clocked[0]))
+    (tmp_path / "producer.yaml").write_text(
+        _leaf("producer", "pa", clocked[0], clock=leaf_clock, extra=producer_extra)
+    )
     (tmp_path / "consumer.yaml").write_text(
-        _leaf("consumer", "ca", clocked[1], active=False)
+        _leaf("consumer", "ca", clocked[1], active=False, clock=leaf_clock)
     )
     text = (
         "project: {name: soc}\n"
         "layout: packaged\n"
         "dut: {name: soc, clock: clk, reset: '', combinational: true}\n"
-        "clock: {period: 10, unit: ns}\n" + tests + extra
+        f"clock: {{period: {top_clock[0]}, unit: {top_clock[1]}}}\n" + tests + extra
     )
     if agents:
-        text += "agents:\n" + _CMD.format(cmd_extra=cmd_extra) + _RSP + more_agents
+        text += (
+            "agents:\n"
+            + _CMD.format(cmd_extra=cmd_extra)
+            + _RSP.format(rsp_extra=rsp_extra)
+            + more_agents
+        )
     if subenvs:
         text += (
             "subenvs:\n"
@@ -184,7 +199,7 @@ def test_from_vip_boundary_agent_is_referenced_not_regenerated(tmp_path, subenvs
     assert local == [], f"the VIP agent was generated again in the bench: {local}"
     filelist = _read(out, "soc_test_pkg.f" if subenvs else "soc_env_pkg.f")
     refs = [ln for ln in filelist.splitlines() if ln.startswith("-F ")]
-    assert len(refs) == 1 and refs[0].endswith("vip/gen/io_pkg.f"), filelist
+    assert refs == ["-F ../vip/gen/io_pkg.f"], filelist  # RELATIVE to the output dir
     assert "-f io_pkg.f" not in filelist
     # the agents the bench owns are still its own
     assert "-f cmd_pkg.f" in filelist
@@ -251,12 +266,15 @@ def test_subsystem_wrapper_runs_the_core_on_the_subsystem_top(tmp_path):
     assert "reference_model.c" not in sh
 
 
-def test_bender_is_refused_on_a_subsystem_as_on_any_packaged_bench(tmp_path):
-    cfg = ProjectConfig.from_yaml(
-        _write_top(tmp_path, extra="sim: {tools: [xcelium], bender: true}\n")
+@pytest.mark.parametrize("subenvs", [False, True], ids=["bench", "composition"])
+def test_bender_is_refused_when_the_config_is_loaded(tmp_path, subenvs):
+    # a validation error — it used to be a bare ValueError out of `generate`,
+    # `list` and `manifest` (a traceback), on a packaged bench too
+    top = _write_top(
+        tmp_path, extra="sim: {tools: [xcelium], bender: true}\n", subenvs=subenvs
     )
-    with pytest.raises(ValueError, match="sim.bender currently supports only"):
-        Generator(cfg).generate_all(tmp_path / "gen", backup=False)
+    with pytest.raises(ValidationError, match="sim.bender currently supports only"):
+        ProjectConfig.from_yaml(top)
 
 
 # --- #126 / #141: what the config says about sequences ------------------------
@@ -418,7 +436,7 @@ def test_auto_virtual_sequences_off_keeps_the_top_sequence_and_its_name(tmp_path
 
 
 def test_auto_virtual_sequences_off_with_nothing_to_fall_back_on_is_refused(tmp_path):
-    with pytest.raises(ValidationError, match="with nothing to\\s+start"):
+    with pytest.raises(ValueError, match="with nothing to\\s+start"):
         ProjectConfig.from_yaml(
             _write_top(tmp_path, agents=False, extra="auto_virtual_sequences: false\n")
         )
@@ -456,3 +474,423 @@ def test_auto_vseq_mode_is_each_levels_own(tmp_path):
     assert "fork" not in _read(out, "clusterA_vseq.svh")
     assert "fork" in _read(out, "clusterB_vseq.svh")
     assert "fork" in _read(out, "nested_vseq.svh")
+
+
+# =============================================================================
+# From the adversarial review of the first cut. Each of these was either a
+# regression of it, a hole inside what it claimed, or a break its tests let by.
+# =============================================================================
+
+# --- a declared virtual sequence is a FILE: its name is one of the bench's ------
+
+_LEAF_VSEQ = """virtual_sequences:
+  - name: {name}
+    body: [{{agent: pa, sequence: pa_seq}}]
+"""
+
+
+def _named(name):
+    return _VSEQ.replace("both_vseq", name)
+
+
+def test_a_declared_vseq_may_not_take_a_composed_blocks_vseq_name(tmp_path):
+    # the block's `smoke.svh` and the top's were ONE file: the top's won, exit 0,
+    # and the block's env package included a class extending `soc_base_vseq`
+    top = _write_top(
+        tmp_path,
+        extra=_named("smoke"),
+        producer_extra=_LEAF_VSEQ.format(name="smoke"),
+    )
+    with pytest.raises(ValueError, match="'smoke' is also the name of another"):
+        ProjectConfig.from_yaml(top)
+    # the same two declarations under different names are two files
+    out = _gen(
+        tmp_path,
+        extra=_named("top_smoke"),
+        producer_extra=_LEAF_VSEQ.format(name="smoke"),
+    )
+    assert "extends producer_base_vseq;" in _read(out, "smoke.svh")
+    assert "extends soc_base_vseq;" in _read(out, "top_smoke.svh")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "soc_t",  # a test
+        "soc_env",  # the top's env
+        "soc_base_vseq",  # what it would extend
+        "soc_virtual_sequencer",
+        "cmd_seq",  # a boundary agent's default sequence
+        "cmd_driver",
+        "pa_seq",  # a composed block's agent's
+        "producer_env",  # a composed block's env
+    ],
+)
+def test_a_declared_vseq_may_not_take_another_generated_files_name(tmp_path, name):
+    with pytest.raises(ValueError, match="is also the name of another generated file"):
+        ProjectConfig.from_yaml(_write_top(tmp_path, extra=_named(name)))
+
+
+def test_a_blocks_own_vseq_name_is_not_the_tops_business(tmp_path):
+    # loaded as a child the rule does not run: the block alone decides its names
+    ProjectConfig.from_yaml(
+        _write_top(tmp_path, producer_extra=_LEAF_VSEQ.format(name="soc_t"))
+    )
+
+
+def test_a_declared_vseq_no_test_names_is_still_compiled(tmp_path):
+    out = _gen(tmp_path, extra=_VSEQ)  # the only test names nothing
+    assert (out / "both_vseq.svh").exists()
+    assert '`include "both_vseq.svh"' in _read(out, "soc_test_pkg.sv")
+    assert _starts(out) == ("soc_vseq", "seq.start(e.vsqr);")
+
+
+# --- the rules about the generated bench are the TOP's, never a loaded block's --
+
+
+def _nested(tmp_path, cluster_extra="", top_extra=""):
+    for f in _NESTED.glob("*.yaml"):
+        shutil.copy(f, tmp_path / f.name)
+    with open(tmp_path / "clusterA.yaml", "a") as fh:
+        fh.write(cluster_extra)
+    with open(tmp_path / "nested.yaml", "a") as fh:
+        fh.write(top_extra)
+    return tmp_path / "nested.yaml"
+
+
+def test_a_clusters_automatic_sequence_off_does_not_fail_its_parent(tmp_path):
+    # a cluster's tests are never generated when it is composed, and it may have
+    # no boundary agent: the "nothing to start" refusal fired for it, and named a
+    # test of the cluster's that this composition does not have
+    cfg = ProjectConfig.from_yaml(
+        _nested(tmp_path, cluster_extra="auto_virtual_sequences: false\n")
+    )
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    assert "cA_seq.start(p_sequencer.cA_vsqr);" in _read(out, "nested_vseq.svh")
+    # the same cluster, generated as the top of its own bench, IS refused
+    with pytest.raises(ValueError, match="with nothing to\\s+start"):
+        ProjectConfig.from_yaml(tmp_path / "clusterA.yaml")
+
+
+def test_sequential_above_a_cluster_starts_the_clusters_sequence(tmp_path):
+    cfg = ProjectConfig.from_yaml(
+        _nested(tmp_path, top_extra="auto_vseq_mode: sequential\n")
+    )
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    vs = _read(out, "nested_vseq.svh")
+    assert "fork" not in vs
+    a = vs.index("    cA_seq.start(p_sequencer.cA_vsqr);\n")
+    b = vs.index("    cB_seq.start(p_sequencer.cB_vsqr);\n")
+    assert a < b
+    assert "fork" in _read(out, "clusterA_vseq.svh")  # the cluster's own setting
+
+
+def test_all_passive_boundary_agents_still_get_their_clock(tmp_path):
+    # a passive agent's monitor samples on the interface's clock as well
+    out = _gen(tmp_path, clocked=(True, True), cmd_extra=_PASSIVE, rsp_extra=_PASSIVE)
+    top = _read(out, "tb_top.sv")
+    assert _declares(top, "clk") and "  clkgen ck (clk);\n" in top
+
+
+def test_automatic_off_starts_the_first_agent_that_sends_stimulus(tmp_path):
+    # NOT agents[0]: a passive agent builds no sequencer
+    out = _gen(tmp_path, extra="auto_virtual_sequences: false\n", cmd_extra=_PASSIVE)
+    assert _starts(out) == ("rsp_seq", "seq.start(e.rsp_agnt.sqr);")
+
+
+def test_automatic_off_with_passive_agents_only_is_refused_not_crashed(tmp_path):
+    top = _write_top(
+        tmp_path,
+        extra="auto_virtual_sequences: false\n",
+        cmd_extra=_PASSIVE,
+        rsp_extra=_PASSIVE,
+    )
+    with pytest.raises(ValueError, match="no active boundary agent"):
+        ProjectConfig.from_yaml(top)
+
+
+# --- the shared clock's unit --------------------------------------------------
+
+
+def test_the_tops_clock_unit_must_be_its_clocked_blocks(tmp_path):
+    # `clk` is generated from the top's `clock:` under the blocks' -timescale:
+    # 10 ns became 10 ps, a period of 1 a zero-delay loop
+    top = _write_top(tmp_path, clocked=(True, True), leaf_clock=(4000, "ps"))
+    with pytest.raises(ValueError, match="Give the top its clock in `ps`"):
+        ProjectConfig.from_yaml(top)
+    # a combinational block is on `clk` as well
+    top = _write_top(
+        tmp_path, clocked=(True, False), agents=False, leaf_clock=(4000, "ps")
+    )
+    with pytest.raises(ValueError, match="the combinational blocks"):
+        ProjectConfig.from_yaml(top)
+
+
+def test_units_that_agree_give_the_boundary_clock_the_tops_period(tmp_path):
+    out = _gen(
+        tmp_path,
+        clocked=(True, True),
+        leaf_clock=(4000, "ps"),
+        top_clock=(20000, "ps"),
+    )
+    assert "-timescale 1ps/1ps" in _read(out, "run.f")
+    assert "PERIOD = 20000" in _read(out, "clkgen.sv")
+    top = _read(out, "tb_top.sv")
+    assert "clkgen #(4000) ck_p1_clk (p1_clk);" in top and "clkgen ck (clk);" in top
+
+
+def test_a_top_with_nothing_on_its_clock_keeps_any_unit(tmp_path):
+    # no boundary agent, every block clocked: the top's `clock:` is not used, and
+    # the wrappers take the blocks' unit, not the top's
+    out = _gen(
+        tmp_path,
+        clocked=(True, True),
+        agents=False,
+        leaf_clock=(4000, "ps"),
+        extra="sim: {tools: [xcelium, vcs, questa]}\n",
+    )
+    assert "-timescale 1ps/1ps" in _read(out, "run.f")
+    assert "-timescale 1ps/1ps" in _read(out, "sim_xcelium.sh")
+    assert "-timescale=1ps/1ps" in _read(out, "sim_vcs.sh")
+    assert "-timescale 1ps/1ps" in _read(out, "sim_questa.sh")
+
+
+# --- a VIP and its consumer agree on the interface's reset --------------------
+
+_VIP_RESET = _VIP.replace(
+    "clock: {period: 10, unit: ns}\n",
+    "clock: {period: 10, unit: ns}\n"
+    "dut: {name: iovip, clock: clk, reset: rst_n}\n"
+    "reset: {external: true}\n",
+)
+
+
+def _make_vip_with_reset(tmp_path):
+    vip = tmp_path / "vip"
+    vip.mkdir()
+    (vip / "iovip.yaml").write_text(_VIP_RESET)
+    Generator(ProjectConfig.from_yaml(vip / "iovip.yaml")).generate_all(
+        vip / "gen", backup=False
+    )
+    assert "interface io_if (input clk, input rst_n);" in _read(vip / "gen", "io_if.sv")
+    return vip / "gen" / "iovip.qvip"
+
+
+def test_the_vip_manifest_records_the_interfaces_reset(tmp_path):
+    import yaml
+
+    with_reset = yaml.safe_load(_make_vip_with_reset(tmp_path).read_text())
+    assert with_reset["agents"]["io"]["reset"] == "rst_n"
+    other = tmp_path / "plain"
+    other.mkdir()
+    _make_vip(other)
+    plain = yaml.safe_load((other / "vip" / "gen" / "iovip.qvip").read_text())
+    assert "reset" not in plain["agents"]["io"]  # no reset: no key (byte-identical)
+    assert "interface io_if (input clk);" in _read(other / "vip" / "gen", "io_if.sv")
+
+
+def test_a_vip_with_a_reset_is_refused_on_a_subsystem_top(tmp_path):
+    # the top instantiated `io_if io_if_inst (clk);` on a two-port interface whose
+    # driver waits for the reset: every sequence on the agent hung, exit 0
+    _make_vip_with_reset(tmp_path)
+    with pytest.raises(ValueError, match="a subsystem top has none to give it"):
+        ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+
+
+def test_a_vip_with_a_reset_needs_a_consumer_that_drives_one(tmp_path):
+    _make_vip_with_reset(tmp_path)
+    top = _write_top(tmp_path, more_agents=_IO_REF, subenvs=False)  # a reset-less bench
+    with pytest.raises(ValueError, match="no top-driven reset to\\s+connect"):
+        ProjectConfig.from_yaml(top)
+    # the bench that agrees with it: a top-driven reset into every interface
+    text = top.read_text().replace(
+        "dut: {name: soc, clock: clk, reset: '', combinational: true}\n",
+        "dut: {name: soc, clock: clk, reset: rst_n}\nreset: {external: true}\n",
+    )
+    top.write_text(text)
+    cfg = ProjectConfig.from_yaml(top)
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    assert "io_if io_if_inst (.clk(clk), .rst_n(rst_n));" in _read(out, "tb_top.sv")
+
+
+def test_a_manifest_that_says_nothing_about_the_reset_is_not_judged(tmp_path):
+    # a VIP generated before the manifest recorded it: unknown is not a refusal
+    man = _make_vip_with_reset(tmp_path)
+    man.write_text(man.read_text().replace("    reset: rst_n\n", ""))
+    ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+
+
+# --- what is already in the output folder -------------------------------------
+
+
+def test_a_stale_local_copy_of_a_vip_agent_stops_the_generation(tmp_path):
+    # the released generator wrote the agent's files into the bench; the VIP's
+    # package then includes THOSE (`+incdir+.`), not the VIP's — simulated
+    from quick_uvm.generator import GenerationError
+
+    _make_vip(tmp_path)
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+    out = tmp_path / "gen"
+    out.mkdir()
+    for name in ("io_driver.svh", "io_pkg.sv", "io_seq.svh"):
+        (out / name).write_text("// what an older generator left here\n")
+    with pytest.raises(GenerationError) as exc:
+        Generator(cfg).generate_all(out, backup=False)
+    msg = str(exc.value)
+    assert "io_driver.svh" in msg and "io_pkg.sv" in msg and "io_seq.svh" in msg
+    assert "delete them" in msg
+    assert not (out / "tb_top.sv").exists(), "refused BEFORE anything is written"
+    # nothing was deleted for the user; once they are gone the bench generates
+    for name in ("io_driver.svh", "io_pkg.sv", "io_seq.svh"):
+        assert (out / name).exists()
+        (out / name).unlink()
+    Generator(cfg).generate_all(out, backup=False)
+    assert "-F ../vip/gen/io_pkg.f" in _read(out, "soc_test_pkg.f")
+
+
+def test_a_vip_generated_into_the_output_folder_is_not_a_stale_copy(tmp_path):
+    out = tmp_path / "gen"
+    (tmp_path / "iovip.yaml").write_text(_VIP)
+    Generator(ProjectConfig.from_yaml(tmp_path / "iovip.yaml")).generate_all(
+        out, backup=False
+    )
+    ref = "  - {name: io, from_vip: gen/iovip.qvip}\n"
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=ref))
+    Generator(cfg).generate_all(out, backup=False)  # the VIP's files ARE these
+    assert "-F io_pkg.f" in _read(out, "soc_test_pkg.f")
+
+
+_HAND_CLK = "  logic clk;                 // by hand\n  clkgen #(10) ck (clk);\n"
+
+
+def test_a_hand_declared_clk_from_before_the_fix_is_named_not_duplicated(tmp_path):
+    # the way around #140 was a hand-written `logic clk; clkgen … ck (clk);` in a
+    # marked region of the top; the region is preserved, the top declares it now
+    from quick_uvm.generator import GenerationError
+
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, clocked=(True, True)))
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    top = out / "tb_top.sv"
+    marker = "  // pragma quickuvm custom reset_generator_p1_rst_n begin\n"
+    text = top.read_text()
+    assert marker in text
+    top.write_text(text.replace(marker, marker + _HAND_CLK))
+    with pytest.raises(GenerationError, match="`clk` is declared or driven twice"):
+        Generator(cfg).generate_all(out, backup=False)
+    assert _HAND_CLK in top.read_text(), "the file is left as the user wrote it"
+    # a comment that mentions it is not a declaration
+    top.write_text(
+        text.replace(marker, marker + "  // was: logic clk; clkgen ck (clk);\n")
+    )
+    Generator(cfg).generate_all(out, backup=False)
+
+
+def test_the_vip_path_survives_another_drive(tmp_path, monkeypatch):
+    # Windows: no relative path joins two drives, and `list` / `manifest` / a dry
+    # run died in os.path.relpath. The absolute path is written instead.
+    import os
+
+    _make_vip(tmp_path)
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+
+    def other_drive(path, start=None):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr(os.path, "relpath", other_drive)
+    gen = Generator(cfg)
+    gen._output_dir = tmp_path / "gen"
+    paths = gen._agent_ref_filelists()
+    assert paths["io"].endswith("/vip/gen/io_pkg.f") and "\\" not in paths["io"]
+    assert Path(paths["io"]).is_absolute()
+
+
+# --- a composed block's C reference model -------------------------------------
+
+_C_MODEL = (
+    "analysis:\n"
+    "  scoreboards:\n"
+    "    - {name: sbd, source: pa, reference_model: {language: c}}\n"
+)
+
+
+def test_a_blocks_c_reference_model_is_compiled_by_the_run_commands(tmp_path):
+    out = _gen(
+        tmp_path,
+        producer_extra=_C_MODEL,
+        extra="sim: {tools: [xcelium, vcs, questa]}\n",
+    )
+    assert (out / "producer_reference_model.c").exists()
+    assert "\nproducer_reference_model.c\n" in _read(out, "run.f")
+    for sh in ("sim_xcelium.sh", "sim_vcs.sh", "sim_questa.sh"):
+        assert "  producer_reference_model.c \\\n" in _read(out, sh), sh
+
+
+def test_no_c_model_no_line(tmp_path):
+    out = _gen(tmp_path, extra="sim: {tools: [xcelium]}\n")
+    assert "reference_model.c" not in _read(out, "run.f")
+    assert "reference_model.c" not in _read(out, "sim_xcelium.sh")
+
+
+# --- `resolve` and `manifest` say what is generated ---------------------------
+
+
+def test_resolve_says_what_each_test_starts(tmp_path):
+    cfg = ProjectConfig.from_yaml(
+        _write_top(
+            tmp_path,
+            extra=_VSEQ,
+            cmd_extra=_LIB,
+            tests=(
+                "tests:\n"
+                "  - {name: plain_t}\n"
+                "  - {name: vseq_t, vseq: both_vseq}\n"
+                "  - {name: seq_t, sequence: {agent: cmd, name: cmd_burst}}\n"
+                "  - {name: top_t, vseq: soc_vseq}\n"
+            ),
+        )
+    )
+    starts = {t["name"]: t["starts"] for t in cfg.resolved()["tests"]}
+    assert starts == {
+        "plain_t": "soc_vseq",
+        "vseq_t": "both_vseq",
+        "seq_t": "cmd_burst",
+        "top_t": "soc_vseq",
+    }
+    # and it is the generated tests' answer, one rule for both
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    for name, cls in starts.items():
+        assert _starts(out, name)[0] == cls
+
+
+def test_resolve_follows_the_automatic_sequences_settings(tmp_path):
+    cfg = ProjectConfig.from_yaml(
+        _write_top(
+            tmp_path,
+            extra="auto_virtual_sequences: false\nauto_vseq_mode: sequential\n",
+        )
+    )
+    r = cfg.resolved()
+    assert r["tests"] == [{"name": "soc_t", "origin": "declared", "starts": "cmd_seq"}]
+    # the top sequence is still generated — and in the mode the config names
+    assert r["virtual_sequences"] == [
+        {"name": "soc_vseq", "origin": "inferred", "mode": "sequential"}
+    ]
+
+
+def test_a_flat_bench_reports_no_starts(tmp_path):
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, subenvs=False))
+    assert all("starts" not in t for t in cfg.resolved()["tests"])
+
+
+def test_manifest_owns_a_declared_vseq_by_its_name(tmp_path):
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, extra=_VSEQ))
+    owners = {
+        e["owner"]: [f["file"] for f in e["files"]]
+        for e in Generator(cfg).manifest(output_dir=tmp_path / "gen")["elements"]
+    }
+    assert owners["vseq:both_vseq"] == ["both_vseq.svh"]

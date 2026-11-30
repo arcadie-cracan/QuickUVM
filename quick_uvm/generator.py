@@ -133,6 +133,13 @@ def _next_backup_path(path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+class GenerationError(Exception):
+    """A bench that must not be written, for a reason found in the OUTPUT folder
+    (what is already there), not in the configuration. Distinct from
+    :class:`~quick_uvm.merger.MergeError`, whose advice — fix the markers, or
+    `--allow-drop` — does not apply."""
+
+
 # The `sim:` block's vendor wrappers: tool -> (template, output file).
 _SIM_WRAPPERS = {
     "xcelium": ("sim_xcelium.sh.j2", "sim_xcelium.sh"),
@@ -299,6 +306,12 @@ class Generator:
             "unchecked_agents": cfg.unchecked_stimulus_agents,
             # compile.f.j2 is shared with the subsystem top, which has no DUT stub
             "is_subsystem": False,
+            # the C reference models the run commands compile (the sim wrappers)
+            "c_models": (
+                [f"{cfg.dut.name}_reference_model.c"]
+                if cfg.reference_model.language == "c"
+                else []
+            ),
         }
 
     @staticmethod
@@ -319,14 +332,20 @@ class Generator:
         fallback when no output dir is known. Empty for a bench that references
         none. One rule for the flat bench and for a subsystem top's boundary
         agents (#142)."""
-        return {
-            a.name: (
-                _filelist_path(os.path.relpath(a.ref_filelist, self._output_dir))
-                if self._output_dir and a.ref_filelist
-                else a.ref_filelist
-            )
-            for a in self.config.referenced_agents
-        }
+        out: dict[str, str] = {}
+        for a in self.config.referenced_agents:
+            path = a.ref_filelist
+            if self._output_dir and path:
+                try:
+                    path = os.path.relpath(path, self._output_dir)
+                except ValueError:
+                    # Windows: the VIP and the output folder are on different
+                    # drives, and no relative path joins them — `list`, `manifest`
+                    # and a dry run died with a traceback. The absolute path it is.
+                    pass
+                path = _filelist_path(path)
+            out[a.name] = path
+        return out
 
     def files_to_generate(self, subenv: bool = False) -> list[FileSpec]:
         cfg = self.config
@@ -790,6 +809,14 @@ class Generator:
                     "filelist": f"{a.name}_pkg.f",
                     "interface": a.interface,
                     "sequence_item": a.sequence_item,
+                    # the reset PORT of `<agent>_if`, when it has one: the consumer
+                    # instantiates the interface and must connect it (see
+                    # `ProjectConfig._check_vip_resets`). Absent when there is none.
+                    **(
+                        {"reset": r.name}
+                        if (r := cfg.agent_reset(a)) is not None
+                        else {}
+                    ),
                     "config": a.model_dump(
                         mode="json", exclude_defaults=True, exclude_none=True
                     ),
@@ -862,13 +889,10 @@ class Generator:
             "virtual_sequences": [],
             "auto_vseq": f"{name}_vseq",
             # #126 / #141 — what the config says about sequences is rendered, as on
-            # a flat bench: the mode of `<name>_vseq`, and what a test with no
-            # selector starts (`<name>_vseq`, or — `auto_virtual_sequences: false`
-            # — the first boundary stimulus agent's default sequence). The declared
-            # virtual sequences are emitted by `_subenv_env_classes`.
+            # a flat bench: the mode of `<name>_vseq` here; the declared virtual
+            # sequences by `_subenv_env_classes`; what each test starts by
+            # `ProjectConfig.subsystem_test_start` (one rule with `resolve`).
             "auto_vseq_mode": cfg.auto_vseq_mode,
-            "tests_start_top_vseq": cfg.auto_virtual_sequences,
-            "stimulus_primary": cfg.stimulus_primary,
         }
         return ctx, xsbs
 
@@ -992,17 +1016,28 @@ class Generator:
             "is_selftest": False,
             "probes": [],
             "reference_model": cfg.reference_model,
+            # ...of its own. A composed BLOCK may have one (the sole single-stream
+            # scoreboard of a leaf), and its `.c` file is generated with the block's
+            # env layer: the run commands must compile it, or the block's
+            # `import "DPI-C"` is unresolved. `run.f` listed none either.
+            "c_models": [
+                f"{lv.sv.cfg.dut.name}_reference_model.c"
+                for lv in cfg.leaf_views
+                if lv.sv.cfg.reference_model.language == "c"
+            ],
         }
         specs.append(FileSpec("clkgen.sv.j2", "clkgen.sv", ctx))
         specs.append(
             FileSpec("subenv_top_base_test.svh.j2", f"{top}_base_test.svh", ctx)
         )
         for test in cfg.tests:
-            specs.append(
-                FileSpec(
-                    "subenv_top_test.svh.j2", f"{test.name}.svh", {**ctx, "test": test}
-                )
-            )
+            tctx = {
+                **ctx,
+                "test": test,
+                # (sequence class, sequencer): `ProjectConfig.subsystem_test_start`
+                "test_start": cfg.subsystem_test_start(test),
+            }
+            specs.append(FileSpec("subenv_top_test.svh.j2", f"{test.name}.svh", tctx))
         specs.append(FileSpec("subenv_top.sv.j2", f"{cfg.top_name}.sv", ctx))
         specs.append(FileSpec("subenv_test_pkg.sv.j2", f"{top}_test_pkg.sv", ctx))
         specs.append(FileSpec("subenv_test_pkg.f.j2", f"{top}_test_pkg.f", ctx))
@@ -1027,6 +1062,74 @@ class Generator:
     # ------------------------------------------------------------------
     # Write (or merge) a single file
     # ------------------------------------------------------------------
+
+    def _check_no_stale_vip_copy(self, output_dir: Path) -> None:
+        """Refuse to generate next to a stale local copy of a referenced VIP agent.
+
+        An agent consumed by reference (`from_vip`) is the VIP's source: the bench's
+        filelist chains the VIP's own with `-F`. If the output folder also holds
+        that agent's files — a subsystem top always wrote them before #142, and any
+        bench does after an agent is switched from declared to `from_vip` — the VIP's
+        `<agent>_pkg.sv` is compiled from the VIP's folder, and its `` `include``s
+        resolve to the copies HERE: the bench's filelists put `+incdir+.` first and
+        the simulator runs in this folder. Simulated (Xcelium 25.09): the package
+        came from the VIP, the sequence that ran from the stale copy. Nothing is
+        deleted for the user — those files may hold hand-written sections.
+        """
+        cfg = self.config
+        if not cfg.referenced_agents or not output_dir.is_dir():
+            return
+        base_ctx = self._flat_base_ctx()
+        for agent in cfg.referenced_agents:
+            if agent.ref_filelist and Path(agent.ref_filelist).parent.resolve() == (
+                output_dir.resolve()
+            ):
+                continue  # the VIP was generated into this very folder
+            names = [
+                s.output
+                for s in self._agent_source_specs(agent, base_ctx)
+                + self._agent_seq_specs(agent, base_ctx)
+            ] + [f"{agent.name}_pkg.sv", f"{agent.name}_pkg.f"]
+            stale = sorted({n for n in names if (output_dir / n).exists()})
+            if stale:
+                raise GenerationError(
+                    f"agent '{agent.name}' is consumed by reference (`from_vip`), but "
+                    f"{output_dir} holds a generated copy of it:\n  "
+                    + "\n  ".join(stale)
+                    + f"\nThe bench compiles the VIP's `{agent.name}_pkg.sv`, whose "
+                    f"`include`s would resolve to THESE files first (`+incdir+.`, and "
+                    f"the simulator runs in this folder) — the VIP's package around a "
+                    f"stale copy of its classes. Move anything hand-written in them "
+                    f"into the VIP, then delete them and generate again."
+                )
+
+    def _check_shared_clock_once(self, path: Path, text: str) -> None:
+        """A subsystem top declares and drives the shared `clk` itself (#140).
+
+        Before that fix it did not when every block was clocked, and the way out
+        was to write `logic clk; clkgen #(10) ck (clk);` by hand in a marked region
+        of the top. That region is preserved, so after the fix the merged top
+        declares the net and the generator twice — a compile error whose message
+        points at generated code. Said here instead, with what to remove."""
+        if not self.config.subenvs or path.name != f"{self.config.top_name}.sv":
+            return
+        live = [ln for ln in text.splitlines() if not ln.strip().startswith("//")]
+        nets = sum(
+            1
+            for ln in live
+            if re.search(r"^\s*(logic|wire|bit|reg)\b[^;]*\bclk\s*;", ln)
+        )
+        gens = sum(1 for ln in live if re.search(r"\bck\s*\(\s*clk\s*\)", ln))
+        if nets > 1 or gens > 1:
+            raise GenerationError(
+                f"{path.name}: `clk` is declared or driven twice — once by the "
+                f"generated top, once in a marked (`pragma quickuvm custom`) region. "
+                f"A subsystem top now declares and drives the shared `clk` whenever "
+                f"its boundary agents or a combinational block need it, so a "
+                f"hand-written `logic clk;` / `clkgen … ck (clk);` (the way around "
+                f"the missing clock before this version) is a duplicate: remove it "
+                f"from the region and generate again."
+            )
 
     def _check_clocks_are_connected(self, path: Path, text: str) -> None:
         """Refuse to emit a tb_top whose clock the DUT is not actually on.
@@ -1115,6 +1218,7 @@ class Generator:
         merged = result.text
 
         self._check_clocks_are_connected(output_path, merged)
+        self._check_shared_clock_once(output_path, merged)
 
         if dry_run:
             return ("dry-run", str(output_path))
@@ -1179,6 +1283,7 @@ class Generator:
         results: list[tuple[str, str]] = []
         self._output_dir = Path(output_dir)
         only_set = {only} if isinstance(only, str) else (set(only) if only else None)
+        self._check_no_stale_vip_copy(Path(output_dir))
         for spec in self.files_to_generate():
             if only_set is not None and spec.output not in only_set:
                 continue

@@ -15,7 +15,9 @@ what changes is the output of configurations that used one of these.
   clocked — each on its own `<block>_clk` — `clk` was an implicit, undriven wire: the
   bench elaborated with a warning (`*W,CSINFI implicit wire has no fanin`) and its
   test never ended. The top now declares and drives `clk` whenever it has boundary
-  agents.
+  agents. That clock is generated from the TOP's `clock:` under the clocked blocks'
+  `-timescale`, and nothing scales one into the other — so the two units must now
+  agree whenever something is on `clk` (see the refusals below).
 - **A declared virtual sequence is generated** (#126): `<name>.svh`, a class over the
   top's boundary agents, next to `<top>_vseq`. It used to get no file.
 - **A test starts what it names** (#141). Every test of a subsystem top started
@@ -32,31 +34,91 @@ what changes is the output of configurations that used one of these.
 - **A `from_vip` boundary agent is referenced** (#142). Its source was generated
   again inside the bench — eleven files — and the bench compiled that copy, not the
   VIP. The top test package's filelist now chains the VIP's own with `-F`, as a flat
-  bench's env package does, and no agent file is generated.
+  bench's env package does, and no agent file is generated. The VIP's manifest
+  (`.qvip`) now records the reset port of each agent's interface (a new `reset:` key,
+  written only when there is one), because the consumer instantiates that interface
+  and the two must agree.
 - **`sim:` generates its files** (#143): `compile.f` and one wrapper per requested
   tool, as on a flat bench. A subsystem's `compile.f` has no DUT stub line — the
   composed blocks' RTL comes from `sim.rtl_filelist` or the `extra_compile_files`
-  block. `bender: true` stays flat-only and is refused, as on any packaged bench.
+  block. A composed block's C reference model (`<block>_reference_model.c`) is passed
+  to the simulator by the wrappers, and is now listed in the subsystem's `run.f` too
+  (it was generated and compiled by nothing).
 
 **What a tool or a user will notice**
 
-- `quick-uvm resolve`: a virtual sequence declared on a composition is no longer
-  marked `"wired": false`, and the top sequence's entry carries its `mode`
-  (`{"name": "<top>_vseq", "origin": "inferred", "mode": "parallel"}`).
-- Two new refusals, both for configurations that had no meaning before:
-  - a declared virtual sequence named `<top>_vseq` on a subsystem top (it is the top's
-    own sequence, always generated — two classes of one name);
-  - `auto_virtual_sequences: false` on a subsystem top with NO active boundary agent
-    and a test that names neither `vseq:` nor `sequence:` (nothing for it to start).
-    Name `vseq: <top>_vseq` on the test, or leave the key on.
+- `quick-uvm resolve`, on a composition: a declared virtual sequence is no longer
+  marked `"wired": false`; the top sequence's entry carries its `mode`; and each test
+  says what it `starts` (`{"name": "t", "origin": "declared", "starts": "<class>"}`).
+  A flat bench's tests are reported as before.
 - One difference from a flat bench, on purpose: declaring `virtual_sequences` does not
   REPLACE the automatic one. `<top>_vseq` is how the composed blocks get their
   stimulus, so it stays, and a test that names nothing still starts it.
+- **New refusals when the configuration is loaded**, each for a configuration that
+  exited 0 and did something else:
+  - a declared virtual sequence of a subsystem top named like ANOTHER generated file
+    of the composition — `<top>_vseq`, a test, the top's env, a sequence, or anything
+    a composed block generates (its own virtual sequence of that name): the whole
+    composition is one folder and one name space, and the two files were one;
+  - `auto_virtual_sequences: false` on a subsystem top with no active boundary agent
+    and a test that names neither `vseq:` nor `sequence:` (nothing for it to start).
+    Asked of the bench that is generated only — not of a cluster composed by another;
+  - a subsystem top whose `clock:` unit differs from its clocked blocks', when it has
+    boundary agents or a combinational block (the default is 10 ns: a top over `ps`
+    blocks needs `clock: {period: …, unit: ps}`). The mixed shape generated the
+    wrong period before, in silence;
+  - a `from_vip` agent whose VIP interface takes a reset the consumer cannot connect:
+    always on a subsystem top (it has no reset), and on a flat bench without a
+    top-driven reset. Only for a VIP generated from this version on — an older
+    manifest does not say, and is not judged;
+  - `sim: {bender: true}` on a packaged bench or a subsystem. It was already refused,
+    by a bare exception out of `generate`, `list` and `manifest`.
+- **New refusals at `generate`**, about what is already in the output folder
+  (nothing is written, nothing is deleted):
+  - a generated copy of a `from_vip` agent's files next to the bench — see
+    "Upgrading" below;
+  - `clk` declared or driven twice in a subsystem's top.
+
+**Upgrading a subsystem bench generated by an earlier version**
+
+- *A `from_vip` boundary agent.* The earlier versions wrote the agent's files into
+  the bench (`<agent>_if.sv`, `<agent>_driver.svh`, … `<agent>_pkg.sv`). They are no
+  longer generated, and they must go: the VIP's `<agent>_pkg.sv` is now compiled from
+  the VIP's folder, and its `` `include``s would resolve to the stale copies first
+  (`+incdir+.`, and the simulator runs in the bench's folder). `generate` refuses and
+  lists them; move anything hand-written in them into the VIP, delete them, generate
+  again.
+- *The hand-written clock.* If the missing `clk` was worked around by declaring it in
+  a marked region of the top (`logic clk; clkgen #(10) ck (clk);`), remove those
+  lines: the top declares it now, and `generate` refuses the duplicate.
+- *Files that are generated now.* `compile.f`, `sim_<tool>.sh` and
+  `<virtual sequence>.svh` did not exist for a subsystem; a hand-written file of one
+  of those names is replaced, as any unmarked file is (a `.bak.N` is kept unless
+  `--no-backup`).
+
+**Known, and not changed here**
+
+- A subsystem top's boundary agents have no reset, and start driving at the first
+  `clk` edge, while every clocked block is held in reset for five edges of its own
+  clock. A test that only runs a short boundary sequence can end before the blocks
+  leave reset (the simulated `sequence:` test ended at 35 ns, the blocks' resets are
+  released after 45), and a scoreboard from a boundary agent to a clocked block's
+  agent would compare two streams that do not start together (read in the generated
+  code; no such scoreboard was simulated).
+- A composed LEAF's own `virtual_sequences`, `auto_vseq_mode` and
+  `auto_virtual_sequences` are still not read by the composition: `<top>_vseq` starts
+  each of its agents' default sequences. (A nested cluster's `auto_vseq_mode` is.)
+- Still accepted and without effect on a subsystem top: `num_items` of any test but
+  the first, `project.imports` in the top test package, `dut.unverified_ports`,
+  `kind: selftest`.
 
 Simulated on Xcelium 25.09 (by hand, not in CI): two clocked blocks, three boundary
 agents — one consumed from a VIP — run through the generated `sim_xcelium.sh`; four
 tests, each starting what it names, and the sequential / automatic-off variants. All
-end with 0 errors, and the elaboration warning is gone.
+end with 0 errors, and the elaboration warning is gone. Also simulated: a bench
+generated by 1.3.0 and regenerated in place runs the STALE copy of the VIP's sequence
+(the reason for the refusal above); and a composed block's C reference model is
+compiled and called, through the wrapper and through `run.f`.
 
 ### Legal configurations that did not produce a bench
 

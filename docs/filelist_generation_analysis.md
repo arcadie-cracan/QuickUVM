@@ -393,8 +393,10 @@ A subsystem top (`subenvs`) gets the same files (#143 — its `sim:` block used 
 accepted and to produce none of them). Its `compile.f` pulls `<top>_test_pkg.f`, and has
 no DUT stub line: a subsystem emits no per-block stubs, so the composed blocks' RTL comes
 from `sim.rtl_filelist` or from the `extra_compile_files` block (the file says so when no
-filelist is given). `bender: true` stays `layout: flat` only, so it is refused there as on
-any packaged bench.
+filelist is given). A composed block's C reference model (`<block>_reference_model.c`) is
+passed to the simulator by the wrappers and listed in the subsystem's `run.f`. `bender:
+true` stays `layout: flat` only — a validation error on a subsystem as on any packaged
+bench.
 
 Also emits, when `bender: true`, a **`Bender.yml`** — the bench as a composable
 Bender package. Bender needs file *paths* (not a `-f` reference), so the
