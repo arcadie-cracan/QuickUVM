@@ -133,6 +133,26 @@ def _next_backup_path(path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+class GenerationError(Exception):
+    """A bench that must not be written, for a reason found in the OUTPUT folder
+    (what is already there), not in the configuration. Distinct from
+    :class:`~quick_uvm.merger.MergeError`, whose advice — fix the markers, or
+    `--allow-drop` — does not apply."""
+
+
+# The `sim:` block's vendor wrappers: tool -> (template, output file).
+_SIM_WRAPPERS = {
+    "xcelium": ("sim_xcelium.sh.j2", "sim_xcelium.sh"),
+    "vcs": ("sim_vcs.sh.j2", "sim_vcs.sh"),
+    "questa": ("sim_questa.sh.j2", "sim_questa.sh"),
+}
+
+_BENDER_FLAT_ONLY = (
+    "sim.bender currently supports only `layout: flat` — the "
+    "packaged layout's multi-package source graph is a follow-up."
+)
+
+
 class Generator:
     def __init__(self, config: ProjectConfig) -> None:
         self.config = config
@@ -284,7 +304,48 @@ class Generator:
             # no scoreboard checks (empty unless >=2 stimulus agents AND no
             # `analysis:` block — byte-identical for every committed example).
             "unchecked_agents": cfg.unchecked_stimulus_agents,
+            # compile.f.j2 is shared with the subsystem top, which has no DUT stub
+            "is_subsystem": False,
+            # the C reference models the run commands compile (the sim wrappers)
+            "c_models": (
+                [f"{cfg.dut.name}_reference_model.c"]
+                if cfg.reference_model.language == "c"
+                else []
+            ),
         }
+
+    @staticmethod
+    def _sim_core_specs(ctx: dict, tools: Iterable[str]) -> list[FileSpec]:
+        """The `sim:` block's files that every bench shape gets: the portable core
+        `compile.f` and one thin wrapper per requested tool (`sim.tools`). Shared
+        by the flat bench and the subsystem top (#143: a subsystem's `sim:` block
+        validated and produced none of them)."""
+        specs = [FileSpec("compile.f.j2", "compile.f", ctx)]
+        for tool in tools:
+            template, out = _SIM_WRAPPERS[tool]
+            specs.append(FileSpec(template, out, ctx))
+        return specs
+
+    def _agent_ref_filelists(self) -> dict[str, str]:
+        """F2' — each referenced VIP's package filelist, RELATIVE to the output dir
+        (where the consumer's filelists live, so Cadence `-F` resolves it). Absolute
+        fallback when no output dir is known. Empty for a bench that references
+        none. One rule for the flat bench and for a subsystem top's boundary
+        agents (#142)."""
+        out: dict[str, str] = {}
+        for a in self.config.referenced_agents:
+            path = a.ref_filelist
+            if self._output_dir and path:
+                try:
+                    path = os.path.relpath(path, self._output_dir)
+                except ValueError:
+                    # Windows: the VIP and the output folder are on different
+                    # drives, and no relative path joins them — `list`, `manifest`
+                    # and a dry run died with a traceback. The absolute path it is.
+                    pass
+                path = _filelist_path(path)
+            out[a.name] = path
+        return out
 
     def files_to_generate(self, subenv: bool = False) -> list[FileSpec]:
         cfg = self.config
@@ -361,17 +422,7 @@ class Generator:
             else None
         )
         base_ctx["sb_window"] = _sole_sb.window if _sole_sb is not None else None
-        # F2' — each referenced VIP's package filelist, RELATIVE to the output dir
-        # (where the consumer's filelists live, so Cadence `-F` resolves it). Absolute
-        # fallback when no output dir is known. Empty for an ordinary bench.
-        base_ctx["agent_ref_filelists"] = {
-            a.name: (
-                _filelist_path(os.path.relpath(a.ref_filelist, self._output_dir))
-                if self._output_dir and a.ref_filelist
-                else a.ref_filelist
-            )
-            for a in cfg.referenced_agents
-        }
+        base_ctx["agent_ref_filelists"] = self._agent_ref_filelists()
         base_ctx["is_selftest"] = cfg.is_selftest
 
         # DUT stub — ALL agents' ports deduped by name (first occurrence wins), so the
@@ -623,15 +674,7 @@ class Generator:
         # (byte-identical). The portable core is always emitted when `sim:` is
         # present; each requested vendor gets its thin wrapper.
         if cfg.sim is not None:
-            specs.append(FileSpec("compile.f.j2", "compile.f", base_ctx))
-            wrappers = {
-                "xcelium": ("sim_xcelium.sh.j2", "sim_xcelium.sh"),
-                "vcs": ("sim_vcs.sh.j2", "sim_vcs.sh"),
-                "questa": ("sim_questa.sh.j2", "sim_questa.sh"),
-            }
-            for tool in cfg.sim.tools:
-                template, out = wrappers[tool]
-                specs.append(FileSpec(template, out, base_ctx))
+            specs.extend(self._sim_core_specs(base_ctx, cfg.sim.tools))
 
             # Bender.yml — the composable-package / long-tail path (opt-in). Bender
             # needs actual file PATHS (not a `-f` reference), so the referenced RTL
@@ -639,10 +682,7 @@ class Generator:
             # vsim/vcs/verilator/vivado/flist (no native xcelium — use sim_xcelium.sh).
             if cfg.sim.bender:
                 if cfg.layout != "flat":
-                    raise ValueError(
-                        "sim.bender currently supports only `layout: flat` — the "
-                        "packaged layout's multi-package source graph is a follow-up."
-                    )
+                    raise ValueError(_BENDER_FLAT_ONLY)
                 # the TB sources QuickUVM owns, in compile-order (package,
                 # interfaces, clkgen, [probe if], top) — the set compile.f pulls
                 # via `-f pkg.f`.
@@ -769,6 +809,14 @@ class Generator:
                     "filelist": f"{a.name}_pkg.f",
                     "interface": a.interface,
                     "sequence_item": a.sequence_item,
+                    # the reset PORT of `<agent>_if`, when it has one: the consumer
+                    # instantiates the interface and must connect it (see
+                    # `ProjectConfig._check_vip_resets`). Absent when there is none.
+                    **(
+                        {"reset": r.name}
+                        if (r := cfg.agent_reset(a)) is not None
+                        else {}
+                    ),
                     "config": a.model_dump(
                         mode="json", exclude_defaults=True, exclude_none=True
                     ),
@@ -834,9 +882,17 @@ class Generator:
             # driven-but-unchecked shape — the env raises UNCHECKED_AGENT for each.
             # ONE rule, in the model, read here and by `resolved()` (#121).
             "unchecked_boundary": cfg.unchecked_boundary_agents,
-            # env_vseq_base.svh.j2 (reused) reads these; a top vseq is virtual-only.
+            # the FLAT templates' key, kept empty: nothing here is the flat bench's
+            # "explicit ones or the auto default" list. A level's own virtual-
+            # sequence layer is always there (`<name>_vseq`, the conductor of the
+            # blocks' stimulus), and what the config DECLARES comes on top of it:
             "virtual_sequences": [],
             "auto_vseq": f"{name}_vseq",
+            # #126 / #141 — what the config says about sequences is rendered, as on
+            # a flat bench: the mode of `<name>_vseq` here; the declared virtual
+            # sequences by `_subenv_env_classes`; what each test starts by
+            # `ProjectConfig.subsystem_test_start` (one rule with `resolve`).
+            "auto_vseq_mode": cfg.auto_vseq_mode,
         }
         return ctx, xsbs
 
@@ -881,6 +937,19 @@ class Generator:
         )
         specs.append(FileSpec("env_vseq_base.svh.j2", f"{name}_base_vseq.svh", ctx))
         specs.append(FileSpec("subenv_top_vseq.svh.j2", f"{name}_vseq.svh", ctx))
+        # the DECLARED virtual sequences of this level: the flat bench's template,
+        # which fits as it is — `<name>_base_vseq` and the `<agent>_sqr` handles of
+        # this level's virtual sequencer are what it reads (#126: they were given
+        # no file, at any level)
+        for vseq in cfg.virtual_sequences:
+            specs.append(
+                FileSpec(
+                    "env_vseq.svh.j2",
+                    f"{vseq.name}.svh",
+                    {**ctx, "vseq": vseq},
+                    f"vseq:{vseq.name}",
+                )
+            )
         return specs
 
     def _subenv_composition_files(self) -> list[FileSpec]:
@@ -911,9 +980,13 @@ class Generator:
         # 1b. H2 — BOUNDARY agents: the top's own agents, generated exactly like a
         # flat packaged bench's (same specs, same ctx builder), so an agent's files
         # are byte-identical whether it lives on a flat bench or a subsystem top.
-        if cfg.agents:
+        # `generated_agents`, as on the flat bench: an agent consumed BY REFERENCE
+        # (`from_vip`) is the VIP's source, never regenerated here — the top test
+        # package's filelist chains the VIP's own instead (#142: this loop walked
+        # `cfg.agents`, and the bench compiled a fresh skeleton of the VIP agent).
+        if cfg.generated_agents:
             flat_ctx = self._flat_base_ctx()
-            for agent in cfg.agents:
+            for agent in cfg.generated_agents:
                 specs.extend(self._agent_source_specs(agent, flat_ctx))
                 specs.extend(self._agent_seq_specs(agent, flat_ctx))
                 actx = {**flat_ctx, "agent": agent}
@@ -934,21 +1007,48 @@ class Generator:
             "composition_levels": cfg.composition_levels,
             "leaf_env_pkgs": cfg.leaf_env_pkgs,
             "leaf_agent_pkgs": cfg.leaf_agent_pkgs,
+            "agent_ref_filelists": self._agent_ref_filelists(),
+            # what compile.f.j2 and the sim wrappers read (shared with the flat
+            # bench): a subsystem top has no DUT stub, no probe interface and — its
+            # scoreboards being SystemVerilog-only — no C reference model.
+            "sim": cfg.sim,
+            "is_subsystem": True,
+            "is_selftest": False,
+            "probes": [],
+            "reference_model": cfg.reference_model,
+            # ...of its own. A composed BLOCK may have one (the sole single-stream
+            # scoreboard of a leaf), and its `.c` file is generated with the block's
+            # env layer: the run commands must compile it, or the block's
+            # `import "DPI-C"` is unresolved. `run.f` listed none either.
+            "c_models": [
+                f"{lv.sv.cfg.dut.name}_reference_model.c"
+                for lv in cfg.leaf_views
+                if lv.sv.cfg.reference_model.language == "c"
+            ],
         }
         specs.append(FileSpec("clkgen.sv.j2", "clkgen.sv", ctx))
         specs.append(
             FileSpec("subenv_top_base_test.svh.j2", f"{top}_base_test.svh", ctx)
         )
         for test in cfg.tests:
-            specs.append(
-                FileSpec(
-                    "subenv_top_test.svh.j2", f"{test.name}.svh", {**ctx, "test": test}
-                )
-            )
+            tctx = {
+                **ctx,
+                "test": test,
+                # (sequence class, sequencer): `ProjectConfig.subsystem_test_start`
+                "test_start": cfg.subsystem_test_start(test),
+            }
+            specs.append(FileSpec("subenv_top_test.svh.j2", f"{test.name}.svh", tctx))
         specs.append(FileSpec("subenv_top.sv.j2", f"{cfg.top_name}.sv", ctx))
         specs.append(FileSpec("subenv_test_pkg.sv.j2", f"{top}_test_pkg.sv", ctx))
         specs.append(FileSpec("subenv_test_pkg.f.j2", f"{top}_test_pkg.f", ctx))
         specs.append(FileSpec("subenv_run.f.j2", "run.f", ctx))
+
+        # Multi-vendor sim filelists — the same opt-in core + wrappers as on a flat
+        # bench. Bender stays flat-only (a subsystem is packaged by construction).
+        if cfg.sim is not None:
+            if cfg.sim.bender:
+                raise ValueError(_BENDER_FLAT_ONLY)
+            specs.extend(self._sim_core_specs(ctx, cfg.sim.tools))
         return specs
 
     # ------------------------------------------------------------------
@@ -962,6 +1062,74 @@ class Generator:
     # ------------------------------------------------------------------
     # Write (or merge) a single file
     # ------------------------------------------------------------------
+
+    def _check_no_stale_vip_copy(self, output_dir: Path) -> None:
+        """Refuse to generate next to a stale local copy of a referenced VIP agent.
+
+        An agent consumed by reference (`from_vip`) is the VIP's source: the bench's
+        filelist chains the VIP's own with `-F`. If the output folder also holds
+        that agent's files — a subsystem top always wrote them before #142, and any
+        bench does after an agent is switched from declared to `from_vip` — the VIP's
+        `<agent>_pkg.sv` is compiled from the VIP's folder, and its `` `include``s
+        resolve to the copies HERE: the bench's filelists put `+incdir+.` first and
+        the simulator runs in this folder. Simulated (Xcelium 25.09): the package
+        came from the VIP, the sequence that ran from the stale copy. Nothing is
+        deleted for the user — those files may hold hand-written sections.
+        """
+        cfg = self.config
+        if not cfg.referenced_agents or not output_dir.is_dir():
+            return
+        base_ctx = self._flat_base_ctx()
+        for agent in cfg.referenced_agents:
+            if agent.ref_filelist and Path(agent.ref_filelist).parent.resolve() == (
+                output_dir.resolve()
+            ):
+                continue  # the VIP was generated into this very folder
+            names = [
+                s.output
+                for s in self._agent_source_specs(agent, base_ctx)
+                + self._agent_seq_specs(agent, base_ctx)
+            ] + [f"{agent.name}_pkg.sv", f"{agent.name}_pkg.f"]
+            stale = sorted({n for n in names if (output_dir / n).exists()})
+            if stale:
+                raise GenerationError(
+                    f"agent '{agent.name}' is consumed by reference (`from_vip`), but "
+                    f"{output_dir} holds a generated copy of it:\n  "
+                    + "\n  ".join(stale)
+                    + f"\nThe bench compiles the VIP's `{agent.name}_pkg.sv`, whose "
+                    f"`include`s would resolve to THESE files first (`+incdir+.`, and "
+                    f"the simulator runs in this folder) — the VIP's package around a "
+                    f"stale copy of its classes. Move anything hand-written in them "
+                    f"into the VIP, then delete them and generate again."
+                )
+
+    def _check_shared_clock_once(self, path: Path, text: str) -> None:
+        """A subsystem top declares and drives the shared `clk` itself (#140).
+
+        Before that fix it did not when every block was clocked, and the way out
+        was to write `logic clk; clkgen #(10) ck (clk);` by hand in a marked region
+        of the top. That region is preserved, so after the fix the merged top
+        declares the net and the generator twice — a compile error whose message
+        points at generated code. Said here instead, with what to remove."""
+        if not self.config.subenvs or path.name != f"{self.config.top_name}.sv":
+            return
+        live = [ln for ln in text.splitlines() if not ln.strip().startswith("//")]
+        nets = sum(
+            1
+            for ln in live
+            if re.search(r"^\s*(logic|wire|bit|reg)\b[^;]*\bclk\s*;", ln)
+        )
+        gens = sum(1 for ln in live if re.search(r"\bck\s*\(\s*clk\s*\)", ln))
+        if nets > 1 or gens > 1:
+            raise GenerationError(
+                f"{path.name}: `clk` is declared or driven twice — once by the "
+                f"generated top, once in a marked (`pragma quickuvm custom`) region. "
+                f"A subsystem top now declares and drives the shared `clk` whenever "
+                f"its boundary agents or a combinational block need it, so a "
+                f"hand-written `logic clk;` / `clkgen … ck (clk);` (the way around "
+                f"the missing clock before this version) is a duplicate: remove it "
+                f"from the region and generate again."
+            )
 
     def _check_clocks_are_connected(self, path: Path, text: str) -> None:
         """Refuse to emit a tb_top whose clock the DUT is not actually on.
@@ -1050,6 +1218,7 @@ class Generator:
         merged = result.text
 
         self._check_clocks_are_connected(output_path, merged)
+        self._check_shared_clock_once(output_path, merged)
 
         if dry_run:
             return ("dry-run", str(output_path))
@@ -1114,6 +1283,7 @@ class Generator:
         results: list[tuple[str, str]] = []
         self._output_dir = Path(output_dir)
         only_set = {only} if isinstance(only, str) else (set(only) if only else None)
+        self._check_no_stale_vip_copy(Path(output_dir))
         for spec in self.files_to_generate():
             if only_set is not None and spec.output not in only_set:
                 continue

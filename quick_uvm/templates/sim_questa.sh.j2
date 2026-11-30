@@ -6,8 +6,8 @@ exec qrun \
   -uvm \
   -timescale 1{{ timescale_unit }}/1{{ timescale_unit }} \
   -top {{ top_name }} \
-{% if reference_model.language == 'c' %}
-  {{ dut.name }}_reference_model.c \
-{% endif %}
+{% for c in c_models %}
+  {{ c }} \
+{% endfor %}
   -f compile.f \
   "$@"

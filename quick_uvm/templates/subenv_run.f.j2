@@ -13,6 +13,9 @@ clkgen.sv
 // pragma quickuvm custom subenv_dut_sources begin
 // pragma quickuvm custom subenv_dut_sources end
 {{ top_name }}.sv
+{% for c in c_models %}
+{{ c }}
+{% endfor %}
 
 // Add extra sim args, incdirs or sources below (preserved across regeneration):
 // pragma quickuvm custom extra_run_args begin

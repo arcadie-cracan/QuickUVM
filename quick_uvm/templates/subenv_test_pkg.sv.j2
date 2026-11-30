@@ -38,6 +38,9 @@ package {{ dut.name }}_test_pkg;
   `include "{{ level.dut.name }}_env.svh"
   `include "{{ level.dut.name }}_base_vseq.svh"
   `include "{{ level.dut.name }}_vseq.svh"
+{% for vseq in level.virtual_sequences %}
+  `include "{{ vseq.name }}.svh"
+{% endfor %}
 {% endfor %}
 
   // Tests
