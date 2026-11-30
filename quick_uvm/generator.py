@@ -301,13 +301,14 @@ class Generator:
             "is_subsystem": False,
         }
 
-    def _sim_core_specs(self, ctx: dict) -> list[FileSpec]:
+    @staticmethod
+    def _sim_core_specs(ctx: dict, tools: Iterable[str]) -> list[FileSpec]:
         """The `sim:` block's files that every bench shape gets: the portable core
-        `compile.f` and one thin wrapper per requested tool. Shared by the flat
-        bench and the subsystem top (#143: a subsystem's `sim:` block validated and
-        produced none of them)."""
+        `compile.f` and one thin wrapper per requested tool (`sim.tools`). Shared
+        by the flat bench and the subsystem top (#143: a subsystem's `sim:` block
+        validated and produced none of them)."""
         specs = [FileSpec("compile.f.j2", "compile.f", ctx)]
-        for tool in self.config.sim.tools:
+        for tool in tools:
             template, out = _SIM_WRAPPERS[tool]
             specs.append(FileSpec(template, out, ctx))
         return specs
@@ -654,7 +655,7 @@ class Generator:
         # (byte-identical). The portable core is always emitted when `sim:` is
         # present; each requested vendor gets its thin wrapper.
         if cfg.sim is not None:
-            specs.extend(self._sim_core_specs(base_ctx))
+            specs.extend(self._sim_core_specs(base_ctx, cfg.sim.tools))
 
             # Bender.yml — the composable-package / long-tail path (opt-in). Bender
             # needs actual file PATHS (not a `-f` reference), so the referenced RTL
@@ -1012,7 +1013,7 @@ class Generator:
         if cfg.sim is not None:
             if cfg.sim.bender:
                 raise ValueError(_BENDER_FLAT_ONLY)
-            specs.extend(self._sim_core_specs(ctx))
+            specs.extend(self._sim_core_specs(ctx, cfg.sim.tools))
         return specs
 
     # ------------------------------------------------------------------
