@@ -713,6 +713,11 @@ class AgentConfig(_SchemaModel):
     # file), captured absolute at load and rewritten relative to the output dir on emit.
     is_reference: bool = Field(default=False, exclude=True, repr=False)
     ref_filelist: str = Field(default="", exclude=True, repr=False)
+    # The reset PORT the referenced VIP's interface takes, from its manifest ("" when
+    # it takes none, or when the VIP was generated before the manifest recorded it).
+    # The consumer instantiates the interface, so the two must agree — see
+    # `_check_vip_resets`.
+    ref_reset: str = Field(default="", exclude=True, repr=False)
     # M1 — multi-clock/reset: name the clock domain / external reset this agent runs on.
     # None ⇒ the sole/first clock, and the reset bound to that clock (byte-identical for
     # a single-clock/single-reset bench).
@@ -1048,7 +1053,7 @@ class AgentConfig(_SchemaModel):
                     "to the config file); a bare model_validate cannot resolve "
                     "them."
                 )
-            runtime = {"original_name", "is_reference", "ref_filelist"}
+            runtime = {"original_name", "is_reference", "ref_filelist", "ref_reset"}
             for k in runtime & set(data):
                 raise ValueError(
                     f"agent key '{k}:' is internal (set by the loader for H1/F2' "
@@ -2803,7 +2808,7 @@ class RegressConfig(_SchemaModel):
         return self
 
 
-def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, str]:
+def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str]]:
     """F2' — resolve `agents:` REFERENCE entries (`{name, from_vip}`) in place.
 
     An agent may be DECLARED (the ordinary full entry) or REFERENCED from an
@@ -2816,7 +2821,7 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, str]:
     are set post-validation — never via the input dict — so user YAML supplying
     them is rejected fail-closed. Mutates `raw` in place.
     """
-    resolved: dict[str, str] = {}
+    resolved: dict[str, tuple[str, str]] = {}
     agents = raw.get("agents")
     if not isinstance(agents, list):
         return resolved
@@ -2862,7 +2867,11 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, str]:
         # authoritative — a hand-edited manifest whose key != config.name still
         # wires the agent under the name the consumer (and env) uses.
         agent_dict["name"] = name
-        resolved[name] = str((man_path.parent / entry["filelist"]).resolve())
+        resolved[name] = (
+            str((man_path.parent / entry["filelist"]).resolve()),
+            # the reset port of the VIP's interface (absent: none, or an older VIP)
+            str(entry.get("reset") or ""),
+        )
         agents[i] = agent_dict
     return resolved
 
@@ -3143,6 +3152,26 @@ class ProjectConfig(_SchemaModel):
             return self
         self.dut.external_reset = True
         self.reset_driver_inferred = True
+        return self
+
+    @model_validator(mode="after")
+    def _check_sim_bender_layout(self) -> ProjectConfig:
+        """`sim.bender` writes a Bender.yml from the flat layout's single source list;
+        the packaged layout's multi-package graph is a follow-up. A subsystem is
+        packaged by construction. Refused HERE: the generator's own check raised a
+        bare ValueError from `generate`, `list` and `manifest` — a traceback, where
+        a subsystem's `sim:` block had been accepted (and ignored) before #143."""
+        if self.sim is not None and self.sim.bender:
+            if self.layout != "flat" or self.subenvs:
+                raise ValueError(
+                    "sim.bender currently supports only `layout: flat` — the "
+                    "packaged layout's multi-package source graph is a follow-up"
+                    + (
+                        " (a subsystem is packaged by construction)."
+                        if self.subenvs
+                        else "."
+                    )
+                )
         return self
 
     @model_validator(mode="after")
@@ -3726,6 +3755,29 @@ class ProjectConfig(_SchemaModel):
                 "clocked composed blocks must share one time unit (the subsystem "
                 f"tb emits one -timescale) — found {sorted(clocked_units)}."
             )
+        # The shared `clk` — the boundary agents' and the combinational leaves' —
+        # is generated from the TOP's `clock:`, under the clocked leaves' -timescale.
+        # With the units apart its period was the top's NUMBER read in the leaves'
+        # unit (10 ns became 10 ps; `period: 1` a zero-delay loop), and so was the
+        # drive skew in the boundary agents' interfaces. Nothing is scaled across
+        # the two, so they must agree. A top that puts nothing on `clk` (no boundary
+        # agent, every leaf clocked) is not asked: its `clock:` is not used.
+        if clocked_units and (
+            self.agents or any(not lv.clocked for lv in self.leaf_views)
+        ):
+            (leaf_unit,) = clocked_units
+            if self.timescale_unit != leaf_unit:
+                users = (
+                    "its boundary agents" if self.agents else "the combinational blocks"
+                )
+                raise ValueError(
+                    f"the subsystem top's clock is in `{self.timescale_unit}` and its "
+                    f"clocked blocks' in `{leaf_unit}`: the top's `clk` — the clock of "
+                    f"{users} — is generated under the blocks' -timescale "
+                    f"(1{leaf_unit}), where its period would be read in the wrong "
+                    f"unit. Give the top its clock in `{leaf_unit}` (`clock: "
+                    f"{{period: <n>, unit: {leaf_unit}}}`; the default is 10 ns)."
+                )
 
         # H1 nested — the WHOLE flattened tree shares the top package namespace, so
         # every subsystem prefix + every leaf's block/agent/interface/transaction name
@@ -4767,6 +4819,25 @@ class ProjectConfig(_SchemaModel):
                 )
         # A test may name an explicit vsequence or the auto-default (<project>_vseq).
         valid_vseqs = vseq_names | ({self.auto_vseq_name} - {None})
+        if self.subenvs:
+            # A subsystem top ALWAYS has `<top>_vseq` — the conductor of every block's
+            # stimulus, whatever `auto_virtual_sequences` says and however many
+            # boundary agents there are — so a test may always name it, and a
+            # declared virtual sequence may not take its name (two classes, one
+            # file: the declared ones are generated next to it, #126).
+            top_vseq = f"{self.dut.name}_vseq"
+            if top_vseq in vseq_names:
+                raise ValueError(
+                    f"virtual_sequences: '{top_vseq}' is the subsystem top's own "
+                    f"virtual sequence (it starts every composed block's stimulus and "
+                    f"is always generated) — give the declared one another name. "
+                    f"Custom stimulus inside `{top_vseq}` goes in its "
+                    f"`vseq_body_pre` / `vseq_body_post` pragma regions."
+                )
+            valid_vseqs.add(top_vseq)
+            # (what `auto_virtual_sequences: false` leaves a test to start, and a
+            # declared name that is another generated file's, are rules about the
+            # bench that is generated: `_check_as_top`)
         for t in self.tests:
             if t.vseq is not None and t.vseq not in valid_vseqs:
                 raise ValueError(
@@ -4864,7 +4935,12 @@ class ProjectConfig(_SchemaModel):
         )
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> ProjectConfig:
+    def from_yaml(cls, path: str | Path, _child: bool = False) -> ProjectConfig:
+        """Load, validate and — for a subsystem — compose a configuration.
+
+        `_child` is the loader's own: True for a block loaded BY a subsystem (the
+        recursion below). The rules of `_check_as_top` are about the bench that is
+        generated, so they run for the outermost configuration only."""
         path = Path(path)
         with open(path) as fh:
             raw = yaml.safe_load(fh)
@@ -4873,7 +4949,7 @@ class ProjectConfig(_SchemaModel):
         # (uniqueness, env wiring); the runtime marks (is_reference/ref_filelist,
         # which make the generator SKIP its source) are applied AFTER validation,
         # so they are never valid user input.
-        ref_filelists: dict[str, str] = {}
+        ref_filelists: dict[str, tuple[str, str]] = {}
         if isinstance(raw, dict):
             ref_filelists = _resolve_vip_refs(raw, path.parent)
         if ref_filelists and (
@@ -4887,7 +4963,8 @@ class ProjectConfig(_SchemaModel):
         for a in cfg.agents:
             if a.name in ref_filelists:
                 a.is_reference = True
-                a.ref_filelist = ref_filelists[a.name]
+                a.ref_filelist, a.ref_reset = ref_filelists[a.name]
+        cfg._check_vip_resets()
         # H1 — resolve each child block config relative to this (top) file, then
         # cross-check the composition once all children are loaded.
         if cfg.subenvs:
@@ -4897,7 +4974,7 @@ class ProjectConfig(_SchemaModel):
             paths = [(base / s.config).resolve() for s in cfg.subenvs]
             shared = {p for p in paths if paths.count(p) > 1}
             for s, spath in zip(cfg.subenvs, paths):
-                child = cls.from_yaml(base / s.config)
+                child = cls.from_yaml(base / s.config, _child=True)
                 # H1 reuse — namespace this instance's classes (prefix the child's
                 # dut/agent/interface/transaction/sequence names) so a config reused
                 # more than once does not produce colliding class/file names.
@@ -4927,7 +5004,106 @@ class ProjectConfig(_SchemaModel):
                         _bake_param(child, k, v)
                 cfg.subenv_configs[s.name] = child
             cfg.validate_subenv_composition()
+        if not _child:
+            cfg._check_as_top()
         return cfg
+
+    def _check_vip_resets(self) -> None:
+        """A VIP and its consumer must agree on the reset of the agent's interface.
+
+        The VIP's `<agent>_if` is generated once, with the VIP: `(input clk)`, or
+        `(input clk, input rst_n)` when the VIP has a top-driven reset — and then its
+        driver and monitor WAIT for that reset. The CONSUMER instantiates the
+        interface, by its own rules. Where the consumer has no top-driven reset to
+        connect, the port floats: the bench elaborates with a warning and every
+        sequence on that agent hangs. Nothing compared the two.
+
+        A subsystem top can never agree with such a VIP — it is a combinational
+        shell, with no reset of its own — and until #142 it did not have to: it
+        compiled a copy of the agent it had regenerated in its own, reset-less,
+        context. Now that the VIP's own source is what compiles, the mismatch is
+        refused, for a flat consumer too.
+
+        Checked only for a VIP whose manifest records the reset (generated from this
+        version on); an older manifest says nothing, and nothing is claimed.
+        """
+        for a in self.referenced_agents:
+            if not a.ref_reset:
+                continue
+            if self.subenvs:
+                raise ValueError(
+                    f"agent '{a.name}' comes from a VIP whose interface takes a reset "
+                    f"('{a.ref_reset}'), and a subsystem top has none to give it — the "
+                    f"top is a combinational shell; its blocks carry their own resets. "
+                    f"The port would float, and the VIP's driver and monitor wait for "
+                    f"that reset: every sequence on '{a.name}' would hang. Generate "
+                    f"the VIP without a reset (a `kind: vip` config with no "
+                    f"`dut.reset`), or declare the agent in this config."
+                )
+            if self.agent_reset(a) is None:
+                raise ValueError(
+                    f"agent '{a.name}' comes from a VIP whose interface takes a reset "
+                    f"('{a.ref_reset}'), but this bench has no top-driven reset to "
+                    f"connect to it: the port would float, and the VIP's driver and "
+                    f"monitor wait for that reset. A VIP and its consumer must agree: "
+                    f"give this bench `reset: {{external: true}}` (the testbench top "
+                    f"then drives the reset into every interface), or generate the "
+                    f"VIP without one."
+                )
+
+    def _check_as_top(self) -> None:
+        """Rules about the bench that is GENERATED — run by `from_yaml` for the
+        outermost configuration only, never for a block loaded by a subsystem
+        (whose `tests:` are not generated, and whose files join another bench's).
+
+        Both were first written as ordinary validators, and so fired for a nested
+        cluster loaded as a child: `auto_virtual_sequences: false` in a cluster's
+        config made its PARENT fail to load, over a test that is never generated."""
+        if not self.subenvs:
+            return
+        top_vseq = f"{self.dut.name}_vseq"
+        # `auto_virtual_sequences: false` means here what it means on a flat bench:
+        # a test that names nothing starts the default sequence of the first agent
+        # that sends stimulus, not the automatic virtual sequence. On a subsystem
+        # top that agent is a BOUNDARY agent; with none there is nothing for such a
+        # test to start (#141: the key used to be accepted and ignored — every
+        # test started `<top>_vseq`).
+        if not self.auto_virtual_sequences and self.stimulus_primary is None:
+            idle = [t.name for t in self.tests if t.vseq is None and t.sequence is None]
+            if idle:
+                raise ValueError(
+                    f"`auto_virtual_sequences: false` on a subsystem top leaves "
+                    f"test{'s' if len(idle) > 1 else ''} {idle} with nothing to "
+                    f"start: a test that names no `vseq:` / `sequence:` then "
+                    f"starts the first boundary agent's default sequence, and "
+                    f"this top has no active boundary agent. Name `vseq: "
+                    f"{top_vseq}` on the test (the composed blocks' stimulus), or "
+                    f"leave `auto_virtual_sequences` on."
+                )
+        # A declared virtual sequence is a FILE now (#126), in the one flat folder
+        # the whole composition is generated into. Named like anything else that is
+        # generated there — a block's own virtual sequence, a test, the top's env, a
+        # sequence — its file replaced the other one: exit 0, a `.bak`, and two
+        # packages including one class. The names are the generator's to know, so
+        # it is asked (a local import: the generator imports this module).
+        if self.virtual_sequences:
+            from .generator import Generator
+
+            others: dict[str, int] = {}
+            for spec in Generator(self).files_to_generate():
+                stem = Path(spec.output).stem
+                others[stem] = others.get(stem, 0) + 1
+            for vs in self.virtual_sequences:
+                if others.get(vs.name, 0) > 1:
+                    raise ValueError(
+                        f"virtual_sequences: '{vs.name}' is also the name of another "
+                        f"generated file of this composition (a test, a class of the "
+                        f"top's or of a boundary agent's, or something a composed "
+                        f"block generates — its own virtual sequence, a sequence). "
+                        f"The whole composition is generated into one folder and "
+                        f"compiled into one name space: give the virtual sequence a "
+                        f"name of its own."
+                    )
 
     @property
     def is_vip(self) -> bool:
@@ -4995,6 +5171,30 @@ class ProjectConfig(_SchemaModel):
         UVM arbitrates its responder sequence against the test's proactive one.
         """
         return [a for a in self.active_agents if (not a.is_responder) or a.is_proactive]
+
+    def subsystem_test_start(self, test: TestConfig) -> tuple[str, str]:
+        """What a test of a SUBSYSTEM top starts: (the sequence class, the sequencer
+        it is started on, as the test spells it).
+
+        The flat bench's order (test.svh.j2): the test's `vseq:` — a declared
+        virtual sequence, or `<top>_vseq` by name; else its `sequence:`, one library
+        sequence of a boundary agent; else `<top>_vseq`, the conductor of every
+        block's stimulus; and with `auto_virtual_sequences: false`, the default
+        sequence of the first boundary agent that sends stimulus. With no such
+        agent the top sequence is all there is (`_check_as_top` refuses that for
+        the bench that is generated).
+
+        ONE rule, read by `subenv_top_test.svh.j2` and by `resolved()`: until #141
+        every test started `<top>_vseq` whatever it named, and nothing said so.
+        """
+        if test.vseq is not None:
+            return test.vseq, "e.vsqr"
+        if test.sequence is not None:
+            return test.sequence.name, f"e.{test.sequence.agent}_agnt.sqr"
+        primary = self.stimulus_primary
+        if self.auto_virtual_sequences or primary is None:
+            return f"{self.dut.name}_vseq", "e.vsqr"
+        return primary.default_seq_name, f"e.{primary.name}_agnt.sqr"
 
     @property
     def stimulus_primary(self) -> AgentConfig | None:
@@ -5184,7 +5384,8 @@ class ProjectConfig(_SchemaModel):
             per-instance scoreboards, each with the `owner` its files have in
             `manifest`.
           - a composition (`subenvs`): no implicit pair; the top virtual sequence
-            `<top>_vseq` is always generated, so it is always reported; `guards` are
+            `<top>_vseq` is always generated, so it is always reported, with its
+            `mode`; a declared virtual sequence is a class next to it; `guards` are
             the composition's (`unchecked_boundary_agents`). Only the TOP level is
             described: each block's env, guards and virtual sequences are its own
             config's answer, and a nested cluster's `<cluster>_vseq` is not listed.
@@ -5195,14 +5396,15 @@ class ProjectConfig(_SchemaModel):
         `wired: false` marks an entry that IS in the YAML, is accepted, and for which
         no component of that name is rendered -- reported because it was written,
         marked because presenting it as part of the bench would be the #121 lie
-        told about a declared entry. Three places, each read off the templates:
+        told about a declared entry. Two places, each read off the templates:
 
           - a scoreboard declared on a `replicas` bench (the env holds only the
             per-instance ones);
-          - a virtual sequence declared on a composition (the level's templates are
-            given none; only `<top>_vseq` exists);
           - a coverage entry on a VIP (its covergroup ships in the agent package;
             there is no env to hold a collector).
+
+        (A virtual sequence declared on a composition was the third until #126: it
+        is rendered now, and no longer marked.)
 
         NOT covered, known: the tests a `register_model` generates (`<dut>_reg_test`
         and one per `csr_tests` kind) are not listed under `tests`.
@@ -5311,14 +5513,26 @@ class ProjectConfig(_SchemaModel):
             # VIP, so the only test there could be is the default one -- not emitted.)
             tests, vseqs, guards = [], [], []
         elif self.subenvs:
+            # what each test starts (`subsystem_test_start`, the template's rule):
+            # its own `vseq:` / `sequence:`, the top sequence, or — the automatic
+            # sequence off — a boundary agent's default sequence. Not reported on a
+            # flat bench, where the test template decides by itself.
+            for test_entry, t in zip(tests, self.tests):
+                test_entry["starts"] = self.subsystem_test_start(t)[0]
             # the composition's own rules: `<top>_vseq` is generated at every level
-            # (with or without boundary agents), and the env warns about every
-            # active boundary agent no scoreboard names. A DECLARED virtual sequence
-            # is accepted here and not rendered: `_subenv_level_ctx` hands the
-            # templates an empty list.
-            for declared_vseq in vseqs:
-                declared_vseq["wired"] = False
-            vseqs.append({"name": f"{self.dut.name}_vseq", "origin": "inferred"})
+            # (with or without boundary agents, whatever `auto_virtual_sequences`
+            # says — a parent composition starts it), in the mode `auto_vseq_mode`
+            # names, and the env warns about every active boundary agent no
+            # scoreboard names. A DECLARED virtual sequence is rendered next to it
+            # (#126 — it used to be accepted and given no file, and was reported
+            # here as `wired: false`).
+            vseqs.append(
+                {
+                    "name": f"{self.dut.name}_vseq",
+                    "origin": "inferred",
+                    "mode": self.auto_vseq_mode,
+                }
+            )
             guards = [f"UNCHECKED_AGENT: {a}" for a in self.unchecked_boundary_agents]
         else:
             auto_vseq = self.auto_vseq_name

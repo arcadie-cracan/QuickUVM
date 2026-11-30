@@ -9,8 +9,8 @@ vcs \
   -timescale=1{{ timescale_unit }}/1{{ timescale_unit }} \
   -debug_access+all \
   -top {{ top_name }} \
-{% if reference_model.language == 'c' %}
-  {{ dut.name }}_reference_model.c \
-{% endif %}
+{% for c in c_models %}
+  {{ c }} \
+{% endfor %}
   -f compile.f || exit $?
 exec ./simv "$@"

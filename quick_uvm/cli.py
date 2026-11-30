@@ -11,7 +11,12 @@ import click
 import yaml
 
 from . import __version__
-from .generator import SECTIONS_RECORD, Generator, read_sections_record
+from .generator import (
+    SECTIONS_RECORD,
+    GenerationError,
+    Generator,
+    read_sections_record,
+)
 from .merger import MergeError, analyze
 from .models import ProjectConfig
 
@@ -164,6 +169,9 @@ def generate(
             f"{exc}\n\nRefusing to overwrite to avoid losing hand-written code. "
             "Fix the markers, or re-run with --allow-drop to proceed."
         )
+    except GenerationError as exc:
+        # about what is already in the output folder: nothing was written
+        raise click.ClickException(str(exc))
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
@@ -361,13 +369,15 @@ def resolve_cmd(config: str, output: str | None) -> None:
     The answer follows the bench's shape. An agent with `replicas` / `instances` has
     no implicit pair: its per-instance scoreboards are listed under `instances`. A
     composition (`subenvs`) has no implicit pair either; it always has its top
-    virtual sequence, and its guards name the active boundary agents no scoreboard
-    names. Only the top level of a composition is described -- resolve a block's own
-    config for the block. `kind: vip` has no tests, virtual sequences or guards.
+    virtual sequence (reported with its `mode`), next to the ones it declares; each
+    of its tests says what it `starts`; and its guards name the active boundary
+    agents no scoreboard names. Only the top level of a composition is described --
+    resolve a block's own config for the block. `kind: vip` has no tests, virtual
+    sequences or guards.
 
     An entry that is in the YAML, accepted, and rendered as no component is marked
-    `wired: false`: a scoreboard declared next to `replicas`, a virtual sequence
-    declared on a composition, a coverage entry on a VIP.
+    `wired: false`: a scoreboard declared next to `replicas`, a coverage entry on a
+    VIP.
 
     Distinct from `manifest`, which maps files to owning elements: that answers "which
     files", this answers "what topology". Notably `manifest` is byte-identical with and

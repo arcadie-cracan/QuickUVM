@@ -5,8 +5,12 @@
 // Author:   {{ project.author }}
 // SPDX-License-Identifier: MIT
 //----------------------------------------------------------------------
+{# `auto_vseq_mode` is honoured as on a flat bench (#141): `parallel`, the default,
+   is the fork below; `sequential` starts the same sequences one after another. #}
+{% set par = auto_vseq_mode != 'sequential' %}
+{% set ind = '      ' if par else '    ' %}
 // Top (subsystem) virtual sequence — fires each composed block's default
-// sequence on that block's sequencer, all concurrently. Edit the body to
+// sequence on that block's sequencer, {{ 'all concurrently' if par else 'one after another' }}. Edit the body to
 // coordinate cross-block scenarios.
 //----------------------------------------------------------------------
 
@@ -49,23 +53,29 @@ class {{ dut.name }}_vseq extends {{ dut.name }}_base_vseq;
 {% endfor %}
     // pragma quickuvm custom vseq_body_pre begin
     // pragma quickuvm custom vseq_body_pre end
+{% if par %}
     // Run every block's stimulus concurrently
     fork
+{% else %}
+    // Run every block's stimulus in order (`auto_vseq_mode: sequential`)
+{% endif %}
 {% for sv in subenvs %}
 {% if sv.is_subsystem %}
-      {{ sv.name }}_seq.start(p_sequencer.{{ sv.name }}_vsqr);
+{{ ind }}{{ sv.name }}_seq.start(p_sequencer.{{ sv.name }}_vsqr);
 {% else %}
 {# a RESPONDER's sequencer is owned by its forever responder sequence — never
    fire a stimulus sequence there, or the device answers garbage. #}
 {% for agent in sv.agents if agent.active and not agent.is_responder %}
-      {{ sv.name }}_{{ agent.name }}_seq.start(p_sequencer.{{ sv.name }}_{{ agent.name }}_sqr);
+{{ ind }}{{ sv.name }}_{{ agent.name }}_seq.start(p_sequencer.{{ sv.name }}_{{ agent.name }}_sqr);
 {% endfor %}
 {% endif %}
 {% endfor %}
 {% for agent in boundary_agents if agent.active %}
-      {{ agent.name }}_seq_h.start(p_sequencer.{{ agent.name }}_sqr);
+{{ ind }}{{ agent.name }}_seq_h.start(p_sequencer.{{ agent.name }}_sqr);
 {% endfor %}
+{% if par %}
     join
+{% endif %}
     // pragma quickuvm custom vseq_body_post begin
     // pragma quickuvm custom vseq_body_post end
   endtask

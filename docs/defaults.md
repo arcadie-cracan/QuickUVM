@@ -59,6 +59,20 @@ started opt-in; the default is now:
   bench that coordinates stimulus in test pragma code instead.
 - **Launch precedence** (in the generated test): explicit `vseq:` → explicit `sequence:` →
   the auto vseq on `e.vsqr` → the primary agent's `<agent>_seq`.
+- **On a subsystem top** (`subenvs`) the same keys mean the same things, with one
+  difference in what exists. `<top>_vseq` is ALWAYS generated — it starts every composed
+  block's stimulus (and every active boundary agent's default sequence), and a parent
+  composition starts it in turn — so declaring `virtual_sequences:` does not replace it:
+  the declared ones are classes next to it, over the top's own (boundary) agents. The
+  launch precedence is the one above, with `<top>_vseq` as the automatic sequence: a test
+  that names nothing starts it, `vseq: <top>_vseq` names it explicitly, and with
+  `auto_virtual_sequences: false` a test that names nothing starts the first boundary
+  stimulus agent's `<agent>_seq` instead (refused when the top has none and such a test
+  exists — it would have nothing to start). `auto_vseq_mode: sequential` starts
+  `<top>_vseq`'s sequences one after another. A test that names a `vseq:` or a
+  `sequence:` runs THAT and nothing else: the composed blocks' stimulus is `<top>_vseq`'s.
+  (Until #126 / #141 a subsystem top accepted all of these and ignored them — every test
+  started `<top>_vseq`, always a fork.)
 - **Byte-identical** for every existing case: single-agent benches get no vsqr; benches
   with explicit `virtual_sequences:` are unchanged; only *new* multi-agent-without-vseqs
   configs gain the scaffold.
