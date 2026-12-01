@@ -90,9 +90,9 @@ def test_the_generated_tree_of_an_example_is_closed(config, tmp_path):
 # ---- the shapes of #124 / #125 (no committed example has them) --------------------
 
 _REPLICAS = """\
-project: {{name: buf}}
+project: {{name: pipe}}
 clock: {{period: 10, unit: ns}}
-{extra}dut: {{name: buf, clock: clk, reset: rst_n}}
+{extra}dut: {{name: pipe, clock: clk, reset: rst_n}}
 reset: {{external: true}}
 agents:
   - name: cmd
@@ -173,9 +173,9 @@ def _composition(tmp_path: Path, tail: str = "", first: str = "producer.yaml") -
 
 
 def test_replicas_on_the_flat_layout_is_closed(tmp_path):
-    cfg = _write(tmp_path, "buf.yaml", _REPLICAS.format(extra=""))
+    cfg = _write(tmp_path, "pipe.yaml", _REPLICAS.format(extra=""))
     out = _generate(cfg, tmp_path / "tb")
-    assert (out / "buf_cmd_2_scoreboard.svh").exists()
+    assert (out / "pipe_cmd_2_scoreboard.svh").exists()
     assert _closure_findings(out) == _CLEAN
 
 
@@ -185,7 +185,7 @@ def test_replicas_on_the_flat_layout_is_closed(tmp_path):
 def test_replicas_on_a_packaged_env_is_refused(extra, tmp_path):
     """the env package has no per-instance branch; refuse, as `instances` does,
     rather than write a package that includes files that are not there"""
-    cfg = _write(tmp_path, "buf.yaml", _REPLICAS.format(extra=extra))
+    cfg = _write(tmp_path, "pipe.yaml", _REPLICAS.format(extra=extra))
     with pytest.raises(Exception, match=_FLAT_ONLY):
         ProjectConfig.from_yaml(cfg)
 
@@ -195,10 +195,10 @@ def test_a_replicated_vip_generates_and_its_consumer_is_refused(tmp_path):
     Its by-reference consumer is packaged, so it meets the fence: the message
     must name that case, because "use the flat layout" is not open to it."""
     vip = _write(
-        tmp_path, "buf.yaml", _REPLICAS.format(extra="layout: packaged\nkind: vip\n")
+        tmp_path, "pipe.yaml", _REPLICAS.format(extra="layout: packaged\nkind: vip\n")
     )
     out = _generate(vip, tmp_path / "vip")
-    assert not (out / "buf_env_pkg.sv").exists()
+    assert not (out / "pipe_env_pkg.sv").exists()
     assert _closure_findings(out) == _CLEAN
 
     consumer = _write(
@@ -206,7 +206,7 @@ def test_a_replicated_vip_generates_and_its_consumer_is_refused(tmp_path):
         "con.yaml",
         "project: {name: con}\nlayout: packaged\nclock: {period: 10, unit: ns}\n"
         "dut: {name: con, clock: clk, reset: rst_n}\nreset: {external: true}\n"
-        "agents:\n  - {name: cmd, from_vip: vip/buf.qvip}\n",
+        "agents:\n  - {name: cmd, from_vip: vip/pipe.qvip}\n",
     )
     with pytest.raises(Exception, match=r"by reference \(`from_vip`\)"):
         ProjectConfig.from_yaml(consumer)
@@ -218,7 +218,7 @@ def test_a_replicated_block_is_refused_as_a_composition_child(tmp_path):
     _write(tmp_path, "rep.yaml", _REPLICAS.format(extra=""))
     top = _composition(tmp_path, first="rep.yaml")
     with pytest.raises(
-        Exception, match="block 'buf' uses agent `replicas`/`instances`"
+        Exception, match="block 'pipe' uses agent `replicas`/`instances`"
     ):
         ProjectConfig.from_yaml(top)
 

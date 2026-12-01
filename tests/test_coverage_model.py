@@ -359,6 +359,18 @@ def test_reserved_word_bin_name_rejected():
         CoverageBin(name="logic", value=2)
 
 
+@pytest.mark.parametrize("name", ["buf", "and", "bufif0", "nmos", "pullup"])
+def test_a_gate_primitive_is_a_reserved_word(name):
+    # `dut: {name: buf}` generated a stub `module buf` that no simulator parses
+    # (Xcelium *E,EXPMDN): the gate and switch primitives are reserved words
+    from quick_uvm.models import DutConfig
+
+    with pytest.raises(Exception, match="reserved word"):
+        DutConfig(name=name)
+    with pytest.raises(Exception, match="reserved word"):
+        CoverageBin(name=name, value=2)
+
+
 def test_illegal_bin_name_rejected():
     with pytest.raises(Exception, match="legal SystemVerilog identifier"):
         CoverageBin(name="hi there", value=2)

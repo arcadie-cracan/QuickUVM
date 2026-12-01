@@ -397,7 +397,13 @@ class Generator:
             path = a.ref_filelist
             if self._output_dir and path:
                 try:
-                    path = os.path.relpath(path, self._output_dir)
+                    # `ref_filelist` is RESOLVED (the loader resolves the manifest
+                    # path), so the output folder is resolved too: two spellings of
+                    # one folder — a Windows 8.3 short name, a symbolic link — made
+                    # a path that climbed to their common root and came back down
+                    # the other spelling (`../../…/John Doe/…/io_pkg.f`). Right on
+                    # the machine that wrote it, wrong anywhere the bench is copied.
+                    path = os.path.relpath(path, Path(self._output_dir).resolve())
                 except ValueError:
                     # Windows: the VIP and the output folder are on different
                     # drives, and no relative path joins them — `list`, `manifest`
