@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-01
+
+A VIP and the bench that consumes it now agree on the reset of the agent's
+interface in both directions and by name; 1.4.0 checked one direction only.
+**Configurations that exited 0 are now refused**, each on a bench that did not
+elaborate or hung: a VIP without a reset on a bench whose top drives one, a VIP
+reset of another name than the bench's, a VIP with a reset on a selftest under a
+reset list, and a gate or switch primitive (`buf`, `and`, …) used as a name. Two
+fixes need no change to a configuration: the reset of a VIP generated before 1.4.0
+is now read from its interface, and the `-F` to a consumed VIP no longer depends
+on how the output folder is spelled. The schema and the `.qvip` format are
+untouched. Before the release the candidate was simulated (Xcelium 25.09): QuickUVM
+Architect's "Candy Lovers" benches, nine tests, and the VIP reset shapes.
 
 ### A VIP and its consumer agree on the reset, both ways
 
