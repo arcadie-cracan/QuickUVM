@@ -28,6 +28,20 @@
   the key nor a readable interface, nothing is judged, as before. The manifest
   format is unchanged.
 
+### Two smaller fixes
+
+- **The `-F` to a consumed VIP is relative to the output folder as it is spelled
+  on disk.** The VIP's filelist is resolved when its manifest is read; the output
+  folder was not. Two spellings of one folder — a Windows 8.3 short name
+  (`C:\Users\JOHNDO~1\…`), a symbolic link — gave a path that climbed to their
+  common root and came back down the other spelling: right on the machine that
+  generated it, wrong once the bench is copied. It is now `-F ../vip/gen/io_pkg.f`
+  wherever the generator runs from.
+- **The gate and switch primitives are reserved words** (`and`, `or`, `not`, `buf`,
+  `bufif0`, `nmos`, `tran`, `pullup`, … — IEEE 1800 §28). `dut: {name: buf}` was
+  accepted and generated a stub `module buf` that no simulator parses; such a name
+  is now refused wherever a reserved word is.
+
 ## 1.4.0 — 2026-11-30
 
 Three changes since 1.3.0, each about a bench doing what its configuration says.

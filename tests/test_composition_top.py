@@ -917,6 +917,49 @@ def test_the_vip_path_survives_another_drive(tmp_path, monkeypatch):
     assert Path(paths["io"]).is_absolute()
 
 
+def _short_path(p):
+    """The Windows 8.3 spelling of an existing folder, or None (not Windows, or
+    the volume has no short names)."""
+    import sys
+
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(32768)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(p), buf, len(buf))
+    short = buf.value if 0 < n < len(buf) else ""
+    return Path(short) if short and short.lower() != str(p).lower() else None
+
+
+@pytest.mark.parametrize("spelling", ["symlink", "8.3 short name"])
+def test_the_vip_path_is_relative_to_the_folder_whatever_its_spelling(
+    tmp_path, spelling
+):
+    # The VIP's filelist is resolved when the manifest is read; the output folder
+    # was not. Two spellings of one folder made a `-F` that climbed to their common
+    # root and came down the other spelling — right on the machine that generated
+    # it, wrong once the bench is copied (seen with a Windows short path).
+    real = tmp_path / "real bench"
+    real.mkdir()
+    _make_vip(real)
+    top = _write_top(real, more_agents=_IO_REF, subenvs=False)
+    if spelling == "symlink":
+        other = tmp_path / "link"
+        try:
+            other.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            pytest.skip("no symbolic links here")
+    else:
+        other = _short_path(real)
+        if other is None:
+            pytest.skip("no 8.3 short names here")
+    cfg = ProjectConfig.from_yaml(other / top.name)
+    gen = Generator(cfg)
+    gen._output_dir = other / "gen"
+    assert gen._agent_ref_filelists()["io"] == "../vip/gen/io_pkg.f"
+
+
 # --- a composed block's C reference model -------------------------------------
 
 _C_MODEL = (
