@@ -713,11 +713,12 @@ class AgentConfig(_SchemaModel):
     # file), captured absolute at load and rewritten relative to the output dir on emit.
     is_reference: bool = Field(default=False, exclude=True, repr=False)
     ref_filelist: str = Field(default="", exclude=True, repr=False)
-    # The reset PORT the referenced VIP's interface takes, from its manifest ("" when
-    # it takes none, or when the VIP was generated before the manifest recorded it).
-    # The consumer instantiates the interface, so the two must agree — see
-    # `_check_vip_resets`.
-    ref_reset: str = Field(default="", exclude=True, repr=False)
+    # The reset PORT the referenced VIP's interface takes: the port's name, "" when
+    # it takes none, None when that is not known (an older manifest and no readable
+    # interface next to it). From the manifest's `reset:`, else from the header of
+    # the VIP's generated interface. The consumer instantiates the interface, so the
+    # two must agree — see `_check_vip_resets`.
+    ref_reset: str | None = Field(default=None, exclude=True, repr=False)
     # M1 — multi-clock/reset: name the clock domain / external reset this agent runs on.
     # None ⇒ the sole/first clock, and the reset bound to that clock (byte-identical for
     # a single-clock/single-reset bench).
@@ -2808,7 +2809,7 @@ class RegressConfig(_SchemaModel):
         return self
 
 
-def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str]]:
+def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str | None]]:
     """F2' — resolve `agents:` REFERENCE entries (`{name, from_vip}`) in place.
 
     An agent may be DECLARED (the ordinary full entry) or REFERENCED from an
@@ -2821,7 +2822,7 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str]]:
     are set post-validation — never via the input dict — so user YAML supplying
     them is rejected fail-closed. Mutates `raw` in place.
     """
-    resolved: dict[str, tuple[str, str]] = {}
+    resolved: dict[str, tuple[str, str | None]] = {}
     agents = raw.get("agents")
     if not isinstance(agents, list):
         return resolved
@@ -2869,11 +2870,85 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str]]:
         agent_dict["name"] = name
         resolved[name] = (
             str((man_path.parent / entry["filelist"]).resolve()),
-            # the reset port of the VIP's interface (absent: none, or an older VIP)
-            str(entry.get("reset") or ""),
+            _vip_interface_reset(man_path.parent, entry),
         )
         agents[i] = agent_dict
     return resolved
+
+
+def _vip_interface_reset(vip_dir: Path, entry: dict) -> str | None:
+    """The reset port a referenced VIP agent's interface takes: its name, "" for
+    none, None when that is not known.
+
+    The manifest's `reset:` says it when it names a port (written since 1.4.0). A
+    manifest says nothing when the interface takes NO reset — and an older one says
+    nothing either way — so its absence is read from the interface the VIP
+    generated next to the manifest: `interface <name>[ #(...)] (input clk[, input
+    <reset>]);`. Neither readable: None, and nothing is judged.
+    """
+    reset = entry.get("reset")
+    if isinstance(reset, str) and reset:
+        return reset
+    iface = entry.get("interface")
+    if not isinstance(iface, str) or not iface:
+        return None
+    try:
+        text = (vip_dir / f"{iface}.sv").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    ports = _interface_header_ports(text, iface)
+    if ports is None or not ports or ports[0] != "clk":
+        return None
+    return ports[1] if len(ports) > 1 else ""
+
+
+def _interface_header_ports(text: str, iface: str) -> list[str] | None:
+    """The port names in the header of `interface <iface>` in `text` (comments
+    stripped, a `#(...)` parameter list skipped with its nested parentheses), or
+    None when there is no such header."""
+    code = re.sub(r"/\*.*?\*/", " ", re.sub(r"//[^\n]*", "", text), flags=re.S)
+    m = re.search(rf"\binterface\s+{re.escape(iface)}\b", code)
+    if not m:
+        return None
+    i = m.end()
+
+    def skip_ws(j: int) -> int:
+        while j < len(code) and code[j].isspace():
+            j += 1
+        return j
+
+    def balanced(j: int) -> int:
+        """the index after the `)` that closes the `(` at j, or -1"""
+        depth = 0
+        for k in range(j, len(code)):
+            if code[k] == "(":
+                depth += 1
+            elif code[k] == ")":
+                depth -= 1
+                if depth == 0:
+                    return k + 1
+        return -1
+
+    i = skip_ws(i)
+    if code.startswith("#", i):
+        i = skip_ws(i + 1)
+        if not code.startswith("(", i):
+            return None
+        i = balanced(i)
+        if i < 0:
+            return None
+        i = skip_ws(i)
+    if not code.startswith("(", i):
+        return None
+    end = balanced(i)
+    if end < 0:
+        return None
+    names = []
+    for part in code[i + 1 : end - 1].split(","):
+        word = re.search(r"(\w+)\s*(?:\[[^\]]*\]\s*)*$", part.strip())
+        if word:
+            names.append(word.group(1))
+    return names
 
 
 class ProjectConfig(_SchemaModel):
@@ -4949,7 +5024,7 @@ class ProjectConfig(_SchemaModel):
         # (uniqueness, env wiring); the runtime marks (is_reference/ref_filelist,
         # which make the generator SKIP its source) are applied AFTER validation,
         # so they are never valid user input.
-        ref_filelists: dict[str, tuple[str, str]] = {}
+        ref_filelists: dict[str, tuple[str, str | None]] = {}
         if isinstance(raw, dict):
             ref_filelists = _resolve_vip_refs(raw, path.parent)
         if ref_filelists and (
@@ -5024,11 +5099,40 @@ class ProjectConfig(_SchemaModel):
         context. Now that the VIP's own source is what compiles, the mismatch is
         refused, for a flat consumer too.
 
-        Checked only for a VIP whose manifest records the reset (generated from this
-        version on); an older manifest says nothing, and nothing is claimed.
+        The other way round as well: a VIP whose interface takes NO reset, on a bench
+        whose top drives one. tb_top instantiates every interface by its OWN rule —
+        `.clk(clk), .rst_n(rst_n)` — so it names a port that `(input clk)` does not
+        have, and connects the DUT's reset to `<first agent>_if_inst.rst_n`, which
+        does not exist either: `generate` exited 0 on a bench that does not
+        elaborate. And the VIP's driver and monitor, generated without a reset, do
+        not wait for it.
+
+        And by NAME: a VIP generated with `rst_n`, on a bench whose reset is `arst_n`,
+        got `.arst_n(arst_n)` on `(input clk, input rst_n)` — exit 0 again.
+
+        What the interface takes is `ref_reset`: the manifest's `reset:` when it names
+        a port, else the header of the interface the VIP generated next to it (a
+        manifest names no port for an interface without one, and an older manifest
+        names none at all). Neither readable: nothing is claimed. What the bench
+        connects is `_interface_reset`, read off the template that writes the top.
         """
         for a in self.referenced_agents:
-            if not a.ref_reset:
+            if a.ref_reset is None:
+                continue
+            bench = self._interface_reset(a)
+            if a.ref_reset == "":
+                if bench is not None:
+                    raise ValueError(
+                        f"agent '{a.name}' comes from a VIP whose interface takes no "
+                        f"reset, but this bench drives one ('{bench}') into every "
+                        f"interface: tb_top would connect it to a port "
+                        f"'{a.interface}' does not have, and the bench would not "
+                        f"elaborate — nor would the VIP's driver and monitor wait for "
+                        f"it. A VIP and its consumer must agree: generate the VIP with "
+                        f"a top-driven reset (`dut.reset` and `reset: {{external: "
+                        f"true}}` in its `kind: vip` config), or give this bench no "
+                        f"reset."
+                    )
                 continue
             if self.subenvs:
                 raise ValueError(
@@ -5040,7 +5144,7 @@ class ProjectConfig(_SchemaModel):
                     f"the VIP without a reset (a `kind: vip` config with no "
                     f"`dut.reset`), or declare the agent in this config."
                 )
-            if self.agent_reset(a) is None:
+            if bench is None:
                 raise ValueError(
                     f"agent '{a.name}' comes from a VIP whose interface takes a reset "
                     f"('{a.ref_reset}'), but this bench has no top-driven reset to "
@@ -5050,6 +5154,31 @@ class ProjectConfig(_SchemaModel):
                     f"then drives the reset into every interface), or generate the "
                     f"VIP without one."
                 )
+            if bench != a.ref_reset:
+                raise ValueError(
+                    f"agent '{a.name}' comes from a VIP whose interface takes the "
+                    f"reset '{a.ref_reset}', but this bench connects '{bench}' to it: "
+                    f"tb_top would write `.{bench}({bench})` on an interface whose "
+                    f"port is '{a.ref_reset}', and the bench would not elaborate. A "
+                    f"VIP and its consumer must agree on the reset's name: name this "
+                    f"bench's reset '{a.ref_reset}', or generate the VIP with "
+                    f"`dut.reset: {bench}`."
+                )
+
+    def _interface_reset(self, agent: AgentConfig) -> str | None:
+        """The reset the generated top connects on `agent`'s interface instance, by
+        the template that writes it — or None when it connects none. `top.sv.j2`
+        connects `agent_reset(agent)` (the single external reset, or the agent's
+        entry of a reset list); `selftest_top.sv.j2` has no multi-domain path and
+        connects `dut.reset` only when it is external; a subsystem top connects
+        none (it is a combinational shell)."""
+        if self.subenvs:
+            return None
+        if self.is_selftest:
+            d = self.dut
+            return d.reset if d.external_reset and d.reset else None
+        r = self.agent_reset(agent)
+        return r.name if r is not None else None
 
     def _check_as_top(self) -> None:
         """Rules about the bench that is GENERATED — run by `from_yaml` for the

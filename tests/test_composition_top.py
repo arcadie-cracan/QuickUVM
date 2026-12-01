@@ -716,11 +716,120 @@ def test_a_vip_with_a_reset_needs_a_consumer_that_drives_one(tmp_path):
     assert "io_if io_if_inst (.clk(clk), .rst_n(rst_n));" in _read(out, "tb_top.sv")
 
 
-def test_a_manifest_that_says_nothing_about_the_reset_is_not_judged(tmp_path):
-    # a VIP generated before the manifest recorded it: unknown is not a refusal
+def test_an_older_manifest_is_read_from_the_vips_interface(tmp_path):
+    # a VIP generated before the manifest recorded the reset: its interface,
+    # generated next to the manifest, says it — and the mismatch is refused
     man = _make_vip_with_reset(tmp_path)
     man.write_text(man.read_text().replace("    reset: rst_n\n", ""))
+    with pytest.raises(ValueError, match="a subsystem top has none to give it"):
+        ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+    # neither the manifest nor the interface: unknown is not a refusal
+    (man.parent / "io_if.sv").unlink()
     ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+
+
+_DRIVES_A_RESET = {
+    "external": "dut: {name: soc, clock: clk, reset: rst_n}\nreset: {external: true}\n",
+    "inferred": "dut: {name: soc, clock: clk, reset: rst_n}\n",
+    "a list": "dut: {name: soc, clock: clk, reset: rst_n}\n"
+    "reset: [{name: rst_n, clock: clk}]\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_DRIVES_A_RESET))
+def test_a_vip_without_a_reset_is_refused_on_a_bench_that_drives_one(tmp_path, shape):
+    # tb_top instantiated `io_if io_if_inst (.clk(clk), .rst_n(rst_n));` on the
+    # VIP's `interface io_if (input clk);` and connected the DUT's reset to
+    # `io_if_inst.rst_n`: a port and a signal that do not exist, exit 0
+    _make_vip(tmp_path)
+    top = _write_top(tmp_path, more_agents=_IO_REF, subenvs=False)
+    top.write_text(
+        top.read_text().replace(
+            "dut: {name: soc, clock: clk, reset: '', combinational: true}\n",
+            _DRIVES_A_RESET[shape],
+        )
+    )
+    with pytest.raises(ValueError, match="whose interface takes no reset, but this"):
+        ProjectConfig.from_yaml(top)
+
+
+def _consumer(tmp_path, head):
+    """A flat bench (or selftest) consuming `io` from `vip/gen/iovip.qvip`."""
+    top = tmp_path / "con.yaml"
+    top.write_text(
+        "project: {name: con}\nlayout: packaged\nclock: {period: 10, unit: ns}\n"
+        + head
+        + "tests: [{name: con_t}]\nagents:\n"
+        + _IO_REF
+    )
+    return top
+
+
+@pytest.mark.parametrize("shape", ["external", "a list"])
+def test_a_vip_and_its_consumer_agree_on_the_resets_name(tmp_path, shape):
+    # the VIP's interface takes `rst_n`; the bench's reset is `arst_n`: tb_top
+    # wrote `.arst_n(arst_n)` on `(input clk, input rst_n)`, exit 0
+    _make_vip_with_reset(tmp_path)
+    reset = (
+        "reset: {external: true}\n"
+        if shape == "external"
+        else "reset: [{name: arst_n, clock: clk}]\n"
+    )
+    top = _consumer(tmp_path, "dut: {name: con, clock: clk, reset: arst_n}\n" + reset)
+    with pytest.raises(ValueError, match="takes the reset 'rst_n', but this bench"):
+        ProjectConfig.from_yaml(top)
+    # the same name: generated, the interface on the bench's reset
+    top.write_text(top.read_text().replace("arst_n", "rst_n"))
+    out = tmp_path / "gen"
+    Generator(ProjectConfig.from_yaml(top)).generate_all(out, backup=False)
+    assert "io_if io_if_inst (.clk(clk), .rst_n(rst_n));" in _read(out, "tb_top.sv")
+
+
+def test_a_selftest_connects_no_reset_list_to_a_vips_interface(tmp_path):
+    # selftest_top.sv.j2 has no multi-domain path: under a reset LIST it writes
+    # `io_if io_if_inst (clk);` — a VIP without a reset agrees with that, and a
+    # VIP with one would float (the forward check used `agent_reset`, which
+    # answers the list's entry, and let it through)
+    head = (
+        "kind: selftest\ndut: {name: con, clock: clk, reset: rst_n}\n"
+        "reset: [{name: rst_n, clock: clk}]\n"
+    )
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _make_vip(plain)
+    out = plain / "gen"
+    Generator(ProjectConfig.from_yaml(_consumer(plain, head))).generate_all(
+        out, backup=False
+    )
+    assert "io_if io_if_inst (clk);" in _read(out, "tb_top.sv")
+    _make_vip_with_reset(tmp_path)
+    with pytest.raises(ValueError, match="no top-driven reset to\\s+connect"):
+        ProjectConfig.from_yaml(_consumer(tmp_path, head))
+
+
+def test_a_vip_without_a_reset_agrees_with_a_bench_without_one(tmp_path):
+    # the control: the reset-less bench instantiates the interface on its clock
+    _make_vip(tmp_path)
+    for subenvs in (False, True):
+        out = _gen(tmp_path, more_agents=_IO_REF, subenvs=subenvs)
+        top = _read(out, "tb_top.sv")
+        assert (
+            "io_if io_if_inst (clk);" in top or "io_if io_if_inst (.clk(clk));" in top
+        ), top
+
+
+def test_the_interface_header_is_read_with_its_parameters_and_comments():
+    from quick_uvm.models import _interface_header_ports as ports
+
+    assert ports("interface io_if (input clk);", "io_if") == ["clk"]
+    assert ports(
+        "// interface io_if (input clk);\n"
+        "interface io_if #(parameter int W = $clog2(8), int N = (2)) /* x */\n"
+        "  (input clk, input logic [0:0] arst_ni);",
+        "io_if",
+    ) == ["clk", "arst_ni"]
+    assert ports("interface io_iface (input clk, input rst_n);", "io_if") is None
+    assert ports("interface io_if;", "io_if") is None
 
 
 # --- what is already in the output folder -------------------------------------
