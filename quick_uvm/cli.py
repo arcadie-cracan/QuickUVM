@@ -434,14 +434,23 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
         raise click.ClickException(f"Test '{name}' already exists in config.")
 
     # Append test entry to raw YAML
+    before = cfg_path.read_bytes()
     with open(cfg_path) as fh:
         raw = yaml.safe_load(fh)
     raw.setdefault("tests", []).append({"name": name, "num_items": num_items})
     cfg_path.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
-    click.echo(f"Added test '{name}' to {cfg_path}")
 
-    # Reload and regenerate only the affected files
-    cfg = ProjectConfig.from_yaml(cfg_path)
+    # Reload and regenerate only the affected files. A name the configuration
+    # cannot take (another generated file's — the test would be written over it)
+    # is refused here: the file is put back as it was, not left unloadable.
+    try:
+        cfg = ProjectConfig.from_yaml(cfg_path)
+    except Exception as exc:
+        cfg_path.write_bytes(before)
+        raise click.ClickException(
+            f"Test '{name}' was not added ({cfg_path} is unchanged): {exc}"
+        )
+    click.echo(f"Added test '{name}' to {cfg_path}")
     out_dir = Path(output) if output else Path("tb")
     gen = Generator(cfg)
 

@@ -25,13 +25,102 @@ from .models import AgentConfig, InstanceView, ProjectConfig, ScoreboardSpec, Te
 
 
 def _make_jinja_env() -> Environment:
-    return Environment(
+    env = Environment(
         loader=PackageLoader("quick_uvm", "templates"),
         undefined=StrictUndefined,
         keep_trailing_newline=True,
         trim_blocks=True,
         lstrip_blocks=True,
     )
+    env.filters["constraint_statement"] = constraint_statement
+    return env
+
+
+# What stands before the `{` of a constraint SET: `if (…)`, `foreach (…)`, an
+# implication's `->` (not the equivalence `<->`, an ordinary operator) or `else`.
+_BEFORE_A_CONSTRAINT_SET = re.compile(r"(?:\)|(?<!<)->|\belse)$")
+
+
+def constraint_statement(text: str) -> str:
+    """One entry of `constraints:` / a port's `constraint:` as a STATEMENT of a
+    constraint block: the entry, with the `;` it needs — and only then (#131).
+
+    The template wrote `{{ c }};` whatever the entry was, which is right for the
+    plain case (`ax != 0`) and wrong, with exit 0, for every other:
+
+    - an entry that ends with its own `;` became `ax != 0;;` — an empty statement,
+      which a constraint block does not have (`*E,ILLPRI`);
+    - an entry that ends with a block — `if (…) { … }`, `foreach (…) { … }`,
+      `a -> { … }`, `else { … }` — could not be written at all: the block ends the
+      statement, and the `;` after its `}` is the same empty statement;
+    - after a trailing `//` comment the appended `;` was part of the comment, so
+      there the statement had no `;` unless the user wrote one.
+
+    So the entry is read as code — comments, string literals and escaped
+    identifiers apart — and asked what its last token is. `;` and a
+    constraint-set `}` end the statement themselves. A `}` that closes an
+    EXPRESSION (`x inside { … }`, `x dist { … }`, `unique { … }`, a concatenation,
+    also after `<->`) does not, and is told apart by the code that stands before
+    its `{`: a constraint set follows `)`, `->` or `else`. Anything else gets the
+    `;` — after the code, so before a trailing `//` comment.
+
+    A plain entry renders exactly as it always did (`text + ";"`).
+    """
+    n = len(text)
+    i = 0
+    end = 0  # index just past the last character of CODE
+    last = ""  # that character
+    code: list[str] = []  # the code alone: no comments, a literal as `""`
+    opens: list[int] = []  # for each `{` still open, the length of `code` before it
+    before_set = -1  # …and for the `{` matched by the last code `}`
+    after_line_comment = False  # a `//` comment follows the last code
+    while i < n:
+        c = text[i]
+        two = text[i : i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            after_line_comment = True
+            continue
+        if two == "/*":
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            code.append(" ")
+            continue
+        if c == '"' or c == "\\":
+            j = i + 1
+            if c == '"':  # a string literal, to its closing quote
+                while j < n and text[j] != '"':
+                    j += 2 if text[j] == "\\" else 1
+                j = min(j + 1, n)
+                code.append('""')
+            else:  # an escaped identifier, to the next white space
+                while j < n and not text[j].isspace():
+                    j += 1
+                code.append("x")
+            i = j
+            end, last = i, text[i - 1]
+            after_line_comment = False
+            continue
+        if not c.isspace():
+            if c == "{":
+                opens.append(len(code))
+            elif c == "}":
+                before_set = opens.pop() if opens else -1
+            end, last = i + 1, c
+            after_line_comment = False
+        code.append(c)
+        i += 1
+    if not last or last == ";":
+        # nothing to end (an empty or comment-only entry), or ended by the user
+        return text.rstrip()
+    if last == "}" and before_set >= 0:
+        before = "".join(code[:before_set]).rstrip()
+        if _BEFORE_A_CONSTRAINT_SET.search(before):
+            return text.rstrip()
+    if after_line_comment:
+        return (text[:end] + ";" + text[end:]).rstrip()
+    return text + ";"
 
 
 def _filelist_path(path: str, sep: str = os.sep) -> str:
@@ -88,6 +177,51 @@ def _own(specs: list[FileSpec], owner: str) -> list[FileSpec]:
     for s in specs:
         s.owner = owner
     return specs
+
+
+def _owner_text(owner: str) -> str:
+    """A generated file's owner (`FileSpec.owner`: `agent:<name>`, `test:<name>`,
+    `vseq:<name>`, `scoreboard:<name>`, `register_model`, `probes`, `vip`,
+    `aggregate`) as words for an error message."""
+    kind, _, name = owner.partition(":")
+    words = {
+        "agent": "agent",
+        "test": "test",
+        "vseq": "virtual sequence",
+        "scoreboard": "scoreboard",
+    }
+    if name and kind in words:
+        return f"{words[kind]} '{name}'"
+    return {
+        "aggregate": "the bench's own files",
+        "register_model": "the register model",
+        "probes": "the probes",
+        "vip": "the VIP",
+    }.get(owner, owner)
+
+
+def _spec_text(spec: FileSpec, top: str) -> str:
+    """What a generated file IS, as words for a refusal: the user's own name for
+    it where it has one (a test, a sequence, an agent's interface), else its
+    owner. `top` is the bench's DUT name — a composed block is named when the
+    file is another level's."""
+    c, t = spec.context, spec.template
+    agent = c.get("agent")
+    dut = c.get("dut")
+    block = f" of block '{dut.name}'" if dut is not None and dut.name != top else ""
+    if agent is not None and t.startswith("agent_"):
+        if t == "agent_seq_lib.svh.j2":
+            return f"sequence '{c['sequence'].name}' of agent '{agent.name}'"
+        if t == "agent_if.sv.j2":
+            return f"the interface of agent '{agent.name}'"
+        if t == "agent_trans.svh.j2":
+            return f"the sequence item of agent '{agent.name}'"
+        return f"a class of agent '{agent.name}'"
+    if t in ("test.svh.j2", "subenv_top_test.svh.j2") and "test" in c:
+        return f"test '{c['test'].name}'"
+    if t == "env_vseq.svh.j2" and "vseq" in c:
+        return f"virtual sequence '{c['vseq'].name}'{block}"
+    return _owner_text(spec.owner) + block
 
 
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
@@ -421,10 +555,10 @@ class Generator:
             return self._subenv_composition_files()
         base_ctx = self._flat_base_ctx()
 
-        # A2 — scoreboard stream types. Single-stream (default): predict(pa) -> pa
-        # (sb_in_item == sb_out_item == primary agent, byte-identical). Two-stream:
-        # predict(source_item) -> monitor_item; comparator/expected typed on monitor.
-        pa = cfg.agents[0]
+        # A2 — scoreboard stream types. Single-stream (default): predict(src) -> src
+        # (sb_in_item == sb_out_item == the source agent's item — the first agent's
+        # for the implicit scoreboard). Two-stream: predict(source_item) ->
+        # monitor_item; comparator/expected typed on monitor.
         two_stream_sb = None
         if cfg.analysis is not None:
             two_stream_sb = next(
@@ -436,8 +570,15 @@ class Generator:
             sb_in_agent = by_name[two_stream_sb.source]
             sb_out_agent = by_name[two_stream_sb.monitor]
         else:
-            sb_in_agent = pa
-            sb_out_agent = pa
+            # The SOLE single-stream scoreboard is typed with its `source` agent's
+            # item, as the two-stream branch above and the per-scoreboard sets
+            # below already are (#137: it took `agents[0]` whatever `source` said,
+            # while the env connected the source agent's port — exit 0, and
+            # `*E,TYCMPAT` at elaboration). With no `analysis:` (the implicit
+            # scoreboard) or with several scoreboards (each typed in its own set)
+            # this context is the first agent's, as before.
+            sb_in_agent = cfg.sole_scoreboard_source
+            sb_out_agent = sb_in_agent
         # C3: the scoreboard connects to the agent's ap at concrete param values, so
         # its expected/actual type is the parameterized transaction (io_seq_item#(8));
         # param_args_values is empty for a non-parameterized agent → byte-identical.
@@ -1129,6 +1270,147 @@ class Generator:
     # Write (or merge) a single file
     # ------------------------------------------------------------------
 
+    def definition_clash(self, specs: list[FileSpec] | None = None) -> str | None:
+        """Two definitions that would be ONE generated file, as a refusal's text —
+        or None (#129, #138).
+
+        Everything a bench generates goes into one folder, a file per definition,
+        named after it: two definitions of one name are one file, and the second
+        was written over the first within the run — exit 0, "1 updated" and a
+        `.bak.0` in an empty output folder, a bench with one of the two missing.
+        The ways in are many and none was asked about: a library sequence named
+        like a sequence of another agent, like a test, a virtual sequence, another
+        agent's `<agent>_seq` or one of its classes; two agents that name one
+        `interface` or one `sequence_item` (an entry copied by hand); an agent
+        named so that one of its classes is another definition's name; in a
+        composition, any of these across blocks.
+
+        Names are compared WITHOUT letter case: on Windows and macOS `Bus_if.sv`
+        written after `bus_if.sv` IS that file, and a configuration travels. One
+        name for two files — a class `a_if` in `a_if.svh` next to the interface
+        `a_if` in `a_if.sv` — is not this defect.
+
+        One exception, on purpose narrow: ONE sequence item with one content for
+        two agents that each have a package of their own (two boundary agents of a
+        subsystem top with the same ports) is one definition, included once by
+        each package. Nothing else is: the same file listed twice for ONE package
+        (two tests of one name) is the class defined twice there, and a `.sv` is a
+        design unit the top instantiates by its name — two agents on one
+        `interface` are two `<interface>_inst`, whatever the file's text.
+
+        Two kinds of name that no second file gives away are asked too: a file
+        of a VIP agent this bench consumes by reference (the VIP's package would
+        include the bench's file in place of its own), and a class the register
+        model generates under another file's name.
+
+        Asked where a configuration is loaded (`ProjectConfig.from_yaml`), so that
+        every command refuses, and again by `generate_all` before it writes
+        anything — a configuration built in memory never met the first.
+        """
+        cfg = self.config
+        if specs is None:
+            specs = self.files_to_generate()
+        top = cfg.dut.name
+        a_package_per_agent = bool(cfg.subenvs) or cfg.layout == "packaged"
+        first: dict[str, FileSpec] = {}
+        for spec in specs:
+            other = first.setdefault(spec.output.casefold(), spec)
+            if other is spec:
+                continue
+            same_name = spec.output == other.output
+            if (
+                same_name
+                and a_package_per_agent
+                and spec.template == other.template == "agent_trans.svh.j2"
+                and spec.context["agent"] is not other.context["agent"]
+                and self.render(spec) == self.render(other)
+            ):
+                continue
+            a, b = _spec_text(other, top), _spec_text(spec, top)
+            whose = f"{a}, twice" if a == b else f"{a}, and {b}"
+            if same_name:
+                what = f"Two generated files are named '{spec.output}': {whose}"
+            else:
+                what = (
+                    f"Two generated files are named '{other.output}' and "
+                    f"'{spec.output}' — one file wherever letter case is not told "
+                    f"apart (Windows, macOS): {whose}"
+                )
+            hint = "Rename one of the two."
+            if (
+                spec.template == other.template == "env_vseq.svh.j2"
+                and spec.context["vseq"].name == other.context["vseq"].name
+            ):
+                # one block composed twice: its agents' classes are prefixed per
+                # use, its virtual sequences are not — there is nothing to rename
+                hint = (
+                    "Rename one of the two — unless they are ONE block composed "
+                    "twice: its agents' classes are prefixed per use, its virtual "
+                    "sequences are not, so such a block cannot declare one."
+                )
+            return (
+                f"{what}. Each definition is written to the file named after it, in "
+                f"the one folder the whole bench is generated into: the second "
+                f"would replace the first, and the bench would be compiled with one "
+                f"definition missing. These names share that folder — the library "
+                f"`sequences:` of every agent, the tests, the virtual sequences, "
+                f"each agent's `interface`, `sequence_item` and `<agent>_*` classes "
+                f"(`_seq`, `_driver`, `_monitor`, `_sequencer`, `_agent`, `_cfg`, "
+                f"`_cov`, `_pkg`), and the bench's own files (`<dut>_*`, the DUT "
+                f"stub, the top, `clkgen`). {hint}"
+            )
+        # A file of a VIP agent consumed by reference (`from_vip`) is not generated
+        # here, so no second spec names it — but the bench's folder is first on the
+        # include path (`+incdir+.`): a file of that name here is what the VIP's
+        # package includes, and an interface of that name is defined twice.
+        if cfg.referenced_agents:
+            base_ctx = self._flat_base_ctx()
+            for agent in cfg.referenced_agents:
+                for name in self._vip_agent_files(agent, base_ctx):
+                    mine = first.get(name.casefold())
+                    if mine is not None:
+                        return (
+                            f"'{mine.output}' ({_spec_text(mine, top)}) is also a "
+                            f"file of agent '{agent.name}', which this bench "
+                            f"consumes by reference (`from_vip`). The VIP's own "
+                            f"`{name}` is compiled from the VIP's folder, and this "
+                            f"bench's folder comes first on the include path: the "
+                            f"two definitions of one name would meet. Rename it."
+                        )
+        # A class that is NOT named after its file is found by no file name: the
+        # register model's basic test is `class reg_test` in `<dut>_reg_test.svh`,
+        # and its coverage file holds `<dut>_reg_cg` and `<dut>_reg_cb` too. A test
+        # of that name is a second class of it in the tests' package, and in a
+        # flat bench — one package for everything — so is a sequence.
+        hidden: dict[str, str] = {}
+        for spec in specs:
+            if spec.template == "reg_test.svh.j2":
+                hidden["reg_test"] = spec.output
+            elif spec.template == "reg_cov.svh.j2" and not a_package_per_agent:
+                hidden[f"{top}_reg_cg"] = spec.output
+                hidden[f"{top}_reg_cb"] = spec.output
+        for spec in specs:
+            stem, _, ext = spec.output.rpartition(".")
+            if ext != "svh" or stem not in hidden:
+                continue
+            if a_package_per_agent and spec.template != "test.svh.j2":
+                continue  # another package than the register test's
+            return (
+                f"'{stem}' ({_spec_text(spec, top)}) is also the name of a class "
+                f"the register model generates, in '{hidden[stem]}': the bench "
+                f"would define the class twice in one package. Rename it."
+            )
+        return None
+
+    def _vip_agent_files(self, agent: AgentConfig, base_ctx: dict) -> list[str]:
+        """The file names of an agent consumed by reference (`from_vip`), as its
+        VIP generated them: the bench generates none of them."""
+        return [
+            s.output
+            for s in self._agent_source_specs(agent, base_ctx)
+            + self._agent_seq_specs(agent, base_ctx)
+        ] + [f"{agent.name}_pkg.sv", f"{agent.name}_pkg.f"]
+
     def _check_no_stale_vip_copy(self, output_dir: Path) -> None:
         """Refuse to generate next to a stale local copy of a referenced VIP agent.
 
@@ -1151,11 +1433,7 @@ class Generator:
                 output_dir.resolve()
             ):
                 continue  # the VIP was generated into this very folder
-            names = [
-                s.output
-                for s in self._agent_source_specs(agent, base_ctx)
-                + self._agent_seq_specs(agent, base_ctx)
-            ] + [f"{agent.name}_pkg.sv", f"{agent.name}_pkg.f"]
+            names = self._vip_agent_files(agent, base_ctx)
             stale = sorted({n for n in names if (output_dir / n).exists()})
             if stale:
                 raise GenerationError(
@@ -1384,6 +1662,11 @@ class Generator:
         self.section_notes = []
         self.untracked_sections = []
         specs = self.files_to_generate()
+        # Never one file for two definitions (#129, #138) — asked before the first
+        # write, so a refused run leaves the folder as it was.
+        clash = self.definition_clash(specs)
+        if clash is not None:
+            raise GenerationError(clash)
         try:
             for spec in specs:
                 if only_set is not None and spec.output not in only_set:

@@ -21,11 +21,14 @@
 // `imports` pragma region), and call it from the `prediction_logic` pragma. The predictor
 // is a CLASS, so it can hold state across transactions. `examples/hmac/` calls OpenTitan's
 // `cryptoc` that way. See docs/reference_model_seam.md.
+{# The agent the sole scoreboard is typed with: its `source` (#137 — this file took
+   the first agent whatever `source` said). #}
+{% set pa = sb_in_agent %}
+{% set _whose = "primary agent" if pa.name == agents[0].name else "scoreboard's source agent" %}
 {% if agents | length > 1 %}
-// NOTE: only the primary agent ('{{ agents[0].name }}') is marshaled (see the .svh).
+// NOTE: only the {{ _whose }} ('{{ pa.name }}') is marshaled (see the .svh).
 {% endif %}
 //----------------------------------------------------------------------
-{% set pa = agents[0] %}
 {% set ns = namespace(sig=[]) %}
 {% for port in pa.input_ports %}
 {% set ns.sig = ns.sig + [port.dpi_c_type ~ " " ~ port.name] %}

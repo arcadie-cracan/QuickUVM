@@ -532,10 +532,23 @@ def test_a_declared_vseq_may_not_take_another_generated_files_name(tmp_path, nam
 
 
 def test_a_blocks_own_vseq_name_is_not_the_tops_business(tmp_path):
-    # loaded as a child the rule does not run: the block alone decides its names
-    ProjectConfig.from_yaml(
-        _write_top(tmp_path, producer_extra=_LEAF_VSEQ.format(name="soc_t"))
-    )
+    # loaded as a child the rule does not run: the block alone decides its names.
+    # `producer_t` is the block's own TEST — a file only when the block is
+    # generated alone, so the composition has one `producer_t.svh`
+    top = _write_top(tmp_path, producer_extra=_LEAF_VSEQ.format(name="producer_t"))
+    ProjectConfig.from_yaml(top)
+    with pytest.raises(ValueError, match="named 'producer_t.svh'"):
+        ProjectConfig.from_yaml(tmp_path / "producer.yaml")
+
+
+def test_a_blocks_vseq_may_not_take_a_name_the_top_generates(tmp_path):
+    # …but a name the TOP generates is one file for two classes (#129): this
+    # shape was this file's "not the top's business" fixture, and generated
+    # `soc_t.svh` twice — the test over the block's virtual sequence, which the
+    # block's env package then included
+    top = _write_top(tmp_path, producer_extra=_LEAF_VSEQ.format(name="soc_t"))
+    with pytest.raises(ValueError, match="Two generated files are named 'soc_t.svh'"):
+        ProjectConfig.from_yaml(top)
 
 
 def test_a_declared_vseq_no_test_names_is_still_compiled(tmp_path):
