@@ -42,7 +42,7 @@ Setting `reference_model.language: c` generates:
 * an SV marshaling bridge (`import "DPI-C" function void <dut>_predict(...)`), and
 * a `<dut>_reference_model.c` stub — the only file you edit.
 
-The signature is derived from the primary agent's fields: **scalars in, scalar pointers out,
+The signature is derived from the fields of the scoreboard's `source` agent: **scalars in, scalar pointers out,
 `<=64` bits each, one call per transaction.**
 
 That is a genuine convenience for a small, pure, combinational model.

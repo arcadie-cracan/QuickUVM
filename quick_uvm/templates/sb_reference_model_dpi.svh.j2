@@ -5,17 +5,20 @@
 // Author:   {{ project.author }}
 // SPDX-License-Identifier: MIT
 //----------------------------------------------------------------------
+{# The agent the sole scoreboard is typed with: its `source` (#137 — this file took
+   the first agent whatever `source` said). #}
+{% set pa = sb_in_agent %}
+{% set _whose = "primary agent" if pa.name == agents[0].name else "scoreboard's source agent" %}
 // K0 — DPI-C reference-model BRIDGE (fully generated; do not edit).
 // The golden model itself lives in {{ dut.name }}_reference_model.c — this file
-// only marshals the primary transaction's fields to/from the C `{{ dut.name }}_predict`
+// only marshals the {{ "primary" if pa.name == agents[0].name else "source agent's" }} transaction's fields to/from the C `{{ dut.name }}_predict`
 // function (inputs by value, expected outputs by reference).
 {% if agents | length > 1 %}
 // NOTE: this bench has {{ agents | length }} agents; like the predictor, the DPI-C
-// model marshals only the primary agent ('{{ agents[0].name }}'). Other agents'
+// model marshals only the {{ _whose }} ('{{ pa.name }}'). Other agents'
 // fields are not passed to C.
 {% endif %}
 //----------------------------------------------------------------------
-{% set pa = agents[0] %}
 {% set ns = namespace(sig=[], call=[], outs=[]) %}
 {% for port in pa.input_ports %}
 {% set _arg = (port.dpi_sv_type ~ "'(t." ~ port.name ~ ")") if port.is_typed else ("t." ~ port.name) %}

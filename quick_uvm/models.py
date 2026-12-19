@@ -2601,12 +2601,26 @@ def _apply_namespace_prefix(cfg: ProjectConfig, prefix: str) -> None:
         cfg.subenv_namespaces[name] = f"{prefix}_{old}" if old else prefix
 
 
+def _all_configs(cfg: ProjectConfig) -> list[ProjectConfig]:
+    """A configuration and every block composed under it (all depths)."""
+    out = [cfg]
+    for gc in cfg.subenv_configs.values():
+        out.extend(_all_configs(gc))
+    return out
+
+
 def _all_descendant_agents(cfg: ProjectConfig) -> list[AgentConfig]:
     """Every agent in the composed subtree (all depths)."""
     out = list(cfg.agents)
     for gc in cfg.subenv_configs.values():
         out.extend(_all_descendant_agents(gc))
     return out
+
+
+# One `typedef enum` of the generated bench, for `_check_enum_value_names`: who
+# declares it (words for a message), the typedef's name, its value names, and the
+# agent it belongs to — "" for a probe's.
+_EnumTypedef = tuple[str, str, dict[str, int], str]
 
 
 def _bake_param(cfg: ProjectConfig, name: str, value: int) -> None:
@@ -4900,7 +4914,7 @@ class ProjectConfig(_SchemaModel):
                     raise ValueError(
                         f"vsequence '{vs.name}': step sequence '{step.sequence}' is "
                         f"not a library sequence of agent '{step.agent}' (nor its "
-                        f"default '{ag_obj.name}_sequence')."
+                        f"default '{ag_obj.default_seq_name}')."
                     )
         # A test's single-agent `sequence:` must not target a RESPONDER either — the
         # vseq guard above covered only virtual sequences.
@@ -4951,7 +4965,9 @@ class ProjectConfig(_SchemaModel):
         # per-transaction model; a real golden model is usually a LIBRARY and takes the
         # escape hatch instead (see the error text and docs/reference_model_seam.md).
         if self.reference_model.language == "c":
-            for _, p in self.agents[0].all_ports:
+            # the agent the bridge is written for: the sole scoreboard's source
+            # (#137 — the first agent's fields were checked, whatever `source` said)
+            for _, p in self.sole_scoreboard_source.all_ports:
                 if p.bit_width > 64:
                     raise ValueError(
                         f"reference_model.language='c': field '{p.name}' is "
@@ -5216,8 +5232,14 @@ class ProjectConfig(_SchemaModel):
         Both were first written as ordinary validators, and so fired for a nested
         cluster loaded as a child: `auto_virtual_sequences: false` in a cluster's
         config made its PARENT fail to load, over a test that is never generated."""
-        if not self.subenvs:
-            return
+        self._check_enum_value_names()
+        if self.subenvs:
+            self._check_subsystem_top()
+        # last: a subsystem's own refusals above say more about the same clash
+        self._check_one_file_per_definition()
+
+    def _check_subsystem_top(self) -> None:
+        """What `_check_as_top` asks of a subsystem top only."""
         top_vseq = f"{self.dut.name}_vseq"
         # `auto_virtual_sequences: false` means here what it means on a flat bench:
         # a test that names nothing starts the default sequence of the first agent
@@ -5262,6 +5284,113 @@ class ProjectConfig(_SchemaModel):
                         f"name of its own."
                     )
 
+    def _check_one_file_per_definition(self) -> None:
+        """Two definitions of one name are ONE generated file (#129, #138): the
+        second was written over the first, exit 0. Which names those are is the
+        generator's to know, so it is asked — `Generator.definition_clash` has the
+        rule — rather than a second list kept here (a local import: the generator
+        imports this module). Asked at load so that every command that loads a
+        configuration refuses what `generate` would.
+
+        Only that question is asked here. Listing the files can fail for a reason
+        of its own — a refusal `generate` has always made (a Bender manifest on a
+        packaged bench), a file it reads, a defect — and none of those is this
+        rule's to report, or to move from `generate` to `resolve`: `generate_all`
+        asks again, and says it there."""
+        from .generator import Generator
+
+        gen = Generator(self)
+        try:
+            specs = gen.files_to_generate()
+        except Exception:  # see above: `generate` reports it, where it always did
+            return
+        clash = gen.definition_clash(specs)
+        if clash is not None:
+            raise ValueError(clash)
+
+    def _check_enum_value_names(self) -> None:
+        """The value names of two `enum`s that land in one scope must differ
+        (#130).
+
+        A port's `enum:` is a `typedef enum { NAME = v, … } <port>_e;` in the
+        agent's item file, and the names of an enum's values are declared in the
+        scope the typedef is in — the package. Two enums there that share a value
+        name are a duplicate declaration: exit 0, and `*E,DUPIDN` on each shared
+        name. Which enums share a package is the layout's: in a flat bench all of
+        them (every agent's item is in `<dut>_tb_pkg`), in `layout: packaged` — and
+        in a block composed by a subsystem, whatever its own layout — those of ONE
+        agent (each agent has a package of its own, so two agents may use the same
+        names). An output's enum is a typedef too; an inout gets none. The enum
+        members of a `struct:` port are typedefs of the same package.
+
+        The probes' covered enums are typedefs of another scope — the probe
+        monitor's CLASS — where the same holds among them (a probe's names may
+        repeat an agent's: the class scope hides the package's).
+
+        A rule about the bench that is generated, hence here: a flat block that a
+        subsystem composes is generated per agent, and must not be refused for
+        names that meet only when it is generated alone.
+        """
+
+        def of_agent(a: AgentConfig) -> list[_EnumTypedef]:
+            if a.is_reference:
+                return []  # the VIP's source, in the VIP's package: not ours
+            out: list[_EnumTypedef] = []
+            for kind, p in a.all_ports:
+                if kind == "inout":
+                    continue
+                where = f"agent '{a.name}', port '{p.name}'"
+                if p.enum:
+                    out.append((where, p.sv_type, p.enum, a.name))
+                out += [
+                    (where, td["name"], td["labels"], a.name)
+                    for td in p.struct_typedefs
+                    if td.get("kind") == "enum"
+                ]
+            return out
+
+        if self.subenvs:
+            scopes = [of_agent(a) for a in _all_descendant_agents(self)]
+        elif self.layout == "packaged":
+            scopes = [of_agent(a) for a in self.agents]
+        else:
+            scopes = [[td for a in self.agents for td in of_agent(a)]]
+        # one probe monitor per configuration that has probes: a composed block's
+        # is generated too
+        for cfg in _all_configs(self):
+            scopes.append(
+                [
+                    (f"probe '{p.name}'", f"{p.name}_e", p.enum, "")
+                    for p in cfg.probes
+                    if p.coverage and p.enum
+                ]
+            )
+        for scope in scopes:
+            seen: dict[str, _EnumTypedef] = {}
+            for td in scope:
+                where, td_name, labels, agent = td
+                for label in labels:
+                    prev = seen.setdefault(label, td)
+                    if prev is td:
+                        continue
+                    # another layout helps only where two AGENTS meet
+                    own = (
+                        " — or use `layout: packaged`, where each agent has a "
+                        "package of its own"
+                        if agent and prev[3] and prev[3] != agent
+                        else ""
+                    )
+                    place = "package" if agent else "class (the probe monitor)"
+                    raise ValueError(
+                        f"enum value name '{label}' is declared twice in one "
+                        f"{place}: by {prev[0]} (`{prev[1]}`) and by {where} "
+                        f"(`{td_name}`). The value names of an `enum:` are "
+                        f"declared in the scope its typedef is generated into, so "
+                        f"two enums there cannot share one (the bench would not "
+                        f"compile). Give the two values different names, for "
+                        f"instance prefixed with the port's{own}."
+                    )
+
     @property
     def is_vip(self) -> bool:
         """F2' — a VIP-only generation (packages + manifest, no DUT/env/bench)."""
@@ -5302,13 +5431,38 @@ class ProjectConfig(_SchemaModel):
         `analysis.scoreboards` entry's config; the implicit-scoreboard / multi-sb /
         composition cases get the default SV seam. A computed view — the knob
         itself lives ON the scoreboard entry."""
+        sole = self.sole_flat_scoreboard
+        return sole.reference_model if sole is not None else ReferenceModelConfig()
+
+    @property
+    def sole_flat_scoreboard(self) -> ScoreboardSpec | None:
+        """The ONLY declared scoreboard of a bench that is not a subsystem top, or
+        None (no `analysis:`, several scoreboards, a composition). It is the shape
+        that generates the single `<dut>_*` scoreboard set."""
         if (
             self.analysis is not None
             and not self.subenvs
             and len(self.analysis.scoreboards) == 1
         ):
-            return self.analysis.scoreboards[0].reference_model
-        return ReferenceModelConfig()
+            return self.analysis.scoreboards[0]
+        return None
+
+    @property
+    def sole_scoreboard_source(self) -> AgentConfig:
+        """The agent whose item the single scoreboard set is typed with when it is
+        single-stream: the sole scoreboard's `source`, and the first agent where
+        there is no such scoreboard (the implicit one is wired to the first agent).
+
+        #137 — the generator took the first agent for a declared scoreboard too,
+        whatever its `source` said, while the env connected the source agent."""
+        sole = self.sole_flat_scoreboard
+        if sole is not None:
+            # by the name the agent was DECLARED with: a block reused under a
+            # namespace has its agents renamed, and `source` still says the old name
+            for a in self.agents:
+                if (a.original_name or a.name) == sole.source:
+                    return a
+        return self.agents[0]
 
     @property
     def primary_agent(self) -> AgentConfig:

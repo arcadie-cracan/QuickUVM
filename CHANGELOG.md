@@ -1,5 +1,105 @@
 # Changelog
 
+## Unreleased
+
+Six configurations that exited 0 on a bench that did not compile, each found from
+QuickUVM Architect's side and reported (#129, #130, #131, #133, #137, #138). Three
+are fixed in what is generated; **three are now refused**, where the configuration
+is loaded — so every command that loads one refuses it (`generate`, `resolve`,
+`manifest`, `list`, `status`, `add-test`), not `generate` alone. The schema is
+untouched. Nothing here was compiled again: the defects were compiled when they
+were reported (Xcelium 25.09), the fixes are read in the generated text by the
+tests.
+
+### Fixed in what is generated
+
+- **The bench's only scoreboard is typed with its `source` agent's item** (#137).
+  A single-stream scoreboard that is the only one declared was typed — predictor,
+  comparator, scoreboard, reference model — with the FIRST agent's item whatever
+  its `source` said, while the env connected the source agent's monitor: exit 0,
+  `*E,TYCMPAT` at elaboration (`*E,NOTCLM` for a windowed one, whose model read the
+  first agent's fields). It follows `source` now, as the two-stream scoreboard and
+  the per-scoreboard sets always did. So does the C predictor: the bridge and the
+  `.c` stub marshal the source agent's fields, and the 64-bit limit is checked on
+  those fields — a wide field on the first agent no longer refuses a bridge that
+  does not carry it, and one on the source agent no longer gets through. In a
+  block composed more than once the source is found by the name it was declared
+  with (the block's agents are renamed per use). A bench whose scoreboard is on the
+  first agent, or inferred, generates byte for byte what it did.
+- **A constraint is rendered as one statement** (#131). An entry of `constraints:`
+  and a port's `constraint:` were written `<entry>;`, whatever the entry was. One
+  that already ends with `;` became `;;`, an empty statement, which a constraint
+  block does not allow; `if (…) { … }` got a `;` after its `}`, the same error; and
+  `x != 0 // why` lost its `;` in the comment. The `;` is now added only where the
+  statement needs one — not after the entry's own `;`, not after the `}` of a
+  constraint set (`if`, `else`, `foreach`, `->`), and before a trailing `//`
+  comment, not inside it. A `}` that closes an expression (`inside {…}`, `dist {…}`,
+  `unique {…}`, a concatenation — after the equivalence `<->` too) still gets its
+  `;`. What stands before a `{` is read as code: a `)` or a `//` inside a string
+  literal is neither. A plain entry is rendered exactly as before. One reading
+  to know: a `{…}` that is the WHOLE body of an `if`, an `else` or a `->` is taken
+  for a constraint set, as the grammar takes it — a bare concatenation there
+  (`a -> {b, c}`) gets no `;` any more; parenthesize it, or end the entry yourself.
+- **The refusal of a virtual-sequence step names the default sequence as it is**
+  (#133): `<agent>_seq`. It said `<agent>_sequence`, a name the same check refuses.
+
+### Configurations that exited 0 are now refused
+
+- **Two definitions that would be written to one file** (#129, #138). Everything a
+  bench generates goes into one folder, a file per definition, named after it. Two
+  definitions of one name were one file: the second was written over the first
+  within the run — "1 updated" and a `.bak.0` in an EMPTY output folder — and the
+  bench compiled with one of them missing. The ways in were a library sequence
+  named like a sequence of another agent, like a test, a virtual sequence, another
+  agent's `<agent>_seq` or one of its classes; two agents naming one `interface` or
+  one `sequence_item`; and, in a composition, any of these across blocks. Refused,
+  naming the file and whose the two are. The names are compared WITHOUT letter
+  case: `Bus_if.sv` and `bus_if.sv` are one file on Windows and macOS, and a
+  configuration travels. Not refused: one name for two files that are not the same
+  one (a class `a_if` in `a_if.svh` beside the interface `a_if` in `a_if.sv`), and
+  ONE sequence item with one content for two agents that each have a package of
+  their own (two boundary agents of a subsystem top with the same ports). Nothing
+  else listed twice is one definition: two tests of one name were included twice by
+  the tests' package, and two agents on one `interface` are two `<interface>_inst`
+  in the top, whatever the file's text. `generate` asks the same question before
+  it writes anything, so a configuration built in memory is refused too
+  (`GenerationError`), with the output folder untouched. The refusal names what
+  the two files are — "sequence 'smoke' of agent 'a', and test 'smoke'".
+- **A name of a VIP agent's files, in the bench that consumes it** (`from_vip`).
+  The VIP's files are not generated in the bench, so no second file gave the
+  clash away: a local agent on the VIP's `interface` was two `io_if_inst` in the
+  top, a local sequence named `io_driver` a second class of that name — and the
+  NEXT `generate` then refused the folder for holding "a stale copy" of the VIP
+  that the first one had written. Refused at load.
+- **A composed block's name that the top generates too.** A special case of the
+  above that an existing test asserted as legal: a block's virtual sequence named
+  like the top's test loaded, and generated the test over the block's sequence —
+  the block's env package then included a `uvm_test`. A name that is a file only
+  when the block is generated alone (the block's own test) is still free. A block
+  that declares a virtual sequence cannot be composed twice: its agents' classes
+  are prefixed per use, its virtual sequences are not, and both uses wrote one
+  file — refused, and said so.
+- **A test or a sequence named like a class of the register model's**: `reg_test`
+  (in `<dut>_reg_test.svh`), `<dut>_reg_cg`, `<dut>_reg_cb`. No file name gives
+  these away — the bench defined the class twice. Refused when a register model
+  generates them and the two land in one package: any of them in the flat layout,
+  a TEST named `reg_test` in the packaged one.
+- **`add-test` with a name the configuration cannot take** wrote the test over the
+  file of that name (`add-test -n <agent>_driver`: the agent's driver, exit 0). It
+  is refused now, and the YAML — which the command had already rewritten — is put
+  back as it was.
+- **Enum value names that meet in one package** (#130). A port's `enum:` is a
+  `typedef enum` in the agent's item file, and its value names are declared in the
+  package: two enums there that share a name are a duplicate declaration
+  (`*E,DUPIDN`). Refused per package — the whole bench in the flat layout, ONE
+  agent in `layout: packaged` and in a block that a subsystem composes (whatever
+  the block's own layout: it is generated with a package per agent there, and two
+  agents may share names). An output's enum counts, an inout's does not (it gets
+  no typedef), and so do the enum members of a `struct:` port. The covered enums
+  of two probes are typedefs of one class, the probe monitor, and are held to the
+  same rule there (a composed block's probes too) — by the language's rule; that
+  pair was not compiled.
+
 ## 1.5.0 — 2026-12-01
 
 A VIP and the bench that consumes it now agree on the reset of the agent's

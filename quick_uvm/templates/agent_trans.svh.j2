@@ -127,7 +127,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 
   constraint qcfg_c {
 {% for port in constrained %}
-    {{ port.constraint }};
+    {{ port.constraint | constraint_statement }}
 {% endfor %}
   }
 {% endif %}
@@ -142,7 +142,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% endfor %}
 {% endif %}
 {% for c in agent.constraints %}
-    {{ c }};
+    {{ c | constraint_statement }}
 {% endfor %}
   }
 {% endif %}
