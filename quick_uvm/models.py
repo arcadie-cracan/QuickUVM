@@ -3162,7 +3162,7 @@ class ProjectConfig(_SchemaModel):
             # (symmetric with `dut.clock`); the old dut-embedded config knobs are
             # rejected with the move hint. Internal construction (a DutConfig
             # INSTANCE) is exempt — the dut fields remain the canonical storage.
-            dut = data.get("dut")
+            dut: Any = data.get("dut")
             if isinstance(dut, dict):
                 for old, new in (
                     ("reset_active_low", "active_low"),
@@ -3174,7 +3174,7 @@ class ProjectConfig(_SchemaModel):
                             f"block — `reset: {{{new}: ...}}` (dut.reset is just "
                             f"the port name, like dut.clock)."
                         )
-            r = data.get("reset")
+            r: Any = data.get("reset")
             if isinstance(r, list):
                 data = {**data, "resets": r}
                 data.pop("reset")
