@@ -394,15 +394,19 @@ def test_an_unreadable_record_is_no_record(tmp_path, junk):
     assert read_sections_record(out) is not None
 
 
-def test_a_refused_merge_still_records_the_files_it_wrote(tmp_path):
-    """The record must describe what is on disk, also when a later file refuses."""
+def test_a_refused_merge_leaves_the_record_describing_the_disk(tmp_path):
+    """The record must describe what is on disk, also when a file is refused.
+    Nothing is written by a refused generation (it wrote the files before the
+    refused one, once), so the record is the one that was there."""
     out = tmp_path / "tb"
     _generate(_config(tmp_path, "a"), out)
     # user code in a section the next render no longer has
     item = out / "a_item.svh"
     item.write_text(item.read_text() + _fenced("no_longer_there", "  int mine;\n"))
+    was = (out / SECTIONS_RECORD).read_bytes()
     with pytest.raises(MergeError, match="no_longer_there"):
         _generate(_config(tmp_path, "a", "b"), out)
+    assert (out / SECTIONS_RECORD).read_bytes() == was
     record = read_sections_record(out) or {}
     for name, sections in record.items():
         text = (out / name).read_text()

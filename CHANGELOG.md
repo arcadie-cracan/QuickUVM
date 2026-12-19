@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+Three things `generate` and `resolve` did that nobody asked for (#136, #127, and
+one found by readers of a tutorial and never filed). The schema is untouched, and
+a bench nobody edited generates byte for byte what it did. No generated
+SystemVerilog changes, so nothing was compiled again.
+
+### Changed in `generate`
+
+- **A refused generation writes nothing.** Files were rendered, merged and written
+  one by one, so a refusal about a late file — a malformed marker, hand-written
+  code in a section that no longer exists, the generator's own checks of `tb_top`
+  — came after the files listed before it had been replaced. One of those is the
+  DUT's file: a run that exited 1 with "Refusing to overwrite to avoid losing
+  hand-written code" had already written the stub over the design. Every file is
+  planned (rendered, merged, checked) before the first is written now: a refused
+  run leaves the folder and `quickuvm_sections.json` exactly as they were, and a
+  refused FIRST run leaves no folder. The CLI's message ends with "Nothing was
+  written."; the merge error no longer claims a backup that a refused run never
+  made (it says what `--allow-drop` would then do, backups off included). A
+  write that fails half way — a full disk, a read-only file — is not a refusal,
+  and still leaves the files before it written. A successful run writes what it
+  did, file for file and in the record.
+- **`add-test` is one generation.** It generated the test's file, then the
+  package that includes it, in two runs: a refusal about the package left the
+  test written, the YAML changed, and a traceback. It is one run now — refused,
+  it writes nothing and puts the YAML back — and it regenerates the package the
+  layout really has: `<dut>_test_pkg.sv` on a packaged bench and on a
+  composition, where the flat name matched no file and the new test was compiled
+  by nothing (exit 0).
+- **The design copied over the DUT stub is left alone** (#136). The stub's header
+  says "replace with your actual DUT"; a file replaced that way had no marked
+  section to keep, so the next `generate` rewrote it as the stub — exit 0, one
+  `[~]` line among twenty unchanged, the design in a `.bak`, and a bench that
+  compiled a module whose outputs drive themselves. A `<dut>.sv` with something
+  in it and none of QuickUVM's markers (no `pragma quickuvm` text at all) is
+  taken for the user's design now: not rendered, merged or written, listed with
+  a new status `kept` (`[=]` in the CLI, with a line that says what was kept and
+  that deleting the file brings the stub back), and counted in the summary line
+  only when there is one (`…, 1 kept.`). `status` reports it as the user's
+  design instead of a difference. A stub edited in place keeps its markers and
+  is merged as before: its ports follow the configuration, its body is kept —
+  and one with a marker deleted or mistyped is still refused as malformed, not
+  taken for a design. An empty file is written as the stub again. The record
+  keeps what was last generated in the stub. `generate_all` returns the new
+  status, so a caller that counts statuses sees `kept` for at most that one
+  file. Not covered: the file is found by its name, so after `dut.name` is
+  changed the new `<dut>.sv` is a stub and the design stays under the old name;
+  and `manifest` still lists a kept file like any generated one.
+
+### Changed in `resolve`
+
+- **The tests a `register_model` generates are listed** (#127): `reg_test` and one
+  `<dut>_csr_<kind>_test` per `csr_tests` kind, each `origin: inferred`, after the
+  declared tests, by the name `+UVM_TESTNAME` takes (`reg_test` is the class; its
+  file is `<dut>_reg_test.svh`). They come from `regress_jobs`, the Makefile's
+  list, so the two cannot drift. The every-example test now compares the tests in
+  the generated tree with the report both ways. Unchanged, and now written down:
+  an agent consumed by reference (`from_vip`) lists its `<agent>_seq` as
+  `inferred` like any agent, though the VIP ships the class.
+
+Before this, in the same unreleased set:
+
 Six configurations that exited 0 on a bench that did not compile, each found from
 QuickUVM Architect's side and reported (#129, #130, #131, #133, #137, #138). Three
 are fixed in what is generated; **three are now refused**, where the configuration

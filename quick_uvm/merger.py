@@ -274,7 +274,8 @@ def merge(
                 f'section "{n}" has no home in the regenerated file' for n in orphaned
             )
             + "\n  Rename/restore the section, or pass allow_drop=True "
-            "(CLI: --allow-drop) to proceed. The previous file is backed up."
+            "(CLI: --allow-drop) to proceed: the section is then dropped, and "
+            "the file as it is now kept as a `.bak` unless backups are off."
         )
 
     text = inject_user_sections(generated_content, inject)

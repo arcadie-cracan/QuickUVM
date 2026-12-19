@@ -29,11 +29,47 @@ Modelled on Siemens UVMF's `regen.py`, preservation is **fail-closed**:
 | A fence holds the body QuickUVM generated, never edited, and the configuration now generates another | **Refreshed**: the new body flows through (`[=] ... follows the configuration`). |
 | You edited such a body, and the configuration now generates another | Preserved — and **reported** (`[!] ... is kept as you edited it, but what QuickUVM generates there has changed`): review it, or empty the section and generate again to take the new content. |
 | A section holding a generated body, never edited, no longer exists | Dropped with its body; nothing of yours is in it, so this is not an orphan. |
-| A section you edited no longer exists in the new template (renamed/removed) | **`generate` aborts** with a "potential loss of hand edits" error, listing the orphaned sections. Re-run with `--allow-drop` to proceed (your edit is dropped but the old file is backed up). |
+| A section you edited no longer exists in the new template (renamed/removed) | **`generate` aborts** with a "potential loss of hand edits" error, listing the orphaned sections. Re-run with `--allow-drop` to proceed (your edit is dropped; the old file is backed up unless you also pass `--no-backup`). |
 | A marker is malformed (missing `end`, mismatched name, nested, duplicate) | **`generate` aborts** before writing anything, pointing at the offending line. |
 | Any overwrite | A rolling `<file>.bak.<N>` copy is written first — existing backups are never overwritten, so every prior version is kept (disable with `--no-backup`). |
 
 This means a single bad regeneration can never silently lose your code.
+
+**A refused generation writes nothing.** Every file is rendered, merged and
+checked before the first one is written, so when `generate` aborts — for a
+malformed marker, an orphaned section, any refusal about any file — the output
+folder and `quickuvm_sections.json` are exactly as they were. (Up to 1.5.0 the
+files were written one by one, and the ones listed before the refused file had
+already been replaced.) A write that FAILS half way — a full disk, a read-only
+file — is another matter: the files before it are written, and the record says
+which.
+
+## The DUT's file: a stub until you replace it
+
+`<dut>.sv` is generated as a stub, and it is the one file you are invited to
+replace whole. Two ways to make it your design, and both survive a regeneration:
+
+- **Fill the stub in.** Write the logic in its `dut_logic` section. The module's
+  port list keeps following the configuration; your body is kept like any other
+  section.
+- **Replace the file** with your design. A `<dut>.sv` with something in it and
+  none of QuickUVM's markers (no `pragma quickuvm` text anywhere) is taken for
+  yours: `generate` does not render, merge or write it, lists it as `[=]` and
+  says so in a line of its own, and `status` reports it as your design. Its
+  ports are then yours to keep in step with the configuration. To get the stub
+  back, delete the file and generate.
+
+What decides is the markers, read generously: a stub with one marker deleted or
+mistyped is still a stub, and the merge refuses it as it refuses any malformed
+file — so keep the pragma text out of a design you put there (a comment that
+quotes a marker makes it a stub again, and it is rewritten, with a `.bak`). The
+file is found by its name: rename `dut.name` and the new `<dut>.sv` is a stub
+again, with your design left under the old name.
+
+(Up to 1.5.0 a replaced file had no marked section to keep, so it was rewritten
+as the stub at the next `generate`, with the design moved to a `.bak`: exit 0,
+and a bench that compiled the stub.) Real RTL that lives elsewhere is named in
+`sim.rtl_filelist`, which `compile.f` then reads in place of the stub.
 
 ## Generated bodies follow the configuration (`quickuvm_sections.json`)
 

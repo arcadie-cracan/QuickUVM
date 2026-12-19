@@ -72,6 +72,23 @@ def test_the_mode_switch_is_visible_as_a_disappearance():
     assert after["coverage"] == []
 
 
+def test_the_tests_a_register_model_generates_are_reported_as_inferred():
+    # #127: runnable with +UVM_TESTNAME, never written in the YAML
+    example = Path(__file__).parent.parent / "examples" / "regfile"
+    cfg = ProjectConfig.from_yaml(example / "regfile.yaml")
+    assert cfg.resolved()["tests"] == [
+        {"name": "rand_test", "origin": "declared"},
+        {"name": "reg_test", "origin": "inferred"},
+        {"name": "regfile_csr_hw_reset_test", "origin": "inferred"},
+        {"name": "regfile_csr_bit_bash_test", "origin": "inferred"},
+        {"name": "regfile_csr_rw_test", "origin": "inferred"},
+    ]
+    # the one list of them is the Makefile's: the two cannot drift
+    assert [t["name"] for t in cfg.resolved()["tests"]] == [
+        j["name"] for j in cfg.regress_jobs
+    ]
+
+
 def test_the_default_sequence_every_agent_never_asked_for():
     r = _cfg().resolved()
     assert r["agents"][0]["sequences"] == [{"name": "pkt_seq", "origin": "inferred"}]
@@ -771,9 +788,7 @@ def test_every_committed_example_agrees_with_its_env(example):
         reported = any(g.startswith(f"{guard}:") for g in r["guards"])
         assert (f'"{guard}"' in env) == reported, f"{name}: {guard}, env vs resolve"
 
-    # the inferred virtual sequence and the tests, ONE way: what is reported is
-    # shipped. (Not the reverse: a `register_model` ships `<dut>_reg_test` and its
-    # `csr_tests`, which `resolve` does not list -- a known gap, in the changelog.)
+    # the inferred virtual sequence, one way: what is reported is shipped
     inferred_vseqs = [
         v["name"] for v in r["virtual_sequences"] if v["origin"] == "inferred"
     ]
@@ -783,7 +798,17 @@ def test_every_committed_example_agrees_with_its_env(example):
         assert not list(gen.rglob(f"{cfg.dut.name}_vseq.svh")), (
             f"{name}: ships a top virtual sequence resolve does not report"
         )
-    for t in r["tests"]:
-        assert list(gen.rglob(f"{t['name']}.svh")), f"{name}: no file for {t['name']}"
+    # the tests, BOTH ways (#127): every test class in the generated tree is
+    # reported, by the name a run takes, and nothing else is. A `register_model`
+    # ships `reg_test` (in `<dut>_reg_test.svh`) and one test per `csr_tests`
+    # kind, which nobody wrote in the YAML.
+    shipped = set()
+    for f in gen.rglob("*.svh"):
+        for m in re.finditer(
+            r"^class\s+(\w+)\s+extends\s+(\w+)", f.read_text(encoding="utf-8"), re.M
+        ):
+            if m.group(2).endswith("_base_test") or m.group(1) == "reg_test":
+                shipped.add(m.group(1))
+    assert {t["name"] for t in r["tests"]} == shipped, f"{name}: tests, tree vs resolve"
     if cfg.is_vip:
         assert r["tests"] == [] and not list(gen.rglob("*_test*.svh"))
