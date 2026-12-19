@@ -5717,8 +5717,13 @@ class ProjectConfig(_SchemaModel):
         (A virtual sequence declared on a composition was the third until #126: it
         is rendered now, and no longer marked.)
 
-        NOT covered, known: the tests a `register_model` generates (`<dut>_reg_test`
-        and one per `csr_tests` kind) are not listed under `tests`.
+        The tests a `register_model` generates (`reg_test`, and one
+        `<dut>_csr_<kind>_test` per `csr_tests` kind) are listed under `tests` as
+        `inferred`, by the name a run takes (#127).
+
+        An agent consumed by reference (`from_vip`) lists its `<agent>_seq` as
+        `inferred`, like any agent: the class exists in the bench, though the VIP
+        ships it and `generate` writes no file for it here.
 
         None of that is wrong (`unchecked_stimulus_agents` argues why refusing would
         tax the simple case), but until now the only way to learn what a config MEANT
@@ -5857,6 +5862,19 @@ class ProjectConfig(_SchemaModel):
                 )
             guards = [f"UNCOVERED_AGENT: {a}" for a in self.uncovered_agents] + [
                 f"UNCHECKED_AGENT: {a}" for a in self.unchecked_stimulus_agents
+            ]
+
+        if not self.is_vip:
+            # the tests nobody wrote (#127): a `register_model` generates
+            # `reg_test` and one `<dut>_csr_<kind>_test` per `csr_tests` kind, each
+            # runnable with `+UVM_TESTNAME`. `regress_jobs` is the one list of them
+            # — the Makefile's — so the two cannot drift. The NAME is the class's,
+            # which is what a run takes: `reg_test` lives in `<dut>_reg_test.svh`.
+            written = {t.name for t in self.tests}
+            tests += [
+                {"name": job["name"], "origin": "inferred"}
+                for job in self.regress_jobs
+                if job["name"] not in written
             ]
 
         # local import: models.py is imported BY the package __init__, so a

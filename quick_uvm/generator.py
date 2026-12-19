@@ -224,6 +224,38 @@ def _spec_text(spec: FileSpec, top: str) -> str:
     return _owner_text(spec.owner) + block
 
 
+_ANY_MARKER = re.compile(r"pragma\s+quickuvm", re.IGNORECASE)
+
+
+def is_users_design(path: Path) -> bool:
+    """Is the DUT's file on disk the user's own design, and not the stub (#136)?
+
+    The generated `<dut>.sv` is a stub whose header says "replace with your actual
+    DUT". A user who did — copied the real design over it — got the stub back at
+    the next generation: the file had no marked section to keep, so it was
+    rewritten whole (exit 0, one `[~]` line, the design in a `.bak`), and the bench
+    then compiled and simulated a module whose outputs drive themselves.
+
+    The user's design is a file with something in it and NONE of QuickUVM's
+    markers. Any `pragma quickuvm` text at all — the stub's `dut_logic` section,
+    whole or damaged (one marker deleted, its name mistyped) — makes it a stub,
+    which goes to the merge as it always did: its ports follow the configuration,
+    its body is kept, and a damaged marker is refused there, loudly. Read
+    generously on purpose: taking a stub with a typo in it for a design would turn
+    that refusal into a silent exit 0. An empty file has nothing to keep, and is
+    what a write that failed leaves behind: the stub is written again.
+
+    The generated header alone does not make a stub: a design pasted under it is
+    still a design. To get the stub back, delete the file."""
+    if not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(text.strip()) and _ANY_MARKER.search(text) is None
+
+
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
     """Read a simple `.f` filelist into (files, include_dirs) for a Bender.yml.
 
@@ -1540,26 +1572,21 @@ class Generator:
                 f"Connect it, e.g.  .{c.name}({c.name})  inside the pragma."
             )
 
-    def _write(
+    def _plan(
         self,
         output_path: Path,
         content: str,
-        dry_run: bool = False,
         allow_drop: bool = False,
-        backup: bool = True,
         generated_before: dict[str, str] | None = None,
-    ) -> tuple[str, str]:
-        """Write *content* to *output_path*, merging user sections if the
-        file already exists.  Returns (status, output_path_str) where
-        status is one of 'created', 'updated', 'unchanged'.
+    ) -> str:
+        """What *output_path* would hold after this generation: *content* with the
+        user's sections of the file on disk merged in. Reads, checks, writes
+        nothing — every refusal a generation can make about a file is made here,
+        so that all of them come before the first write (see `generate_all`).
 
         *generated_before* is the record of what was generated in this file's
         sections last time (see :func:`~quick_uvm.merger.merge`); what the merge
-        did with it is appended to ``self.section_notes``.
-
-        Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
-        written (unless *backup* is False), keeping every prior version so any
-        regen mishap is recoverable.  Raises
+        did with it is appended to ``self.section_notes``. Raises
         :class:`~quick_uvm.merger.MergeError` if the merge would be unsafe and
         *allow_drop* is False.
         """
@@ -1587,10 +1614,18 @@ class Generator:
 
         self._check_clocks_are_connected(output_path, merged)
         self._check_shared_clock_once(output_path, merged)
+        return merged
 
-        if dry_run:
-            return ("dry-run", str(output_path))
+    def _commit(
+        self, output_path: Path, merged: str, backup: bool = True
+    ) -> tuple[str, str]:
+        """Write the text `_plan` returned. Returns (status, output_path_str) where
+        status is one of 'created', 'updated', 'unchanged'.
 
+        Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
+        written (unless *backup* is False), keeping every prior version so any
+        regen mishap is recoverable.
+        """
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         if output_path.exists() and output_path.read_text(encoding="utf-8") == merged:
@@ -1647,6 +1682,16 @@ class Generator:
         iterable of str); everything else is skipped. Propagates
         :class:`~quick_uvm.merger.MergeError` from any file whose merge would be
         unsafe (caller decides how to surface it).
+
+        All or nothing, as far as a refusal goes: every file is rendered, merged
+        and checked BEFORE the first one is written, so a generation that is
+        refused — for any file — leaves the folder and its record exactly as they
+        were. (It used to write file by file, and stop at the one it refused: the
+        files before it were already replaced.)
+
+        A status of its own, ``kept``: the DUT's file when it is not the generated
+        stub (#136, `is_users_design`). It is not rendered, merged or written, and
+        the record keeps what was last generated in the stub that was there.
         """
         results: list[tuple[str, str]] = []
         self._output_dir = Path(output_dir)
@@ -1667,27 +1712,53 @@ class Generator:
         clash = self.definition_clash(specs)
         if clash is not None:
             raise GenerationError(clash)
+        # ---- plan: read, merge, check. Nothing is written in this loop, and
+        # every refusal about a file is raised from it.
+        planned: list[tuple[FileSpec, str, str | None]] = []
         try:
             for spec in specs:
                 if only_set is not None and spec.output not in only_set:
                     continue
+                path = output_dir / spec.output
+                if spec.template == "dut.sv.j2" and is_users_design(path):
+                    planned.append((spec, "", None))
+                    continue
                 content = self.render(spec)
-                status, path = self._write(
-                    output_dir / spec.output,
+                merged = self._plan(
+                    path,
                     content,
-                    dry_run,
                     allow_drop=allow_drop,
-                    backup=backup,
                     generated_before=(
                         None if before is None else before.get(spec.output, {})
                     ),
                 )
+                planned.append((spec, content, merged))
+        except BaseException:
+            # the notes are of merges that were planned and never made
+            self.section_notes = []
+            self.untracked_sections = []
+            raise
+        # ---- commit
+        try:
+            for spec, content, text in planned:
+                path = output_dir / spec.output
+                if text is None:
+                    # the user's design. The record is left as it is: what was
+                    # last generated in the stub is still what tells an untouched
+                    # body from an edited one, should that stub come back
+                    results.append(("kept", str(path)))
+                    continue
+                if dry_run:
+                    status = "dry-run"
+                else:
+                    status, _ = self._commit(path, text, backup)
                 record[spec.output] = section_fingerprints(content)
-                results.append((status, path))
+                results.append((status, str(path)))
         finally:
-            # Also after a refused merge: the record must describe the files that
-            # WERE written. A file this configuration no longer generates leaves
-            # it (with `--only` too: the set of files is the configuration's).
+            # Also when a write fails half way (a full disk, a locked file): the
+            # record must describe the files that WERE written. A file this
+            # configuration no longer generates leaves it (with `--only` too: the
+            # set of files is the configuration's).
             if not dry_run and (results or before is not None):
                 produced = {spec.output for spec in specs}
                 record = {n: s for n, s in record.items() if n in produced}

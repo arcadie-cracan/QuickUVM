@@ -15,6 +15,7 @@ from .generator import (
     SECTIONS_RECORD,
     GenerationError,
     Generator,
+    is_users_design,
     read_sections_record,
 )
 from .merger import MergeError, analyze
@@ -31,6 +32,7 @@ def _status_icon(status: str) -> str:
         "updated": "[~]",
         "unchanged": "[ ]",
         "dry-run": "[?]",
+        "kept": "[=]",
     }.get(status, status)
 
 
@@ -167,7 +169,8 @@ def generate(
     except MergeError as exc:
         raise click.ClickException(
             f"{exc}\n\nRefusing to overwrite to avoid losing hand-written code. "
-            "Fix the markers, or re-run with --allow-drop to proceed."
+            "Fix the markers, or re-run with --allow-drop to proceed. "
+            "Nothing was written."
         )
     except GenerationError as exc:
         # about what is already in the output folder: nothing was written
@@ -178,11 +181,22 @@ def generate(
 
     _echo_section_notes(gen)
 
+    kept = [Path(p).name for s, p in results if s == "kept"]
+    for name in kept:
+        click.echo(
+            f"\n  [=]  {name} has none of QuickUVM's markers: it is taken for "
+            "your design and left as it is. Delete it to get the stub back."
+        )
+
     if not dry_run:
         created = sum(1 for s, _ in results if s == "created")
         updated = sum(1 for s, _ in results if s == "updated")
         unchanged = sum(1 for s, _ in results if s == "unchanged")
-        click.echo(f"\n  {created} created, {updated} updated, {unchanged} unchanged.")
+        # said only when there is one: the line is unchanged otherwise
+        also = f", {len(kept)} kept" if kept else ""
+        click.echo(
+            f"\n  {created} created, {updated} updated, {unchanged} unchanged{also}."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -450,13 +464,27 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
         raise click.ClickException(
             f"Test '{name}' was not added ({cfg_path} is unchanged): {exc}"
         )
-    click.echo(f"Added test '{name}' to {cfg_path}")
     out_dir = Path(output) if output else Path("tb")
     gen = Generator(cfg)
 
-    results = gen.generate_all(out_dir, only=f"{name}.svh")
-    # Also regenerate the package so the new test is included
-    results += gen.generate_all(out_dir, only=f"{cfg.dut.name}_tb_pkg.sv")
+    # The test's file and the package that includes it — `<dut>_tb_pkg.sv` in the
+    # flat layout, `<dut>_test_pkg.sv` where the tests have a package of their own
+    # (it was the flat name only: elsewhere the test was written and compiled by
+    # nothing). ONE generation for both, so a refusal about either writes neither
+    # — and the YAML goes back with them.
+    gen._output_dir = out_dir
+    produced = {spec.output for spec in gen.files_to_generate()}
+    dut = cfg.dut.name
+    only = {f"{name}.svh"} | ({f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv"} & produced)
+    try:
+        results = gen.generate_all(out_dir, only=only)
+    except (MergeError, GenerationError) as exc:
+        cfg_path.write_bytes(before)
+        raise click.ClickException(
+            f"{exc}\n\nTest '{name}' was not added: nothing was written, and "
+            f"{cfg_path} is unchanged."
+        )
+    click.echo(f"Added test '{name}' to {cfg_path}")
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
@@ -499,6 +527,15 @@ def status(config: str, output: str | None) -> None:
     for spec in gen.files_to_generate():
         dest = out_dir / spec.output
         if not dest.exists():
+            continue
+        if spec.template == "dut.sv.j2" and is_users_design(dest):
+            # not a difference from the generator: `generate` leaves it alone
+            any_findings = True
+            click.echo(f"  {spec.output}")
+            click.echo(
+                "      - none of QuickUVM's markers: your design, which "
+                "`generate` leaves as it is"
+            )
             continue
         st = analyze(
             dest,
