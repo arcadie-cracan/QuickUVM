@@ -1,121 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-20
 
-A marker written almost right lost the code under it (found while #136 was
-reviewed, never filed). No generated file changes, so nothing was compiled.
-
-### Fixed in the merge
-
-The merger had two patterns for one marker, and they disagreed. A `begin` marker
-followed by a blank or a tab was a marker to the validation and not to the
-capture: the file was "well formed", its section was not there, and the next
-`generate` wrote the default body over the user's — exit 0, one `[~]` line, the
-code in a `.bak` only. A PAIR of markers with no blank after `//`, with two,
-with a capital `Pragma` or a typo in a word was no marker to either pattern,
-with the same end; and a marker quoted inside a section cut the section short
-at the quote.
-
-- **The spacing of a marker is free.** A trailing blank or tab, no blank or
-  several after `//`, tabs between the words: it is the marker, the section is
-  kept, and the regenerated file has the template's spelling again. Until then
-  `status` reports the spelling as a difference, as it did. Only blanks and tabs:
-  a no-break space or a form feed after `begin` — which the validation used to
-  take for the end of the line, and the capture did not — is refused.
-- **A line that reads like a marker and is not one is refused** before anything
-  is written, with its line number, and `--allow-drop` does not lift it. Three
-  shapes: a comment line that opens with `pragma quickuvm` in any case and
-  spacing; the whole shape of a marker anywhere in a line (text before it,
-  `///`, a commented-out marker, one quoted in a comment or a string); a
-  comment line of a marker's five words with ONE of the first three mistyped
-  (`// pragam quickuvm custom x begin`). A line that merely mentions the words
-  is a body like any other.
-- **Refused now, merged before**: markers written `///`, a commented-out pair
-  (`// // pragma …`), a comment in a body that opens with `pragma quickuvm` or
-  quotes another section's marker. Each merged only as long as nothing in the
-  file made the capture stop early; the line is named, and rewording it is the
-  way on.
-- **The DUT's file** (#136) is judged by the same lines: a design is a
-  `<dut>.sv` with no marker line and none that reads like one. A comment that
-  merely mentions `pragma quickuvm` no longer makes it a stub to be written
-  over.
-
-Not seen, still: a marker with two of its words mistyped or run together
-(`pragma_quickuvm`), or one in another kind of comment (`/* */`, `//!`) — text
-like any other, and what it fenced is written over, with the rolling `.bak` as
-the only copy. What a section's body is has not moved, so the
-record of generated bodies (`quickuvm_sections.json`) reads as before.
-
-Before this, in the same unreleased set:
-
-Three things `generate` and `resolve` did that nobody asked for (#136, #127, and
-one found by readers of a tutorial and never filed). The schema is untouched, and
-a bench nobody edited generates byte for byte what it did. No generated
-SystemVerilog changes, so nothing was compiled again.
-
-### Changed in `generate`
-
-- **A refused generation writes nothing.** Files were rendered, merged and written
-  one by one, so a refusal about a late file — a malformed marker, hand-written
-  code in a section that no longer exists, the generator's own checks of `tb_top`
-  — came after the files listed before it had been replaced. One of those is the
-  DUT's file: a run that exited 1 with "Refusing to overwrite to avoid losing
-  hand-written code" had already written the stub over the design. Every file is
-  planned (rendered, merged, checked) before the first is written now: a refused
-  run leaves the folder and `quickuvm_sections.json` exactly as they were, and a
-  refused FIRST run leaves no folder. The CLI's message ends with "Nothing was
-  written."; the merge error no longer claims a backup that a refused run never
-  made (it says what `--allow-drop` would then do, backups off included). A
-  write that fails half way — a full disk, a read-only file — is not a refusal,
-  and still leaves the files before it written. A successful run writes what it
-  did, file for file and in the record.
-- **`add-test` is one generation.** It generated the test's file, then the
-  package that includes it, in two runs: a refusal about the package left the
-  test written, the YAML changed, and a traceback. It is one run now — refused,
-  it writes nothing and puts the YAML back — and it regenerates the package the
-  layout really has: `<dut>_test_pkg.sv` on a packaged bench and on a
-  composition, where the flat name matched no file and the new test was compiled
-  by nothing (exit 0).
-- **The design copied over the DUT stub is left alone** (#136). The stub's header
-  says "replace with your actual DUT"; a file replaced that way had no marked
-  section to keep, so the next `generate` rewrote it as the stub — exit 0, one
-  `[~]` line among twenty unchanged, the design in a `.bak`, and a bench that
-  compiled a module whose outputs drive themselves. A `<dut>.sv` with something
-  in it and none of QuickUVM's markers is taken for the user's design now: not rendered, merged or written, listed with
-  a new status `kept` (`[=]` in the CLI, with a line that says what was kept and
-  that deleting the file brings the stub back), and counted in the summary line
-  only when there is one (`…, 1 kept.`). `status` reports it as the user's
-  design instead of a difference. A stub edited in place keeps its markers and
-  is merged as before: its ports follow the configuration, its body is kept —
-  and one with a marker deleted or mistyped is still refused as malformed, not
-  taken for a design. An empty file is written as the stub again. The record
-  keeps what was last generated in the stub. `generate_all` returns the new
-  status, so a caller that counts statuses sees `kept` for at most that one
-  file. Not covered: the file is found by its name, so after `dut.name` is
-  changed the new `<dut>.sv` is a stub and the design stays under the old name;
-  and `manifest` still lists a kept file like any generated one.
-
-### Changed in `resolve`
-
-- **The tests a `register_model` generates are listed** (#127): `reg_test` and one
-  `<dut>_csr_<kind>_test` per `csr_tests` kind, each `origin: inferred`, after the
-  declared tests, by the name `+UVM_TESTNAME` takes (`reg_test` is the class; its
-  file is `<dut>_reg_test.svh`). They come from `regress_jobs`, the Makefile's
-  list, so the two cannot drift. The every-example test now compares the tests in
-  the generated tree with the report both ways. Unchanged, and now written down:
-  an agent consumed by reference (`from_vip`) lists its `<agent>_seq` as
-  `inferred` like any agent, though the VIP ships the class.
-
-Before this, in the same unreleased set:
-
-Six configurations that exited 0 on a bench that did not compile, each found from
-QuickUVM Architect's side and reported (#129, #130, #131, #133, #137, #138). Three
-are fixed in what is generated; **three are now refused**, where the configuration
-is loaded — so every command that loads one refuses it (`generate`, `resolve`,
-`manifest`, `list`, `status`, `add-test`), not `generate` alone. The schema is
-untouched. Nothing here was compiled again: the defects were compiled when they
-were reported (Xcelium 25.09), the fixes are read in the generated text by the
-tests.
+Things QuickUVM did with exit 0 that nobody asked for: benches that did not
+compile, a design replaced by the stub, hand-written code lost under a marker
+with a blank after it. Most were found from QuickUVM Architect's side and
+reported (#127, #129, #130, #131, #133, #136, #137, #138); two were met by
+readers of a tutorial and in review, and never filed. **Configurations that
+exited 0 are now refused**, where the configuration is loaded — so by every
+command that loads one (`generate`, `resolve`, `manifest`, `list`, `status`,
+`add-test`): two definitions that would be written to one file, and enum value
+names shared within a package. **`generate` also refuses** a line that reads like
+a section marker and is not one. The rest needs no change to a configuration:
+the bench's only scoreboard is typed with its `source` agent's item, a constraint
+is rendered as one statement, a refused generation writes nothing, a design
+copied over the DUT stub is left alone, a marker keeps its section however it is
+spaced, and `resolve` lists the tests a register model generates. The schema is
+untouched, and a bench those two fixes in generated code do not touch generates
+byte for byte what it did. Before the release the candidate was simulated
+(Xcelium 25.09): QuickUVM Architect's "Candy Lovers" benches, nine tests, as
+before; a bench whose only scoreboard is on its second agent, flat and packaged,
+which 1.5.0 generated with `*E,TYCMPAT` at elaboration; and a bench with
+constraints written with their `;`, which 1.5.0's output did not compile.
 
 ### Fixed in what is generated
 
@@ -205,6 +111,100 @@ tests.
   of two probes are typedefs of one class, the probe monitor, and are held to the
   same rule there (a composed block's probes too) — by the language's rule; that
   pair was not compiled.
+
+### Changed in `generate`
+
+- **A refused generation writes nothing.** Files were rendered, merged and written
+  one by one, so a refusal about a late file — a malformed marker, hand-written
+  code in a section that no longer exists, the generator's own checks of `tb_top`
+  — came after the files listed before it had been replaced. One of those is the
+  DUT's file: a run that exited 1 with "Refusing to overwrite to avoid losing
+  hand-written code" had already written the stub over the design. Every file is
+  planned (rendered, merged, checked) before the first is written now: a refused
+  run leaves the folder and `quickuvm_sections.json` exactly as they were, and a
+  refused FIRST run leaves no folder. The CLI's message ends with "Nothing was
+  written."; the merge error no longer claims a backup that a refused run never
+  made (it says what `--allow-drop` would then do, backups off included). A
+  write that fails half way — a full disk, a read-only file — is not a refusal,
+  and still leaves the files before it written. A successful run writes what it
+  did, file for file and in the record.
+- **`add-test` is one generation.** It generated the test's file, then the
+  package that includes it, in two runs: a refusal about the package left the
+  test written, the YAML changed, and a traceback. It is one run now — refused,
+  it writes nothing and puts the YAML back — and it regenerates the package the
+  layout really has: `<dut>_test_pkg.sv` on a packaged bench and on a
+  composition, where the flat name matched no file and the new test was compiled
+  by nothing (exit 0).
+- **The design copied over the DUT stub is left alone** (#136). The stub's header
+  says "replace with your actual DUT"; a file replaced that way had no marked
+  section to keep, so the next `generate` rewrote it as the stub — exit 0, one
+  `[~]` line among twenty unchanged, the design in a `.bak`, and a bench that
+  compiled a module whose outputs drive themselves. A `<dut>.sv` with something
+  in it and none of QuickUVM's markers is taken for the user's design now: not rendered, merged or written, listed with
+  a new status `kept` (`[=]` in the CLI, with a line that says what was kept and
+  that deleting the file brings the stub back), and counted in the summary line
+  only when there is one (`…, 1 kept.`). `status` reports it as the user's
+  design instead of a difference. A stub edited in place keeps its markers and
+  is merged as before: its ports follow the configuration, its body is kept —
+  and one with a marker deleted or mistyped is still refused as malformed, not
+  taken for a design. An empty file is written as the stub again. The record
+  keeps what was last generated in the stub. `generate_all` returns the new
+  status, so a caller that counts statuses sees `kept` for at most that one
+  file. Not covered: the file is found by its name, so after `dut.name` is
+  changed the new `<dut>.sv` is a stub and the design stays under the old name;
+  and `manifest` still lists a kept file like any generated one.
+
+### Changed in `resolve`
+
+- **The tests a `register_model` generates are listed** (#127): `reg_test` and one
+  `<dut>_csr_<kind>_test` per `csr_tests` kind, each `origin: inferred`, after the
+  declared tests, by the name `+UVM_TESTNAME` takes (`reg_test` is the class; its
+  file is `<dut>_reg_test.svh`). They come from `regress_jobs`, the Makefile's
+  list, so the two cannot drift. The every-example test now compares the tests in
+  the generated tree with the report both ways. Unchanged, and now written down:
+  an agent consumed by reference (`from_vip`) lists its `<agent>_seq` as
+  `inferred` like any agent, though the VIP ships the class.
+
+### A marker written almost right no longer loses the code under it
+
+The merger had two patterns for one marker, and they disagreed. A `begin` marker
+followed by a blank or a tab was a marker to the validation and not to the
+capture: the file was "well formed", its section was not there, and the next
+`generate` wrote the default body over the user's — exit 0, one `[~]` line, the
+code in a `.bak` only. A PAIR of markers with no blank after `//`, with two,
+with a capital `Pragma` or a typo in a word was no marker to either pattern,
+with the same end; and a marker quoted inside a section cut the section short
+at the quote.
+
+- **The spacing of a marker is free.** A trailing blank or tab, no blank or
+  several after `//`, tabs between the words: it is the marker, the section is
+  kept, and the regenerated file has the template's spelling again. Until then
+  `status` reports the spelling as a difference, as it did. Only blanks and tabs:
+  a no-break space or a form feed after `begin` — which the validation used to
+  take for the end of the line, and the capture did not — is refused.
+- **A line that reads like a marker and is not one is refused** before anything
+  is written, with its line number, and `--allow-drop` does not lift it. Three
+  shapes: a comment line that opens with `pragma quickuvm` in any case and
+  spacing; the whole shape of a marker anywhere in a line (text before it,
+  `///`, a commented-out marker, one quoted in a comment or a string); a
+  comment line of a marker's five words with ONE of the first three mistyped
+  (`// pragam quickuvm custom x begin`). A line that merely mentions the words
+  is a body like any other.
+- **Refused now, merged before**: markers written `///`, a commented-out pair
+  (`// // pragma …`), a comment in a body that opens with `pragma quickuvm` or
+  quotes another section's marker. Each merged only as long as nothing in the
+  file made the capture stop early; the line is named, and rewording it is the
+  way on.
+- **The DUT's file** (#136) is judged by the same lines: a design is a
+  `<dut>.sv` with no marker line and none that reads like one. A comment that
+  merely mentions `pragma quickuvm` no longer makes it a stub to be written
+  over.
+
+Not seen, still: a marker with two of its words mistyped or run together
+(`pragma_quickuvm`), or one in another kind of comment (`/* */`, `//!`) — text
+like any other, and what it fenced is written over, with the rolling `.bak` as
+the only copy. What a section's body is has not moved, so the
+record of generated bodies (`quickuvm_sections.json`) reads as before.
 
 ## 1.5.0 — 2026-12-01
 
