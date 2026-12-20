@@ -31,9 +31,16 @@ Modelled on Siemens UVMF's `regen.py`, preservation is **fail-closed**:
 | A section holding a generated body, never edited, no longer exists | Dropped with its body; nothing of yours is in it, so this is not an orphan. |
 | A section you edited no longer exists in the new template (renamed/removed) | **`generate` aborts** with a "potential loss of hand edits" error, listing the orphaned sections. Re-run with `--allow-drop` to proceed (your edit is dropped; the old file is backed up unless you also pass `--no-backup`). |
 | A marker is malformed (missing `end`, mismatched name, nested, duplicate) | **`generate` aborts** before writing anything, pointing at the offending line. |
+| A marker's spacing was changed (a trailing blank or tab, no blank after `//`, two blanks or a tab between the words) | It is the marker still: the section is preserved, and the regenerated file has the template's spelling again (`status` reports the spelling as a difference until then). |
+| A line reads like a marker and is not one (`Pragma`, one word mistyped, text before or after it on the line, `///`, a commented-out marker, a marker quoted in a comment or a string) | **`generate` aborts** before writing anything, pointing at the line: a marker is a comment line of its own. Reword the line, or fix the marker. |
 | Any overwrite | A rolling `<file>.bak.<N>` copy is written first — existing backups are never overwritten, so every prior version is kept (disable with `--no-backup`). |
 
-This means a single bad regeneration can never silently lose your code.
+This means a regeneration does not silently lose code that sits between two
+markers QuickUVM can read, or between two it can tell were meant as markers. It
+cannot tell everything: a marker with two of its words mistyped or run together
+(`pragma_quickuvm`), or put in another kind of comment (`/* */`, `//!`), is text
+like any other, and what it was meant to fence is written over — with the
+rolling `.bak` as the only copy.
 
 **A refused generation writes nothing.** Every file is rendered, merged and
 checked before the first one is written, so when `generate` aborts — for a
@@ -53,16 +60,16 @@ replace whole. Two ways to make it your design, and both survive a regeneration:
   port list keeps following the configuration; your body is kept like any other
   section.
 - **Replace the file** with your design. A `<dut>.sv` with something in it and
-  none of QuickUVM's markers (no `pragma quickuvm` text anywhere) is taken for
-  yours: `generate` does not render, merge or write it, lists it as `[=]` and
+  none of QuickUVM's markers (no marker line, and none that reads like one) is
+  taken for yours: `generate` does not render, merge or write it, lists it as `[=]` and
   says so in a line of its own, and `status` reports it as your design. Its
   ports are then yours to keep in step with the configuration. To get the stub
   back, delete the file and generate.
 
-What decides is the markers, read generously: a stub with one marker deleted or
-mistyped is still a stub, and the merge refuses it as it refuses any malformed
-file — so keep the pragma text out of a design you put there (a comment that
-quotes a marker makes it a stub again, and it is rewritten, with a `.bak`). The
+What decides is the marker lines, read as the merge reads them: a stub with one
+marker deleted or mistyped is still a stub, and the merge refuses it as it
+refuses any malformed file. A design that merely mentions the words in a comment
+stays yours; one that quotes a whole marker is refused the same way. The
 file is found by its name: rename `dut.name` and the new `<dut>.sv` is a stub
 again, with your design left under the old name.
 

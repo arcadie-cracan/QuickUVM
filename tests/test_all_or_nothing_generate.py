@@ -365,6 +365,14 @@ def test_the_record_keeps_the_stub_that_was_there(tmp_path):
         ("module one;\n// pragma quickuvm custom dut_logic end\nendmodule\n", False),
         ("module one;\n" + _fenced("dut_logik", "") + "endmodule\n", False),
         ("module one;\n// Pragma  QuickUVM custom dut_logic begin\n", False),
+        ("module one;\n// pragam quickuvm custom dut_logic begin\n", False),
+        # a design that quotes a whole marker goes to the merge, which refuses it
+        ("// was: // pragma quickuvm custom dut_logic begin\n" + REAL, False),
+        # one that merely mentions the words is a design (it was a "stub", and
+        # written over)
+        ("// the pragma quickuvm stub was replaced\n" + REAL, True),
+        ("/* pragma quickuvm custom dut_logic begin */\n" + REAL, True),
+        ('initial $display("# pragma quickuvm");\n' + REAL, True),
     ],
 )
 def test_what_is_taken_for_the_users_design(tmp_path, text, users):
@@ -452,3 +460,22 @@ def test_the_cli_says_what_it_kept(tmp_path):
     assert r.exit_code == 0, r.output
     assert "one.sv" in r.output and "none of QuickUVM's markers" in r.output
     assert "Clean:" not in r.output
+
+
+def test_a_design_that_mentions_the_words_is_kept_and_one_that_quotes_a_marker_is_refused(
+    tmp_path,
+):
+    out = tmp_path / "tb"
+    cfg = _config(tmp_path, "a")
+    _generate(cfg, out)
+    mentions = "// the pragma quickuvm stub was replaced\n" + REAL
+    (out / "one.sv").write_text(mentions, encoding="utf-8")
+    assert ("kept", str(out / "one.sv")) in _generate(cfg, out)
+    assert (out / "one.sv").read_text(encoding="utf-8") == mentions
+
+    quotes = "// was: // pragma quickuvm custom dut_logic begin\n" + REAL
+    (out / "one.sv").write_text(quotes, encoding="utf-8")
+    was = _snapshot(out)
+    with pytest.raises(MergeError, match="reads like a marker"):
+        _generate(cfg, out)
+    assert _snapshot(out) == was

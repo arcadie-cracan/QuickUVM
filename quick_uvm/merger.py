@@ -9,9 +9,20 @@ Pragma format (UVMF-inspired):
 The marker comment may use ``//`` (SystemVerilog/C) or ``#`` (filelists, Makefiles,
 shell), matching UVMF which supports both.
 
+A marker is a comment line of its own. Its SPACING is free — a trailing blank or
+tab, no blank after ``//``, two blanks or a tab between the words are the marker
+still, as a hand or a formatter leaves them — and its words are not.
+
 Safety contract (fail-closed, modelled on UVMF's ``regen.py``):
   * Markers are validated before any merge: unbalanced, mismatched, nested or
     duplicate sections raise :class:`MergeError` *before* anything is written.
+  * So does a line that reads like a marker and is not one (``Pragma``, one word
+    mistyped, text before or after it on the line, a marker quoted in a
+    comment). Such a line used to be plain text to the validation while the
+    section it was meant to fence went unseen — its body rewritten as if nobody
+    had written it, exit 0 — or was cut short at the quoted marker. What this
+    does NOT see: two words mistyped or run together (``pragma_quickuvm``), a
+    marker in another kind of comment (``/* */``, ``//!``, ``--``).
   * If the existing file holds hand-written code in a section that the freshly
     rendered template no longer emits, that code is *orphaned*.  By default this
     raises :class:`MergeError` ("potential loss of hand edits").  The caller must
@@ -43,15 +54,69 @@ from pathlib import Path
 #   Group 2: section name
 #   Group 3: body between begin/end
 #   Group 4: the end marker
+#
+# The two patterns below are ONE spelling of a marker (`_WORDS`), read two ways.
+# They were written apart, and disagreed: the validation took a begin marker with
+# a trailing blank for a marker, the capture did not, so the file was "well
+# formed" and its section was not there — the body went with the next generation.
+_LEAD = r"(?://|#)"
+_WORDS = r"[ \t]*pragma[ \t]+quickuvm[ \t]+custom[ \t]+"
 _SECTION_RE = re.compile(
-    r"((?://|#) pragma quickuvm custom (\S+) begin\n)"
+    rf"({_LEAD}{_WORDS}(\S+)[ \t]+begin[ \t]*\r?\n)"
     r"(.*?)"
-    r"((?://|#) pragma quickuvm custom \2 end)",
+    rf"({_LEAD}{_WORDS}\2[ \t]+end(?!\S)[ \t]*)",
     re.DOTALL,
 )
 
-# Single-marker matcher used for line-by-line structural validation.
-_MARKER_RE = re.compile(r"^\s*(?://|#) pragma quickuvm custom (\S+) (begin|end)\s*$")
+# Single-marker matcher used for line-by-line structural validation. The lines
+# are split on "\n" alone and may end in blanks and tabs only, as the capture
+# reads them: `str.splitlines()` and a closing `\s*` took a form feed, a no-break
+# space or U+2028 after `begin` for the end of a marker line, which the capture
+# did not — "well formed", and the section not there.
+_MARKER_RE = re.compile(rf"^\s*{_LEAD}{_WORDS}(\S+)[ \t]+(begin|end)[ \t]*\r?$")
+
+# A line that is not a marker and reads like one, three ways:
+#   - a comment line that opens with the marker's first two words, in any case
+#     and with any spacing (`// Pragma quickuvm …`, `//pragma quickuvm custm …`);
+#   - the whole shape of a marker anywhere in a line, in any case and spacing —
+#     everything the capture could take for one, and more: text before it, a
+#     marker quoted in a comment or in a string, `///`;
+#   - a comment line of a marker's five words where ONE of the first three is
+#     mistyped (`// pragam quickuvm custom x begin`).
+# A line that merely mentions the words — `$display("# pragma quickuvm …")`,
+# `// see the docs on pragma quickuvm sections` — is none of these.
+_NEAR_OPENS_RE = re.compile(r"^\s*(?://|#)\s*pragma\s+quickuvm", re.IGNORECASE)
+_NEAR_SHAPE_RE = re.compile(
+    r"(?://|#)\s*pragma\s+quickuvm\s+custom\s+\S+\s+(?:begin|end)(?!\S)",
+    re.IGNORECASE,
+)
+_NEAR_TYPO_RE = re.compile(
+    r"^\s*(?://|#)\s*(\S+)\s+(\S+)\s+(\S+)\s+\S+\s+(?:begin|end)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _reads_like_a_marker(line: str) -> bool:
+    """Is *line*, which is not a marker, one written wrong?"""
+    if _NEAR_OPENS_RE.search(line) or _NEAR_SHAPE_RE.search(line):
+        return True
+    m = _NEAR_TYPO_RE.match(line)
+    if not m:
+        return False
+    words = ("pragma", "quickuvm", "custom")
+    return sum(got.lower() == word for got, word in zip(m.groups(), words)) >= 2
+
+
+def has_marker_lines(content: str) -> bool:
+    """Does *content* hold a marker, or a line that reads like one?
+
+    What makes a file one of QuickUVM's rather than the user's own (the DUT's
+    file, `generator.is_users_design`): the same lines `validate_markers` judges.
+    """
+    return any(
+        _MARKER_RE.match(line) or _reads_like_a_marker(line)
+        for line in content.split("\n")
+    )
 
 
 class MergeError(Exception):
@@ -84,18 +149,29 @@ def validate_markers(content: str) -> list[str]:
     """Return a list of human-readable errors describing malformed pragma markers.
 
     Detects: a ``begin`` with no matching ``end`` (e.g. a deleted end marker), a
-    stray ``end``, a name mismatch between begin/end, nested sections, and a
-    section name used more than once in the same file.  An empty list means the
-    markers are well-formed.
+    stray ``end``, a name mismatch between begin/end, nested sections, a
+    section name used more than once in the same file, and a line that reads
+    like a marker and is not one.  An empty list means the markers are
+    well-formed.
     """
     errors: list[str] = []
     open_name: str | None = None
     open_line = 0
     seen: set[str] = set()
 
-    for lineno, line in enumerate(content.splitlines(), start=1):
+    for lineno, line in enumerate(content.split("\n"), start=1):
         m = _MARKER_RE.match(line)
         if not m:
+            if _reads_like_a_marker(line):
+                shown = line.strip()
+                if len(shown) > 80:
+                    shown = shown[:77] + "..."
+                errors.append(
+                    f"line {lineno}: reads like a marker and is not one "
+                    f"({shown!r}) — a marker is a comment line of its own, "
+                    f"'// pragma quickuvm custom <name> begin' or '... end', "
+                    f"with nothing else on the line"
+                )
             continue
         name, kind = m.group(1), m.group(2)
         if kind == "begin":
@@ -327,7 +403,10 @@ class FileStatus:
 
 
 def _skeleton(content: str) -> str:
-    """Return *content* with every fence body blanked, to compare non-user regions."""
+    """Return *content* with every fence body blanked, to compare non-user regions.
+
+    The markers stay as they are written: one that is spaced another way than the
+    template's is a difference a regeneration writes over, and `status` says so."""
     return _SECTION_RE.sub(lambda m: m.group(1) + m.group(4), content)
 
 
