@@ -16,7 +16,7 @@ import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
-from .merger import MergeError, merge, section_fingerprints
+from .merger import MergeError, has_marker_lines, merge, section_fingerprints
 from .models import AgentConfig, InstanceView, ProjectConfig, ScoreboardSpec, TestConfig
 
 # ---------------------------------------------------------------------------
@@ -224,9 +224,6 @@ def _spec_text(spec: FileSpec, top: str) -> str:
     return _owner_text(spec.owner) + block
 
 
-_ANY_MARKER = re.compile(r"pragma\s+quickuvm", re.IGNORECASE)
-
-
 def is_users_design(path: Path) -> bool:
     """Is the DUT's file on disk the user's own design, and not the stub (#136)?
 
@@ -236,14 +233,15 @@ def is_users_design(path: Path) -> bool:
     rewritten whole (exit 0, one `[~]` line, the design in a `.bak`), and the bench
     then compiled and simulated a module whose outputs drive themselves.
 
-    The user's design is a file with something in it and NONE of QuickUVM's
-    markers. Any `pragma quickuvm` text at all — the stub's `dut_logic` section,
-    whole or damaged (one marker deleted, its name mistyped) — makes it a stub,
-    which goes to the merge as it always did: its ports follow the configuration,
-    its body is kept, and a damaged marker is refused there, loudly. Read
-    generously on purpose: taking a stub with a typo in it for a design would turn
-    that refusal into a silent exit 0. An empty file has nothing to keep, and is
-    what a write that failed leaves behind: the stub is written again.
+    The user's design is a file with something in it and no marker line — none
+    written right, and none that reads like one (`merger.has_marker_lines`, the
+    lines the merge itself judges). A stub with its `dut_logic` section whole or
+    damaged (one marker deleted, its name or a word mistyped) is a stub, which
+    goes to the merge as it always did: its ports follow the configuration, its
+    body is kept, and a damaged marker is refused there, loudly — taking it for a
+    design would turn that refusal into a silent exit 0. A comment that merely
+    mentions the words makes nothing a stub. An empty file has nothing to keep,
+    and is what a write that failed leaves behind: the stub is written again.
 
     The generated header alone does not make a stub: a design pasted under it is
     still a design. To get the stub back, delete the file."""
@@ -253,7 +251,7 @@ def is_users_design(path: Path) -> bool:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return bool(text.strip()) and _ANY_MARKER.search(text) is None
+    return bool(text.strip()) and not has_marker_lines(text)
 
 
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:

@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+A marker written almost right lost the code under it (found while #136 was
+reviewed, never filed). No generated file changes, so nothing was compiled.
+
+### Fixed in the merge
+
+The merger had two patterns for one marker, and they disagreed. A `begin` marker
+followed by a blank or a tab was a marker to the validation and not to the
+capture: the file was "well formed", its section was not there, and the next
+`generate` wrote the default body over the user's — exit 0, one `[~]` line, the
+code in a `.bak` only. A PAIR of markers with no blank after `//`, with two,
+with a capital `Pragma` or a typo in a word was no marker to either pattern,
+with the same end; and a marker quoted inside a section cut the section short
+at the quote.
+
+- **The spacing of a marker is free.** A trailing blank or tab, no blank or
+  several after `//`, tabs between the words: it is the marker, the section is
+  kept, and the regenerated file has the template's spelling again. Until then
+  `status` reports the spelling as a difference, as it did. Only blanks and tabs:
+  a no-break space or a form feed after `begin` — which the validation used to
+  take for the end of the line, and the capture did not — is refused.
+- **A line that reads like a marker and is not one is refused** before anything
+  is written, with its line number, and `--allow-drop` does not lift it. Three
+  shapes: a comment line that opens with `pragma quickuvm` in any case and
+  spacing; the whole shape of a marker anywhere in a line (text before it,
+  `///`, a commented-out marker, one quoted in a comment or a string); a
+  comment line of a marker's five words with ONE of the first three mistyped
+  (`// pragam quickuvm custom x begin`). A line that merely mentions the words
+  is a body like any other.
+- **Refused now, merged before**: markers written `///`, a commented-out pair
+  (`// // pragma …`), a comment in a body that opens with `pragma quickuvm` or
+  quotes another section's marker. Each merged only as long as nothing in the
+  file made the capture stop early; the line is named, and rewording it is the
+  way on.
+- **The DUT's file** (#136) is judged by the same lines: a design is a
+  `<dut>.sv` with no marker line and none that reads like one. A comment that
+  merely mentions `pragma quickuvm` no longer makes it a stub to be written
+  over.
+
+Not seen, still: a marker with two of its words mistyped or run together
+(`pragma_quickuvm`), or one in another kind of comment (`/* */`, `//!`) — text
+like any other, and what it fenced is written over, with the rolling `.bak` as
+the only copy. What a section's body is has not moved, so the
+record of generated bodies (`quickuvm_sections.json`) reads as before.
+
+Before this, in the same unreleased set:
+
 Three things `generate` and `resolve` did that nobody asked for (#136, #127, and
 one found by readers of a tutorial and never filed). The schema is untouched, and
 a bench nobody edited generates byte for byte what it did. No generated
@@ -35,8 +81,7 @@ SystemVerilog changes, so nothing was compiled again.
   section to keep, so the next `generate` rewrote it as the stub — exit 0, one
   `[~]` line among twenty unchanged, the design in a `.bak`, and a bench that
   compiled a module whose outputs drive themselves. A `<dut>.sv` with something
-  in it and none of QuickUVM's markers (no `pragma quickuvm` text at all) is
-  taken for the user's design now: not rendered, merged or written, listed with
+  in it and none of QuickUVM's markers is taken for the user's design now: not rendered, merged or written, listed with
   a new status `kept` (`[=]` in the CLI, with a line that says what was kept and
   that deleting the file brings the stub back), and counted in the summary line
   only when there is one (`…, 1 kept.`). `status` reports it as the user's
