@@ -3279,14 +3279,20 @@ class ProjectConfig(_SchemaModel):
         return self
 
     @model_validator(mode="after")
-    def _check_count_parameter(self) -> ProjectConfig:
+    def _validate_count_parameter(self) -> ProjectConfig:
+        self._check_count_parameter()
+        return self
+
+    def _check_count_parameter(self) -> None:
         """#132 — the default sequence of a bench whose tests send different
         counts has a member `count`: an agent parameter of that name is a second
         declaration of it in the same class (`class a_seq #(parameter int count)`
         with `int unsigned count`), which does not compile. A library sequence
-        has the member always (`AgentConfig` refuses that pair on its own)."""
+        has the member always (`AgentConfig` refuses that pair on its own).
+        Called again by `from_yaml` once the `from_vip` references are marked
+        (they open the gate, and the validators run before they are known)."""
         if not self.per_test_items:
-            return self
+            return
         for a in self.agents:
             if not a.is_reference and any(p.name == "count" for p in a.parameters):
                 raise ValueError(
@@ -3295,7 +3301,6 @@ class ProjectConfig(_SchemaModel):
                     f"when the tests send different numbers of items. Rename the "
                     f"parameter."
                 )
-        return self
 
     @model_validator(mode="after")
     def _check_sim_bender_layout(self) -> ProjectConfig:
