@@ -9,6 +9,11 @@
 class io_seq extends uvm_sequence #(io_seq_item);
   `uvm_object_utils(io_seq)
 
+  // How many items `body` sends: the running test's `num_items`, which each
+  // test puts in the config DB (QuickUVM#132) and which `body` reads over this
+  // value; without one, the first test's.
+  int unsigned count = 100;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -19,7 +24,8 @@ class io_seq extends uvm_sequence #(io_seq_item);
   task body;
     io_seq_item tr = io_seq_item::type_id::create("tr");
     `uvm_info("body", "io_seq: about to start do_item loop", UVM_FULL)
-    repeat(100) do_item(tr);
+    void'(uvm_config_db#(int unsigned)::get(null, get_full_name(), "num_items", count));
+    repeat(count) do_item(tr);
   endtask
 
   task do_item (io_seq_item tr);

@@ -8,6 +8,13 @@
 
 class {{ agent.default_seq_name }}{{ agent.param_decl }} extends uvm_sequence #({{ agent.sequence_item }}{{ agent.param_args }});
   `uvm_object_{{ 'param_' if agent.parameters else '' }}utils({{ agent.default_seq_name }}{{ agent.param_args }})
+{% if per_test_items %}
+
+  // How many items `body` sends: the running test's `num_items`, which each
+  // test puts in the config DB (QuickUVM#132) and which `body` reads over this
+  // value; without one, the first test's.
+  int unsigned count = {{ test.num_items }};
+{% endif %}
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
@@ -19,7 +26,12 @@ class {{ agent.default_seq_name }}{{ agent.param_decl }} extends uvm_sequence #(
   task body;
     {{ agent.sequence_item }}{{ agent.param_args }} tr = {{ agent.sequence_item }}{{ agent.param_args }}::type_id::create("tr");
     `uvm_info("body", "{{ agent.default_seq_name }}: about to start do_item loop", UVM_FULL)
+{% if per_test_items %}
+    void'(uvm_config_db#(int unsigned)::get(null, get_full_name(), "num_items", count));
+    repeat(count) do_item(tr);
+{% else %}
     repeat({{ test.num_items }}) do_item(tr);
+{% endif %}
   endtask
 
   task do_item ({{ agent.sequence_item }}{{ agent.param_args }} tr);

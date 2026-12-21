@@ -497,6 +497,9 @@ class Generator:
             # sequence, so the test must not start stimulus there. `responder_only`
             # means no TB-initiated stimulus at all (the DUT initiates).
             "responder_only": cfg.responder_only,
+            # #132 — each test's `num_items` through the config DB (False =>
+            # byte-identical: every test sends the same count)
+            "per_test_items": cfg.per_test_items,
             "primary_agent": cfg.primary_agent if cfg.agents else None,
             # the UNCHECKED_AGENT hole seen from the other side: declaring `analysis:`
             # drops the implicit coverage collector, silently (see uncovered_agents)
@@ -986,7 +989,12 @@ class Generator:
         """The default + responder + library sequences of ONE agent (part of its VIP
         package). Shared by the bench and VIP-only paths."""
         cfg = self.config
-        first_test = cfg.tests[0] if cfg.tests else TestConfig(name="test1")
+        # #132 — the count of the first test that may START the default sequence
+        # (a test that selects a library sequence does not); the first test of
+        # all when every test selects one, as before
+        first_test = (cfg.default_seq_tests or cfg.tests or [TestConfig(name="test1")])[
+            0
+        ]
         adr = cfg.agent_driven_reset(agent)
         ctx = {
             **base_ctx,

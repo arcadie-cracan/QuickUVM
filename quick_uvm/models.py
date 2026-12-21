@@ -1495,6 +1495,13 @@ class AgentConfig(_SchemaModel):
         pnames = [p.name for p in self.parameters]
         if len(pnames) != len(set(pnames)):
             raise ValueError(f"agent '{self.name}': duplicate parameter name.")
+        if "count" in pnames and self.sequences:
+            # every library sequence has `int unsigned count` (S2): a parameter
+            # of that name is a second declaration of it in the same class
+            raise ValueError(
+                f"agent '{self.name}': a parameter named 'count' — every sequence "
+                f"of its library has a member of that name. Rename the parameter."
+            )
         for p in self.input_ports + self.output_ports:
             if p.width_param is not None and p.width_param not in pnames:
                 raise ValueError(
@@ -3269,6 +3276,25 @@ class ProjectConfig(_SchemaModel):
             return self
         self.dut.external_reset = True
         self.reset_driver_inferred = True
+        return self
+
+    @model_validator(mode="after")
+    def _check_count_parameter(self) -> ProjectConfig:
+        """#132 — the default sequence of a bench whose tests send different
+        counts has a member `count`: an agent parameter of that name is a second
+        declaration of it in the same class (`class a_seq #(parameter int count)`
+        with `int unsigned count`), which does not compile. A library sequence
+        has the member always (`AgentConfig` refuses that pair on its own)."""
+        if not self.per_test_items:
+            return self
+        for a in self.agents:
+            if not a.is_reference and any(p.name == "count" for p in a.parameters):
+                raise ValueError(
+                    f"agent '{a.name}': a parameter named 'count' — the default "
+                    f"sequence '{a.default_seq_name}' has a member of that name "
+                    f"when the tests send different numbers of items. Rename the "
+                    f"parameter."
+                )
         return self
 
     @model_validator(mode="after")
@@ -5084,6 +5110,9 @@ class ProjectConfig(_SchemaModel):
                 a.is_reference = True
                 a.ref_filelist, a.ref_reset = ref_filelists[a.name]
         cfg._check_vip_resets()
+        # #132 — the gate is open for a bench that consumes a VIP, which the
+        # validators could not see yet (the references are marked above)
+        cfg._check_count_parameter()
         # H1 — resolve each child block config relative to this (top) file, then
         # cross-check the composition once all children are loaded.
         if cfg.subenvs:
@@ -5514,6 +5543,73 @@ class ProjectConfig(_SchemaModel):
         responses with random items (the device would answer garbage while the bench
         reported PASS)."""
         return self.stimulus_agents[0] if self.stimulus_agents else None
+
+    @property
+    def default_seq_tests(self) -> list[TestConfig]:
+        """#132 — the tests that may start a default sequence: those that do not
+        select a library sequence (`sequence:`), which takes its own `count`."""
+        return [t for t in self.tests if t.sequence is None]
+
+    @property
+    def per_test_items(self) -> bool:
+        """#132 — the default sequence takes the RUNNING test's `num_items`.
+
+        `<agent>_seq` is one class, rendered once; it used to repeat the first
+        test's count whichever test started it, so a later test's `num_items`
+        appeared nowhere in the generated code. When the tests that may start a
+        default sequence do not all send the same number of items, each of them
+        puts its own in the config DB (`num_items`) and the default sequence
+        reads it in `body` — one rule for every way a test reaches the default
+        sequence (directly, per instance, through the automatic or a declared
+        virtual sequence). A VIP's sequence always reads it, and a bench that
+        consumes one (`from_vip`) always sets it: the VIP's tests are the
+        consumer's.
+
+        False (byte-identical output) when they all have the same count, on a
+        reactive bench (nothing starts a default sequence), and on a
+        composition top, whose tests do not reach the blocks' sequences that
+        way — `ignored_num_items` says so instead.
+        """
+        if self.is_vip:
+            return True
+        if self.subenvs or self.responder_only:
+            return False
+        tests = self.default_seq_tests
+        if tests and any(a.is_reference for a in self.agents):
+            return True
+        return len({t.num_items for t in tests}) > 1
+
+    @property
+    def ignored_num_items(self) -> list[str]:
+        """#132 — the tests of a composition whose `num_items` is not what they
+        send (`num_items_note` says why). A block's default sequence repeats the
+        first test's count of its own configuration, a local boundary agent's the
+        first test's here, a VIP boundary agent's its VIP's own count: the tests
+        whose count differs from the first test's are named, and every test that
+        writes one when a VIP boundary agent sends stimulus (none reaches it)."""
+        if not self.subenvs:
+            return []
+        tests = self.default_seq_tests
+        if any(a.is_reference and a.active for a in self.agents):
+            return [t.name for t in tests if "num_items" in t.model_fields_set]
+        if len({t.num_items for t in tests}) < 2:
+            return []
+        first = tests[0].num_items
+        return [t.name for t in tests if t.num_items != first]
+
+    @property
+    def num_items_note(self) -> str:
+        """#132 — why a composition's test count is not what it sends, for the
+        shape at hand (no boundary agent is mentioned where there is none)."""
+        parts = [
+            "each block's default sequence repeats the first test's count of its "
+            "own configuration"
+        ]
+        if any(a.active and not a.is_reference for a in self.agents):
+            parts.append("a boundary agent's the first test's here")
+        if any(a.active and a.is_reference for a in self.agents):
+            parts.append("a VIP boundary agent's its VIP's own count")
+        return ", ".join(parts)
 
     @property
     def responder_only(self) -> bool:
