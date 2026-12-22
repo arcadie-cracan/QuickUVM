@@ -139,6 +139,20 @@ def _filelist_path(path: str, sep: str = os.sep) -> str:
     return path if sep == "/" else path.replace(sep, "/")
 
 
+def _boundary_conns(cfg: ProjectConfig, agent: AgentConfig) -> str:
+    """#145 — the port list of a boundary agent's interface instance at a subsystem
+    top: `clk` alone (positional, as before) when it takes no reset on the shared
+    clock; otherwise named, with the reset port driven at the level the interface
+    waits for (a VIP's level is its manifest's)."""
+    clk, rnet, r = cfg.boundary_nets(agent)
+    port = agent.ref_reset if agent.is_reference else (r.name if r else "")
+    if not (port and rnet):
+        return clk if clk == "clk" else f".clk({clk})"
+    low = agent.ref_reset_active_low if agent.is_reference else r.active_low
+    expr = rnet if low == r.active_low else f"!{rnet}"
+    return f".clk({clk}), .{port}({expr})"
+
+
 def _skew_literal(pct: int, period_ts: int) -> str:
     """The clocking-block drive-skew delay (`pct`% of `period_ts` after posedge) as an
     EXACT literal: an integer when `pct*period_ts` divides 100, else an exact 2-decimal
@@ -971,7 +985,7 @@ class Generator:
             # M1 mixed-unit — this agent's exact clocking-block drive skew.
             "agent_clock_skew": _skew_literal(
                 cfg.agent_clock(agent).drive_offset_pct,
-                cfg.clock_period_ts(cfg.agent_clock(agent)),
+                cfg.agent_clock_period_ts(agent),
             ),
         }
         return [
@@ -1057,8 +1071,10 @@ class Generator:
                     # the reset PORT of `<agent>_if`, when it has one: the consumer
                     # instantiates the interface and must connect it (see
                     # `ProjectConfig._check_vip_resets`). Absent when there is none.
+                    # #145 — and the level its driver and monitor wait for: a
+                    # subsystem top drives the port from a reset of its own.
                     **(
-                        {"reset": r.name}
+                        {"reset": r.name, "reset_active_low": r.active_low}
                         if (r := cfg.agent_reset(a)) is not None
                         else {}
                     ),
@@ -1123,6 +1139,15 @@ class Generator:
             # H2 — boundary agents (the top's own): wired at the top alongside the
             # composed blocks. Empty for every existing example (byte-identical).
             "boundary_agents": cfg.agents,
+            # #145 — each boundary interface's connections (its block's clock and
+            # reset, or the top's `clk` + boundary reset), and the boundary reset
+            # the top generates for the agents that name no block (None: none).
+            "boundary_conns": {a.name: _boundary_conns(cfg, a) for a in cfg.agents},
+            "boundary_reset": cfg.boundary_reset,
+            # the shared `clk`: for the agents on it and the combinational blocks
+            "shared_clk": bool(cfg.free_boundary_agents)
+            or any(not lv.clocked for lv in cfg.leaf_views),
+            "boundary_reset_waits": cfg.boundary_reset_waits,
             # Boundary stimulus agents no cross-block scoreboard touches: the
             # driven-but-unchecked shape — the env raises UNCHECKED_AGENT for each.
             # ONE rule, in the model, read here and by `resolved()` (#121).

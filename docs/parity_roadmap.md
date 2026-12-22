@@ -551,7 +551,10 @@ generated exactly like a flat packaged bench's (same specs + ctx, byte-identical
 however hosted) — or, for a boundary agent consumed BY REFERENCE (`from_vip`), not
 generated at all: the top test package's filelist chains the VIP's own with `-F`, as a
 flat bench's env package does (#142). The top's interfaces sit on the shared `clk`,
-which the top declares and drives whatever the blocks are (#140). A boundary stimulus agent no cross-block scoreboard touches raises
+which the top declares and drives whatever the blocks are (#140). Where a composed
+block is clocked with a reset, the top also generates `rst_n` for them, released once
+every block is out of reset, and their drivers wait for it; `block: <subenv>` puts an
+agent (a `from_vip` one too) in that block's clock and reset domain instead (#145). A boundary stimulus agent no cross-block scoreboard touches raises
 UNCHECKED_AGENT at elaboration (checking scales with stimulus). Fail-closed this
 slice: no responder / parameterized / replicated boundary agents; only the TOP level
 may declare them (a nested subsystem may not). Built + mutation-proved on

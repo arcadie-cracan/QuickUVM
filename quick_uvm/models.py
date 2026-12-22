@@ -747,6 +747,16 @@ class AgentConfig(_SchemaModel):
     # the VIP's generated interface. The consumer instantiates the interface, so the
     # two must agree — see `_check_vip_resets`.
     ref_reset: str | None = Field(default=None, exclude=True, repr=False)
+    # #145 — whether that reset is active low: the manifest's `reset_active_low`
+    # (written since 1.8.0), None when it does not say. A subsystem top connects a
+    # VIP's reset to a net of its own and must know the level the VIP waits for.
+    ref_reset_active_low: bool | None = Field(default=None, exclude=True, repr=False)
+    # #145 — a BOUNDARY agent of a subsystem top names the composed block whose
+    # clock and reset it runs on (`subenvs[].name`): its interface is instantiated
+    # on that block's nets, and its driver and monitor wait for that block's reset.
+    # None ⇒ the top's shared `clk`, and the top's own boundary reset when a
+    # clocked block has one (`ProjectConfig.boundary_reset`).
+    block: str | None = None
     # M1 — multi-clock/reset: name the clock domain / external reset this agent runs on.
     # None ⇒ the sole/first clock, and the reset bound to that clock (byte-identical for
     # a single-clock/single-reset bench).
@@ -1082,7 +1092,13 @@ class AgentConfig(_SchemaModel):
                     "to the config file); a bare model_validate cannot resolve "
                     "them."
                 )
-            runtime = {"original_name", "is_reference", "ref_filelist", "ref_reset"}
+            runtime = {
+                "original_name",
+                "is_reference",
+                "ref_filelist",
+                "ref_reset",
+                "ref_reset_active_low",
+            }
             for k in runtime & set(data):
                 raise ValueError(
                     f"agent key '{k}:' is internal (set by the loader for H1/F2' "
@@ -2885,12 +2901,12 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str | No
                 "a VIP reference entry requires both `name` and `from_vip` "
                 "(the path to the VIP's .qvip manifest)."
             )
-        extra = set(ref) - {"name", "from_vip"}
+        extra = set(ref) - {"name", "from_vip", "block"}
         if extra:
             raise ValueError(
                 f"agent '{name}': a `from_vip` reference entry carries only "
-                f"`name` + `from_vip` — the agent's config comes from the "
-                f"manifest (found: {sorted(extra)})."
+                f"`name` + `from_vip` (and, at a subsystem top, `block`) — the "
+                f"agent's config comes from the manifest (found: {sorted(extra)})."
             )
         man_path = (cfg_dir / man_rel).resolve()
         if not man_path.exists():
@@ -2917,9 +2933,18 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str | No
         # authoritative — a hand-edited manifest whose key != config.name still
         # wires the agent under the name the consumer (and env) uses.
         agent_dict["name"] = name
+        # #145 — where the CONSUMER runs the agent is the consumer's to say
+        # (the VIP's own `clock:` / `reset:` named ITS domains, which matter only
+        # where its files were generated; this bench does not generate them)
+        if "block" in ref:
+            agent_dict["block"] = ref["block"]
+            agent_dict.pop("clock", None)
+            agent_dict.pop("reset", None)
+        low = entry.get("reset_active_low")
         resolved[name] = (
             str((man_path.parent / entry["filelist"]).resolve()),
             _vip_interface_reset(man_path.parent, entry),
+            low if isinstance(low, bool) else None,
         )
         agents[i] = agent_dict
     return resolved
@@ -3520,8 +3545,82 @@ class ProjectConfig(_SchemaModel):
             self.effective_resets[0] if self.effective_resets else None,
         )
 
+    # ---- #145 — the clock and reset of a subsystem top's BOUNDARY agents --------
+
+    BOUNDARY_RESET: ClassVar[str] = "rst_n"
+
+    def _boundary_leaf(self, agent: AgentConfig) -> LeafView | None:
+        """The clocked leaf a boundary agent names with `block`, once the blocks are
+        loaded; None otherwise (no `block`, or before `from_yaml` loads them)."""
+        if not (self.subenvs and agent.block):
+            return None
+        lv = next((v for v in self.leaf_views if v.path == [agent.block]), None)
+        return lv if lv is not None and lv.clocked else None
+
+    @property
+    def boundary_reset(self) -> ResetConfig | None:
+        """#145 — the reset a subsystem top generates for its boundary agents that
+        name no `block`: held until every clocked block is out of its own reset,
+        then released on the next edge of `clk`. Only where there is something to
+        wait for — a clocked block with a reset — or a VIP agent whose interface
+        takes a reset; None otherwise (byte-identical)."""
+        # an agent that takes it: a local one (generated with this reset), or a
+        # VIP agent whose interface has a reset port — a reset-less VIP's
+        # interface is instantiated on `clk` alone, and would leave it unused
+        takers = [
+            a for a in self.free_boundary_agents if not a.is_reference or a.ref_reset
+        ]
+        if not takers:
+            return None
+        if not (
+            self.boundary_reset_waits
+            or any(a.is_reference and a.ref_reset for a in takers)
+        ):
+            return None
+        return ResetConfig(name=self.BOUNDARY_RESET, active_low=True)
+
+    @property
+    def free_boundary_agents(self) -> list[AgentConfig]:
+        """#145 — a subsystem top's boundary agents that name no `block`: they run
+        on the shared `clk` (and on the boundary reset). Empty on any other bench."""
+        return [a for a in self.agents if not a.block] if self.subenvs else []
+
+    def agent_clock_period_ts(self, agent: AgentConfig) -> int:
+        """`agent`'s clock period in the unit of the bench's -timescale. A
+        subsystem top's is its clocked blocks' unit (`subsystem_timescale_unit`),
+        which a block agent's clock — its block's — is in already (#145)."""
+        clock = self.agent_clock(agent)
+        if not self.subenvs:
+            return self.clock_period_ts(clock)
+        ts = self.subsystem_timescale_unit
+        if clock.unit == ts:
+            return clock.period
+        return clock.period * (_UNIT_MAG[clock.unit] // _UNIT_MAG[ts])
+
+    @property
+    def boundary_reset_waits(self) -> list[tuple[str, int]]:
+        """#145 — (net, inactive level) of every clocked block's reset, which the
+        boundary reset waits for."""
+        return [
+            (lv.reset_net, 1 if lv.reset.active_low else 0)
+            for lv in self.leaf_views
+            if lv.clocked and lv.reset_net
+        ]
+
+    def boundary_nets(self, agent: AgentConfig) -> tuple[str, str, ResetConfig | None]:
+        """#145 — (clock net, reset net, reset) a boundary agent's interface is
+        instantiated on: its block's, or the top's `clk` + boundary reset."""
+        lv = self._boundary_leaf(agent)
+        if lv is not None:
+            return lv.clock_net, lv.reset_net, lv.reset
+        br = self.boundary_reset
+        return "clk", (br.name if br else ""), br
+
     def agent_clock(self, agent: AgentConfig) -> ClockConfig:
         """The clock domain an agent runs on — its named `clock`, or the sole/first."""
+        lv = self._boundary_leaf(agent)
+        if lv is not None:
+            return lv.sv.cfg.effective_clocks[0]
         if agent.clock:
             return next(
                 (c for c in self.effective_clocks if c.name == agent.clock),
@@ -3531,7 +3630,11 @@ class ProjectConfig(_SchemaModel):
 
     def agent_reset(self, agent: AgentConfig) -> ResetConfig | None:
         """The external reset an agent gates on — its named `reset`, else the reset
-        bound to its clock domain, else the first; None when no external reset."""
+        bound to its clock domain, else the first; None when no external reset.
+        A subsystem top's boundary agent: its block's reset, or the top's boundary
+        reset (#145)."""
+        if self.subenvs:
+            return self.boundary_nets(agent)[2]
         resets = self.effective_resets
         if not resets:
             return None
@@ -3911,12 +4014,14 @@ class ProjectConfig(_SchemaModel):
         # the two, so they must agree. A top that puts nothing on `clk` (no boundary
         # agent, every leaf clocked) is not asked: its `clock:` is not used.
         if clocked_units and (
-            self.agents or any(not lv.clocked for lv in self.leaf_views)
+            self.free_boundary_agents or any(not lv.clocked for lv in self.leaf_views)
         ):
             (leaf_unit,) = clocked_units
             if self.timescale_unit != leaf_unit:
                 users = (
-                    "its boundary agents" if self.agents else "the combinational blocks"
+                    "its boundary agents"
+                    if self.free_boundary_agents
+                    else "the combinational blocks"
                 )
                 raise ValueError(
                     f"the subsystem top's clock is in `{self.timescale_unit}` and its "
@@ -3925,6 +4030,53 @@ class ProjectConfig(_SchemaModel):
                     f"(1{leaf_unit}), where its period would be read in the wrong "
                     f"unit. Give the top its clock in `{leaf_unit}` (`clock: "
                     f"{{period: <n>, unit: {leaf_unit}}}`; the default is 10 ns)."
+                )
+
+        # #145 — a boundary agent's `block` must be a clocked LEAF: its clock and
+        # reset are what the agent takes (a nested subsystem has several, a
+        # combinational block none).
+        for a in self.agents:
+            if a.block is None:
+                continue
+            sv = next((v for v in self.subenv_views if v.name == a.block), None)
+            if sv is None:
+                continue
+            if sv.is_subsystem:
+                raise ValueError(
+                    f"agent '{a.name}': `block: {a.block}` names a nested subsystem, "
+                    f"which has no single clock or reset (naming a block inside it "
+                    f"is not supported yet) — name a block of this level."
+                )
+            if sv.cfg.dut.combinational:
+                raise ValueError(
+                    f"agent '{a.name}': `block: {a.block}` names a combinational "
+                    f"block, which has no clock or reset of its own — remove "
+                    f"`block:` (the agent then runs on the top's `clk`)."
+                )
+            if sv.cfg.dut.reset and not sv.cfg.effective_resets:
+                raise ValueError(
+                    f"agent '{a.name}': `block: {a.block}` names a block whose reset "
+                    f"('{sv.cfg.dut.reset}') one of its own agents drives: the top "
+                    f"has no net of that reset to give the agent, nor a time it is "
+                    f"released at. Give the block a top-driven reset (`reset: "
+                    f"{{external: true}}` in its config), or remove `block:`."
+                )
+        # The reset a boundary agent's interface takes is a PORT of it: one of the
+        # agent's own ports by that name would be declared twice.
+        for a in self.agents:
+            if a.is_reference:
+                continue
+            r = self.agent_reset(a)
+            if r is not None and any(p.name == r.name for _, p in a.all_ports):
+                where = (
+                    f"the reset of block '{a.block}'"
+                    if a.block
+                    else "the top's boundary reset"
+                )
+                raise ValueError(
+                    f"boundary agent '{a.name}' has a port named '{r.name}', the "
+                    f"name of {where}, which its interface takes as an input — "
+                    f"rename the port."
                 )
 
         # H1 nested — the WHOLE flattened tree shares the top package namespace, so
@@ -4295,6 +4447,26 @@ class ProjectConfig(_SchemaModel):
                 "`connections` / `subenv_scoreboards` are only valid on a subsystem "
                 "bench (they wire/scoreboard composed `subenvs`)."
             )
+        for a in self.agents:
+            if a.block is None:
+                continue
+            if not self.subenvs:
+                raise ValueError(
+                    f"agent '{a.name}': `block: {a.block}` names a composed block, "
+                    f"and this bench composes none — `block` is for a boundary "
+                    f"agent of a subsystem top (`subenvs`)."
+                )
+            if a.clock or a.reset:
+                raise ValueError(
+                    f"agent '{a.name}': `block` already says which clock and reset "
+                    f"the agent runs on (those of block '{a.block}') — remove its "
+                    f"`clock:` / `reset:`."
+                )
+            if a.block not in {s.name for s in self.subenvs}:
+                raise ValueError(
+                    f"agent '{a.name}': `block: {a.block}` names no composed block "
+                    f"(subenvs: {[s.name for s in self.subenvs]})."
+                )
         if self.subenvs:
             # H2 — BOUNDARY agents: a subsystem top MAY declare its own agents (the
             # chip-level shape: block envs inside, chip-boundary agents outside).
@@ -5113,8 +5285,13 @@ class ProjectConfig(_SchemaModel):
         for a in cfg.agents:
             if a.name in ref_filelists:
                 a.is_reference = True
-                a.ref_filelist, a.ref_reset = ref_filelists[a.name]
-        cfg._check_vip_resets()
+                a.ref_filelist, a.ref_reset, a.ref_reset_active_low = ref_filelists[
+                    a.name
+                ]
+        # a subsystem top's VIP resets are judged once its blocks are loaded: a
+        # boundary agent takes its block's reset, or one that waits for theirs (#145)
+        if not cfg.subenvs:
+            cfg._check_vip_resets()
         # #132 — the gate is open for a bench that consumes a VIP, which the
         # validators could not see yet (the references are marked above)
         cfg._check_count_parameter()
@@ -5157,6 +5334,7 @@ class ProjectConfig(_SchemaModel):
                         _bake_param(child, k, v)
                 cfg.subenv_configs[s.name] = child
             cfg.validate_subenv_composition()
+            cfg._check_vip_resets()
         if not _child:
             cfg._check_as_top()
         return cfg
@@ -5199,7 +5377,8 @@ class ProjectConfig(_SchemaModel):
                 continue
             bench = self._interface_reset(a)
             if a.ref_reset == "":
-                if bench is not None:
+                # a subsystem top connects only the clock of a reset-less VIP (#145)
+                if bench is not None and not self.subenvs:
                     raise ValueError(
                         f"agent '{a.name}' comes from a VIP whose interface takes no "
                         f"reset, but this bench drives one ('{bench}') into every "
@@ -5213,15 +5392,28 @@ class ProjectConfig(_SchemaModel):
                     )
                 continue
             if self.subenvs:
-                raise ValueError(
-                    f"agent '{a.name}' comes from a VIP whose interface takes a reset "
-                    f"('{a.ref_reset}'), and a subsystem top has none to give it — the "
-                    f"top is a combinational shell; its blocks carry their own resets. "
-                    f"The port would float, and the VIP's driver and monitor wait for "
-                    f"that reset: every sequence on '{a.name}' would hang. Generate "
-                    f"the VIP without a reset (a `kind: vip` config with no "
-                    f"`dut.reset`), or declare the agent in this config."
-                )
+                # #145 — the top connects the VIP's reset port to the reset of the
+                # agent's domain (its block's, or the top's boundary reset), at the
+                # level the VIP waits for: that level must be known.
+                if self.agent_reset(a) is None:
+                    raise ValueError(
+                        f"agent '{a.name}' comes from a VIP whose interface takes a "
+                        f"reset ('{a.ref_reset}'), and block '{a.block}' has none to "
+                        f"give it: the port would float, and the VIP's driver and "
+                        f"monitor wait for that reset. Name a block with a reset in "
+                        f"`block:`, or leave `block:` out (the top then generates a "
+                        f"reset of its own for its boundary agents)."
+                    )
+                if a.ref_reset_active_low is None:
+                    raise ValueError(
+                        f"agent '{a.name}' comes from a VIP whose interface takes a "
+                        f"reset ('{a.ref_reset}'), and its manifest does not say "
+                        f"whether that reset is active low (it was generated before "
+                        f"quick-uvm 1.8.0). A subsystem top connects it to a reset of "
+                        f"its own and must drive the level the VIP waits for: "
+                        f"generate the VIP again."
+                    )
+                continue
             if bench is None:
                 raise ValueError(
                     f"agent '{a.name}' comes from a VIP whose interface takes a reset "
@@ -5249,9 +5441,10 @@ class ProjectConfig(_SchemaModel):
         connects `agent_reset(agent)` (the single external reset, or the agent's
         entry of a reset list); `selftest_top.sv.j2` has no multi-domain path and
         connects `dut.reset` only when it is external; a subsystem top connects
-        none (it is a combinational shell)."""
+        its boundary agent's domain reset (#145), at the VIP's level."""
         if self.subenvs:
-            return None
+            r = self.agent_reset(agent)
+            return r.name if r is not None else None
         if self.is_selftest:
             d = self.dut
             return d.reset if d.external_reset and d.reset else None
