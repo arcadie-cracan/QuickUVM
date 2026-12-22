@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-22
+
+One thing QuickUVM did with exit 0 that nobody asked for: every test that started
+a default sequence sent the FIRST test's `num_items` (#132, found from QuickUVM
+Architect's side, whose Tests section had been saying so under each Items row).
+The schema is untouched, and a bench whose tests all send one count generates
+byte for byte what it did. **Refused now**, where the configuration is loaded: an
+agent parameter named `count` where the sequence declares a member of that name.
+Before the release the candidate was simulated (Xcelium 25.09): QuickUVM
+Architect's "Candy Lovers" benches, nine tests, with the figures recorded before
+(this fix does not change them); and four benches whose tests send different
+counts — the default sequence started directly, through the automatic and
+through a declared virtual sequence, and a bench that consumes a VIP. Each test
+sent its own count, and a count set in a test's own section won; 1.6.0's output
+of the same benches sent the first test's count in every test, and the VIP's 100
+in the consumer's.
 
 ### Fixed in what is generated
 
