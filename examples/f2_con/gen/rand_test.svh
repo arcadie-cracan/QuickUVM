@@ -14,6 +14,10 @@ class rand_test extends f2_con_base_test;
   endfunction
 
   function void build_phase(uvm_phase phase);
+    // this test's `num_items`, read by every default sequence it starts —
+    // directly, per instance or through a virtual sequence (QuickUVM#132); a
+    // `set` of your own below (as `int unsigned`) wins
+    uvm_config_db#(int unsigned)::set(this, "*", "num_items", 10);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
     super.build_phase(phase);

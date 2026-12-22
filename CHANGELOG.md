@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Fixed in what is generated
+
+- **A test's `num_items` is what the default sequence sends in that test** (#132).
+  `<agent>_seq` is one class, rendered once, and it repeated the FIRST test's
+  `num_items` whichever test started it: a later test's count appeared nowhere in
+  the generated code (exit 0; with the tests swapped, both sent the other count).
+  When the tests that may start a default sequence (those without `sequence:`) do
+  not all send the same number of items, each of them now puts its own `num_items`
+  in the config DB at the top of its `build_phase` (a `set` of your own in the
+  section below it wins), and the default sequence reads it in `body` (`count`,
+  the first test's when nothing is set). One rule for every way a test reaches the
+  default sequence: directly, one per instance, and through the automatic or a
+  declared virtual sequence. A VIP's sequence always reads it, and a bench that
+  consumes a VIP (`from_vip`) always sets it — `examples/f2_con` and
+  `f2_selftest` sent the VIP's 100 items, not their test's 10. `add-test`, when
+  the new count is the first one that differs, regenerates the default sequences
+  and the other tests with it. A bench whose tests all send one count — every
+  bench with one test, every reactive bench, and the sequence-library benches
+  whose other tests select a library sequence — generates byte for byte what it
+  did; so does a composition, whose tests do not reach the blocks' sequences that
+  way: `generate` and `add-test` name each test there whose `num_items` is not
+  what it sends. An agent parameter named `count` is refused where it would be a
+  second declaration of that member: in the default sequence behind this rule,
+  and in every library sequence (it did not compile before either).
+
 ## 1.6.0 — 2026-12-20
 
 Things QuickUVM did with exit 0 that nobody asked for: benches that did not

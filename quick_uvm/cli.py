@@ -36,6 +36,16 @@ def _status_icon(status: str) -> str:
     }.get(status, status)
 
 
+def _echo_ignored_num_items(cfg: ProjectConfig) -> None:
+    """#132 — on a composition a test's `num_items` is not what it sends."""
+    for name in cfg.ignored_num_items:
+        click.echo(
+            f"  [!]  test '{name}': num_items is not what it sends on a "
+            f"composition — {cfg.num_items_note}",
+            err=True,
+        )
+
+
 def _echo_section_notes(gen: Generator) -> None:
     """Say what the merge did with generated section bodies (see merger.merge)."""
     notes = gen.section_notes
@@ -180,6 +190,8 @@ def generate(
         click.echo(f"  {_status_icon(status)}  {path}")
 
     _echo_section_notes(gen)
+
+    _echo_ignored_num_items(cfg)
 
     kept = [Path(p).name for s, p in results if s == "kept"]
     for name in kept:
@@ -449,6 +461,7 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
 
     # Append test entry to raw YAML
     before = cfg_path.read_bytes()
+    before_cfg = cfg
     with open(cfg_path) as fh:
         raw = yaml.safe_load(fh)
     raw.setdefault("tests", []).append({"name": name, "num_items": num_items})
@@ -476,6 +489,12 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
     produced = {spec.output for spec in gen.files_to_generate()}
     dut = cfg.dut.name
     only = {f"{name}.svh"} | ({f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv"} & produced)
+    # #132 — the new test's count opens the gate: every default sequence starts
+    # reading the config DB and every other test starts setting it, in the same
+    # generation (the test alone would set a count nothing reads)
+    if cfg.per_test_items and not before_cfg.per_test_items:
+        only |= {f"{a.default_seq_name}.svh" for a in cfg.agents} & produced
+        only |= {f"{t.name}.svh" for t in cfg.tests} & produced
     try:
         results = gen.generate_all(out_dir, only=only)
     except (MergeError, GenerationError) as exc:
@@ -488,6 +507,7 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
+    _echo_ignored_num_items(cfg)
 
 
 # ---------------------------------------------------------------------------
