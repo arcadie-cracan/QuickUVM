@@ -96,6 +96,8 @@ quick-uvm generate --config my_dut.yaml --output tb/
 | `quick-uvm generate` | Generate (or regenerate) all files. Fail-closed; `--allow-drop` / `--no-backup` to override |
 | `quick-uvm init` | Scaffold a starter YAML config |
 | `quick-uvm list` | List files that would be generated (dry-run table) |
+| `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`) |
+| `quick-uvm manifest` | Print a JSON map of each configuration element to the files it generates |
 | `quick-uvm add-test` | Append a new test to the config and regenerate test files |
 | `quick-uvm status` | Classify each file: user-modified / orphaned / out-of-band / malformed markers |
 
@@ -205,7 +207,7 @@ probes:
   - {name: dsp_acc,   path: u_dsp.acc, real: true}   # SVA-checkable; not covergroup-legal
 ```
 
-See [`examples/simple_reg/`](examples/simple_reg/) (RAL) and [`examples/wbx/`](examples/wbx/)
+See [`examples/regfile/`](examples/regfile/) (RAL) and [`examples/wbx/`](examples/wbx/)
 (whitebox probes) for working examples.
 
 ---
