@@ -1,6 +1,9 @@
 {
   "about": "QuickUVM: fingerprints of the body it generated inside each marked (pragma) section. Keep this file with the generated files: it is what tells a body you edited from one that was generated and is safe to refresh.",
   "files": {
+    "ahb_driver.svh": {
+      "drive_item_additional": "b314709f5e5eaeda"
+    },
     "ahb_regs.sv": {
       "dut_logic": "1e5173f30d02d318"
     },
@@ -14,7 +17,7 @@
       "clock_generator": "b6eba1b1b9ce60d0"
     },
     "reg_adapter.svh": {
-      "bus2reg": "5dbe710c94eb210b",
+      "bus2reg": "143dae61bd4dcfed",
       "reg2bus": "cf34e53c637b037c"
     },
     "tb_top.sv": {

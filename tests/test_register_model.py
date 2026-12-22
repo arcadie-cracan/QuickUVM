@@ -354,3 +354,168 @@ def test_reg_coverage_generates_collector_and_wiring(tmp_path):
     assert "reg_cov_h.install(env_cfg.reg_model);" in env
     # packaged
     assert "d_reg_cov.svh" in (tmp_path / "d_tb_pkg.sv").read_text()
+
+
+# ---- #134: a front-door read returns what the driver copies into the item ---
+
+
+def _section(text, name):
+    begin = f"// pragma quickuvm custom {name} begin"
+    end = f"// pragma quickuvm custom {name} end"
+    return text[text.index(begin) + len(begin) : text.index(end)]
+
+
+def test_bus_agent_driver_says_where_read_data_comes_from(tmp_path):
+    """#134 — the generated driver drives the request only; a read through the
+    register model returns the item's value (0) unless the driver copies the
+    DUT's answer into it. The bus agent's section says so, with its real ports;
+    the section stays comments only (no protocol logic is generated)."""
+    Generator(_cfg(_rm())).generate_all(tmp_path)
+    sec = _section((tmp_path / "spi_driver.svh").read_text(), "drive_item_additional")
+    assert "REGISTER READS" in sec
+    assert "tr.rsp_data = vif.cb1.rsp_data;" in sec
+    # the latency and the read guard are part of the example
+    assert "if (<tr is a read>) begin" in sec
+    assert "@vif.cb1;" in sec
+    assert "bus2reg" in sec
+    assert all(
+        line.strip().startswith("//") for line in sec.splitlines() if line.strip()
+    )
+
+
+def test_only_the_bus_agent_driver_gets_the_note(tmp_path):
+    """Another agent of the same bench, and a bench without a register model,
+    keep the empty section."""
+    aux = AgentConfig(
+        name="aux",
+        interface="aux_if",
+        sequence_item="aux_trans",
+        ports={
+            "outputs": [PortConfig(name="aux_out", width=8, randomize=False)],
+            "inputs": [PortConfig(name="aux_in", width=8)],
+        },
+    )
+    agents = [_ag("spi"), aux]
+    Generator(_cfg(_rm(), agents=agents)).generate_all(tmp_path / "rm")
+    aux = _section(
+        (tmp_path / "rm" / "aux_driver.svh").read_text(), "drive_item_additional"
+    )
+    assert aux.strip() == ""
+    Generator(_cfg()).generate_all(tmp_path / "none")
+    spi = _section(
+        (tmp_path / "none" / "spi_driver.svh").read_text(), "drive_item_additional"
+    )
+    assert spi.strip() == ""
+
+
+def test_bus_agent_note_lists_inouts_and_handles_no_outputs(tmp_path):
+    """The sampled lines are the item's fields the DUT drives: outputs and the
+    resolved inout lines. With neither, the note says the agent has nowhere to
+    carry the read data."""
+    inout = AgentConfig(
+        name="spi",
+        interface="spi_if",
+        sequence_item="spi_trans",
+        ports={
+            "inputs": [PortConfig(name="cmd_addr", width=8)],
+            "inouts": [PortConfig(name="sda", width=1)],
+        },
+    )
+    Generator(_cfg(_rm(), agents=[inout])).generate_all(tmp_path / "io")
+    sec = _section(
+        (tmp_path / "io" / "spi_driver.svh").read_text(), "drive_item_additional"
+    )
+    assert "tr.sda = vif.cb1.sda;" in sec
+    bare = AgentConfig(
+        name="spi",
+        interface="spi_if",
+        sequence_item="spi_trans",
+        ports={"inputs": [PortConfig(name="cmd_addr", width=8)]},
+    )
+    Generator(_cfg(_rm(), agents=[bare])).generate_all(tmp_path / "bare")
+    sec = _section(
+        (tmp_path / "bare" / "spi_driver.svh").read_text(), "drive_item_additional"
+    )
+    assert "samples none of the DUT's outputs" in sec
+    assert "vif.cb1" not in sec
+    a = _section((tmp_path / "bare" / "spi_reg_adapter.svh").read_text(), "bus2reg")
+    assert "rw.data   = tr.rsp_data;" in a
+
+
+def test_adapter_example_reads_a_real_field(tmp_path):
+    """The bus2reg example names a field the driver can fill (it named
+    `tr.rsp_data` whatever the agent's ports), and the constructor says that
+    the request item is what bus2reg is handed."""
+    ag = AgentConfig(
+        name="spi",
+        interface="spi_if",
+        sequence_item="spi_trans",
+        ports={
+            "outputs": [PortConfig(name="miso", width=8, randomize=False)],
+            "inputs": [PortConfig(name="cmd_addr", width=8)],
+        },
+    )
+    Generator(_cfg(_rm(), agents=[ag])).generate_all(tmp_path)
+    a = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert "rw.data   = tr.miso;" in _section(a, "bus2reg")
+    assert "rsp_data" not in a
+    assert "REQUEST item" in a
+
+
+def _uncomment(sec):
+    return "\n".join(
+        line.strip()[2:].strip() for line in sec.splitlines() if line.strip()
+    )
+
+
+def test_bus_agent_note_casts_enum_and_typed_ports(tmp_path):
+    """An `enum:` or `type:` port's item field is not the interface's logic
+    vector: the example casts it, as the generated monitor does (an uncast copy
+    does not compile). The adapter's example reads the widest PLAIN field."""
+    ag = AgentConfig(
+        name="spi",
+        interface="spi_if",
+        sequence_item="spi_trans",
+        ports={
+            "outputs": [
+                PortConfig(
+                    name="resp", width=2, enum={"OKAY": 0, "ERR": 1}, randomize=False
+                ),
+                PortConfig(name="flag", width=1, randomize=False),
+                PortConfig(name="rdata", width=16, randomize=False),
+            ],
+            "inputs": [PortConfig(name="cmd_addr", width=8)],
+        },
+    )
+    Generator(_cfg(_rm(), agents=[ag])).generate_all(tmp_path)
+    code = _uncomment(
+        _section((tmp_path / "spi_driver.svh").read_text(), "drive_item_additional")
+    )
+    assert "void'($cast(tr.resp, vif.cb1.resp));" in code
+    assert "tr.resp = vif.cb1.resp;" not in code
+    assert "tr.rdata = vif.cb1.rdata;" in code
+    assert "tr.flag = vif.cb1.flag;" in code
+    a = _section((tmp_path / "spi_reg_adapter.svh").read_text(), "bus2reg")
+    assert "rw.data   = tr.rdata;" in a
+
+
+def test_bus_agent_note_with_a_custom_frontdoor(tmp_path):
+    """With `frontdoor:` the reads go through the front door, not bus2reg: the
+    driver's note and the adapter's constructor say so."""
+    Generator(_cfg(_rm(frontdoor="spi_fd"))).generate_all(tmp_path)
+    sec = _section((tmp_path / "spi_driver.svh").read_text(), "drive_item_additional")
+    assert "the front door spi_fd reads THIS item" in sec
+    assert "rw_info.value[0]" in sec
+    assert "tr.rsp_data = vif.cb1.rsp_data;" in sec
+    a = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert "front door spi_fd is installed on every" in a
+    assert "provides_responses" not in a
+
+
+def test_adapter_constructor_names_the_driver_and_the_response_rule(tmp_path):
+    """Without a front door the constructor names the bus agent's driver file
+    and says what a response item needs (put_response for register items)."""
+    Generator(_cfg(_rm())).generate_all(tmp_path)
+    a = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert "spi_driver.svh, its drive_item_additional section" in a
+    assert "put_response()" in a

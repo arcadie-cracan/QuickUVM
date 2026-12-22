@@ -282,6 +282,39 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
 {% endif %}
     @vif.cb1;
     // pragma quickuvm custom drive_item_additional begin
+{% if reg_bus_agent and reg_bus_agent.name == agent.name %}
+{% set read_ports = agent.output_ports + agent.inout_ports %}
+{% if register_model.frontdoor %}
+    // REGISTER READS (#134): this agent is the register model's bus agent, and
+    // the front door {{ register_model.frontdoor }} reads THIS item after its
+    // finish_item (set rw_info.value[0] from it there). The code above only
+    // drives the request: left empty, every read returns the request item's
+    // value (0). Copy the DUT's answer into `tr` here, once the protocol has it
+    // (its read latency is yours to know), e.g.:
+{% else %}
+    // REGISTER READS (#134): this agent is the register model's bus agent. A
+    // front-door read returns what the adapter's bus2reg finds in THIS item, and
+    // the code above only drives the request: left empty, every read returns the
+    // request item's value (0). Copy the DUT's answer into `tr` here, once the
+    // protocol has it (its read latency is yours to know), e.g.:
+{% endif %}
+{% if read_ports %}
+    //   if (<tr is a read>) begin
+    //     @vif.cb1;                                  // the DUT's read latency
+{% for port in read_ports %}
+{% if port.enum or port.type %}
+    //     void'($cast(tr.{{ port.name }}, vif.cb1.{{ port.name }}));
+{% else %}
+    //     tr.{{ port.name }} = vif.cb1.{{ port.name }};
+{% endif %}
+{% endfor %}
+    //   end
+    // (keep the ports that carry the read data).
+{% else %}
+    //   (this agent samples none of the DUT's outputs: add the read-data port to
+    //   its `outputs:` first, or the item has nowhere to carry it)
+{% endif %}
+{% endif %}
     // pragma quickuvm custom drive_item_additional end
   endtask
 {% endif %}

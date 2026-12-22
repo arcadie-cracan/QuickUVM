@@ -18,7 +18,12 @@ class reg_adapter extends uvm_reg_adapter;
 
   function new (string name = "reg_adapter");
     super.new(name);
-    // Set provides_responses = 1 if read data is returned in a response item.
+    // Read data: with provides_responses = 0 (the default) bus2reg is handed the
+    // REQUEST item, so the bus agent's driver must copy the DUT's answer into it
+    // (ahb_driver.svh, its drive_item_additional section, says how).
+    // Set provides_responses = 1 only if the driver returns the read data in a
+    // separate response item: put_response() for register items only, or the
+    // register map waits for a response that never comes.
     // pragma quickuvm custom new_additional begin
     // pragma quickuvm custom new_additional end
   endfunction

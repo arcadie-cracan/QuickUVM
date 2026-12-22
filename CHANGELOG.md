@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Changed in what is generated
+
+- **The register bus agent's driver says where a read's data comes from** (#134).
+  With `register_model:` a front-door read returns what the adapter's `bus2reg`
+  finds in the item the driver was given, and the generated driver drives the
+  request only: left as generated, every read returns the request item's value
+  (0) while the monitor, the predictor's mirror and the data-path scoreboard look
+  healthy. The timing of a read is the protocol's, so no code is generated for
+  it; the `drive_item_additional` section of `register_model.bus_agent`'s driver
+  now holds a comment that says so, with an example over the agent's own ports
+  (`tr.<out> = vif.cb1.<out>;`, the resolved inout lines included, a `$cast` for
+  an `enum:` or `type:` port as the monitor has), or that the agent samples none
+  of the DUT's outputs; with `frontdoor:` it says that the front door reads the
+  item. The adapter's `bus2reg` example names one of those fields (it named
+  `tr.rsp_data` whatever the ports were), and its constructor says that with
+  `provides_responses = 0` bus2reg is handed the REQUEST item, names the driver
+  (or says that a `from_vip` agent's driver is the VIP's), and what a response
+  item needs. Only comments change; another agent's driver and a bench without
+  a register model are byte for byte what they were, and a section you filled is
+  kept. An untouched section of an existing bench takes the new comment at the
+  next generation (#139); a `bus2reg` section you filled is kept and, once, named
+  in the output ("what QuickUVM generates there has changed — review it").
+  `examples/ahb_regs`, `regfile` and `rvtimer` are regenerated: their adapter's
+  constructor comment and their sections record change; the sections they fill
+  are unchanged.
+
 ## 1.7.0 — 2026-12-22
 
 One thing QuickUVM did with exit 0 that nobody asked for: every test that started
