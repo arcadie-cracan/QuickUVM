@@ -2874,7 +2874,9 @@ class RegressConfig(_SchemaModel):
         return self
 
 
-def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str | None]]:
+def _resolve_vip_refs(
+    raw: dict, cfg_dir: Path
+) -> dict[str, tuple[str, str | None, bool | None]]:
     """F2' — resolve `agents:` REFERENCE entries (`{name, from_vip}`) in place.
 
     An agent may be DECLARED (the ordinary full entry) or REFERENCED from an
@@ -2887,7 +2889,7 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, tuple[str, str | No
     are set post-validation — never via the input dict — so user YAML supplying
     them is rejected fail-closed. Mutates `raw` in place.
     """
-    resolved: dict[str, tuple[str, str | None]] = {}
+    resolved: dict[str, tuple[str, str | None, bool | None]] = {}
     agents = raw.get("agents")
     if not isinstance(agents, list):
         return resolved
@@ -3602,9 +3604,9 @@ class ProjectConfig(_SchemaModel):
         """#145 — (net, inactive level) of every clocked block's reset, which the
         boundary reset waits for."""
         return [
-            (lv.reset_net, 1 if lv.reset.active_low else 0)
+            (lv.reset_net, 1 if r.active_low else 0)
             for lv in self.leaf_views
-            if lv.clocked and lv.reset_net
+            if lv.clocked and (r := lv.reset) is not None
         ]
 
     def boundary_nets(self, agent: AgentConfig) -> tuple[str, str, ResetConfig | None]:
@@ -5271,7 +5273,7 @@ class ProjectConfig(_SchemaModel):
         # (uniqueness, env wiring); the runtime marks (is_reference/ref_filelist,
         # which make the generator SKIP its source) are applied AFTER validation,
         # so they are never valid user input.
-        ref_filelists: dict[str, tuple[str, str | None]] = {}
+        ref_filelists: dict[str, tuple[str, str | None, bool | None]] = {}
         if isinstance(raw, dict):
             ref_filelists = _resolve_vip_refs(raw, path.parent)
         if ref_filelists and (

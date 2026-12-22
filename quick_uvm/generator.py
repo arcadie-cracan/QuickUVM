@@ -146,7 +146,7 @@ def _boundary_conns(cfg: ProjectConfig, agent: AgentConfig) -> str:
     waits for (a VIP's level is its manifest's)."""
     clk, rnet, r = cfg.boundary_nets(agent)
     port = agent.ref_reset if agent.is_reference else (r.name if r else "")
-    if not (port and rnet):
+    if not (port and rnet and r):
         return clk if clk == "clk" else f".clk({clk})"
     low = agent.ref_reset_active_low if agent.is_reference else r.active_low
     expr = rnet if low == r.active_low else f"!{rnet}"
