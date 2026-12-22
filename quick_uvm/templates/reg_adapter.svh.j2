@@ -19,7 +19,22 @@ class {{ register_model.adapter }} extends uvm_reg_adapter;
 
   function new (string name = "{{ register_model.adapter }}");
     super.new(name);
-    // Set provides_responses = 1 if read data is returned in a response item.
+{% if register_model.frontdoor %}
+    // Read data: the front door {{ register_model.frontdoor }} is installed on every
+    // register, so register reads and writes go through it, not through reg2bus /
+    // bus2reg; it reads the data from the item the bus agent's driver was given.
+{% else %}
+    // Read data: with provides_responses = 0 (the default) bus2reg is handed the
+    // REQUEST item, so the bus agent's driver must copy the DUT's answer into it
+{% if ba.is_reference %}
+    // (the agent comes from a VIP: its driver is the VIP's, generated with it).
+{% else %}
+    // ({{ ba.name }}_driver.svh, its drive_item_additional section, says how).
+{% endif %}
+    // Set provides_responses = 1 only if the driver returns the read data in a
+    // separate response item: put_response() for register items only, or the
+    // register map waits for a response that never comes.
+{% endif %}
     // pragma quickuvm custom new_additional begin
     // pragma quickuvm custom new_additional end
   endfunction
@@ -47,8 +62,16 @@ class {{ register_model.adapter }} extends uvm_reg_adapter;
     // TODO: map tr fields onto rw.kind / rw.addr / rw.data / rw.status, e.g.:
     //   rw.kind   = (tr.cmd_opcode == OP_WRITE) ? UVM_WRITE : UVM_READ;
     //   rw.addr   = tr.cmd_addr;
-    //   rw.data   = tr.rsp_data;
+{% set plain = (ba.output_ports + ba.inout_ports) | rejectattr("enum") | rejectattr("type") | list %}
+{% if plain %}
+{% set rd = (plain | sort(attribute="bit_width", reverse=true)) | first %}
+    //   rw.data   = tr.{{ rd.name }};   // a read: the DUT's answer, copied into tr by the driver
+{% else %}
+    //   rw.data   = tr.rsp_data;   // a read: the DUT's answer, sampled into tr by the driver
+{% endif %}
     //   rw.status = UVM_IS_OK;
+    // A read returns 0 unless the bus agent's driver copies the DUT's answer into
+    // tr — see the constructor's note.
     // pragma quickuvm custom bus2reg end
   endfunction
 

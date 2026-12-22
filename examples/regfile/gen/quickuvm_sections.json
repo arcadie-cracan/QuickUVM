@@ -4,11 +4,14 @@
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"
     },
+    "host_driver.svh": {
+      "drive_item_additional": "6988f302bbfaabc4"
+    },
     "host_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
     "reg_adapter.svh": {
-      "bus2reg": "5dbe710c94eb210b",
+      "bus2reg": "1811245f891e74cd",
       "reg2bus": "cf34e53c637b037c"
     },
     "regfile.sv": {
