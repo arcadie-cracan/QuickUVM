@@ -15,8 +15,9 @@ module {{ top_name }};
    BOUNDARY agent's interface (H2) — a subsystem top is a combinational shell and
    has no clock of its own to give them. Declared for either: with every leaf
    clocked and boundary agents present it used to be declared for neither, and
-   the boundary interfaces sat on an implicit, undriven wire (#140). #}
-{% set shared_clk = boundary_agents or (leaf_views | rejectattr('clocked') | list | length > 0) %}
+   the boundary interfaces sat on an implicit, undriven wire (#140). A boundary
+   agent that names a `block` runs on that block's clock instead (#145):
+   `shared_clk` is computed by the generator. #}
 
   // M1 — a clock (and reset) net per CLOCKED leaf; combinational leaves share `clk`.
 {% for lv in leaf_views %}
@@ -63,10 +64,30 @@ module {{ top_name }};
   clkgen ck (clk);
 {% endif %}
 
+{% if boundary_reset %}
+  // #145 — the reset of the boundary agents that name no `block`: held until every
+  // clocked block is out of its own reset, then released on an edge of `clk` (the
+  // next one, or one that falls in the same time step), so that their stimulus
+  // does not start while the blocks are still in reset.
+  logic {{ boundary_reset.name }};
+  // pragma quickuvm custom reset_generator_{{ boundary_reset.name }} begin
+  initial begin
+    {{ boundary_reset.name }} = 1'b0;   // assert
+{% if boundary_reset_waits %}
+    wait ({% for net, level in boundary_reset_waits %}{{ net }} === 1'b{{ level }}{% if not loop.last %} && {% endif %}{% endfor %});
+    @(posedge clk);
+{% else %}
+    repeat (5) @(posedge clk);
+{% endif %}
+    {{ boundary_reset.name }} = 1'b1;   // deassert
+  end
+  // pragma quickuvm custom reset_generator_{{ boundary_reset.name }} end
+
+{% endif %}
 {% if boundary_agents %}
   // H2 — boundary (top-level) agent interfaces
 {% for agent in boundary_agents %}
-  {{ agent.interface }} {{ agent.interface }}_inst (clk);
+  {{ agent.interface }} {{ agent.interface }}_inst ({{ boundary_conns[agent.name] }});
 {% endfor %}
 
 {% endif %}

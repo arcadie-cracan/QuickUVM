@@ -143,8 +143,11 @@ def _declares(top, net):
 )
 def test_boundary_agents_sit_on_a_declared_and_driven_clock(tmp_path, clocked):
     top = _read(_gen(tmp_path, clocked=clocked), "tb_top.sv")
-    assert "  cmd_if cmd_if_inst (clk);\n" in top
-    assert "  rsp_if rsp_if_inst (clk);\n" in top
+    # #145 — over a clocked block (with a reset) they take the top's boundary
+    # reset too; over combinational blocks only, nothing changed
+    conns = ".clk(clk), .rst_n(rst_n)" if any(clocked) else "clk"
+    assert f"  cmd_if cmd_if_inst ({conns});\n" in top
+    assert f"  rsp_if rsp_if_inst ({conns});\n" in top
     # whatever the blocks are: the net exists and a generator drives it
     assert _declares(top, "clk"), top
     assert "  clkgen ck (clk);\n" in top
@@ -704,12 +707,19 @@ def test_the_vip_manifest_records_the_interfaces_reset(tmp_path):
     assert "interface io_if (input clk);" in _read(other / "vip" / "gen", "io_if.sv")
 
 
-def test_a_vip_with_a_reset_is_refused_on_a_subsystem_top(tmp_path):
+def test_a_vip_with_a_reset_takes_the_boundary_reset_on_a_subsystem_top(tmp_path):
     # the top instantiated `io_if io_if_inst (clk);` on a two-port interface whose
-    # driver waits for the reset: every sequence on the agent hung, exit 0
+    # driver waits for the reset: every sequence on the agent hung, exit 0. #144
+    # refused it; since #145 the top generates a reset of its own for its boundary
+    # agents and connects it — over combinational blocks, released after 5 edges
     _make_vip_with_reset(tmp_path)
-    with pytest.raises(ValueError, match="a subsystem top has none to give it"):
-        ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+    cfg = ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    top = _read(out, "tb_top.sv")
+    assert "  io_if io_if_inst (.clk(clk), .rst_n(rst_n));\n" in top
+    assert "  logic rst_n;\n" in top
+    assert "    repeat (5) @(posedge clk);\n    rst_n = 1'b1;" in top
 
 
 def test_a_vip_with_a_reset_needs_a_consumer_that_drives_one(tmp_path):
@@ -733,8 +743,16 @@ def test_an_older_manifest_is_read_from_the_vips_interface(tmp_path):
     # a VIP generated before the manifest recorded the reset: its interface,
     # generated next to the manifest, says it — and the mismatch is refused
     man = _make_vip_with_reset(tmp_path)
-    man.write_text(man.read_text().replace("    reset: rst_n\n", ""))
-    with pytest.raises(ValueError, match="a subsystem top has none to give it"):
+    text = man.read_text()
+    assert "    reset_active_low: true\n" in text
+    man.write_text(
+        text.replace("    reset: rst_n\n", "").replace(
+            "    reset_active_low: true\n", ""
+        )
+    )
+    # ...and, older than 1.8.0, it does not say the reset's level, which a
+    # subsystem top must drive (#145)
+    with pytest.raises(ValueError, match="does not say whether that reset is active"):
         ProjectConfig.from_yaml(_write_top(tmp_path, more_agents=_IO_REF))
     # neither the manifest nor the interface: unknown is not a refusal
     (man.parent / "io_if.sv").unlink()
@@ -1059,3 +1077,301 @@ def test_manifest_owns_a_declared_vseq_by_its_name(tmp_path):
         for e in Generator(cfg).manifest(output_dir=tmp_path / "gen")["elements"]
     }
     assert owners["vseq:both_vseq"] == ["both_vseq.svh"]
+
+
+# --- #145: the boundary agents' reset --------------------------------------------
+#
+# A subsystem top is a combinational shell: its boundary agents had no reset, and
+# started at the first edge of `clk` while every clocked block was held in reset
+# for five edges of its own clock (simulated: a test that ran a boundary sequence
+# ended at 35 ns, the blocks left reset at 45 ns). Now a boundary agent names the
+# block whose clock and reset it runs on (`block:`), and one that names none takes
+# a reset the top generates, released once every clocked block is out of reset.
+
+
+def _gen_cfg(tmp_path, top_path):
+    cfg = ProjectConfig.from_yaml(top_path)
+    out = tmp_path / "gen"
+    Generator(cfg).generate_all(out, backup=False)
+    return out
+
+
+def test_boundary_reset_waits_for_every_clocked_block(tmp_path):
+    out = _gen(tmp_path, clocked=(True, True))
+    top = _read(out, "tb_top.sv")
+    assert "  logic rst_n;\n" in top
+    assert "    wait (p1_rst_n === 1'b1 && c1_rst_n === 1'b1);\n" in top
+    assert "    @(posedge clk);\n    rst_n = 1'b1;   // deassert\n" in top
+    # in a marked section of its own, as each block's reset generator is
+    assert "// pragma quickuvm custom reset_generator_rst_n begin" in top
+    # the agents take it and wait for it, as a block's agents wait for theirs
+    assert "interface cmd_if (input clk, input rst_n);" in _read(out, "cmd_if.sv")
+    assert "wait (vif.rst_n === 1'b1);" in _read(out, "cmd_driver.svh")
+    assert "wait (vif.rst_n === 1'b1);" in _read(out, "cmd_monitor.svh")
+
+
+def test_boundary_reset_waits_only_for_the_blocks_that_have_one(tmp_path):
+    top = _read(_gen(tmp_path, clocked=(True, False)), "tb_top.sv")
+    assert "    wait (p1_rst_n === 1'b1);\n" in top
+    assert "c1_rst_n" not in top
+
+
+def test_boundary_reset_waits_for_an_active_high_block_at_its_level(tmp_path):
+    top_path = _write_top(tmp_path, clocked=(True, True))
+    prod = tmp_path / "producer.yaml"
+    prod.write_text(
+        prod.read_text().replace(
+            "reset: {external: true}", "reset: {external: true, active_low: false}"
+        )
+    )
+    top = _read(_gen_cfg(tmp_path, top_path), "tb_top.sv")
+    assert "    wait (p1_rst_n === 1'b0 && c1_rst_n === 1'b1);\n" in top
+
+
+def test_no_boundary_reset_over_combinational_blocks(tmp_path):
+    # nothing to wait for: the output is what it was (byte-identical)
+    out = _gen(tmp_path, clocked=(False, False))
+    top = _read(out, "tb_top.sv")
+    assert "rst_n" not in top
+    assert "interface cmd_if (input clk);" in _read(out, "cmd_if.sv")
+
+
+def test_a_boundary_agent_runs_on_its_blocks_clock_and_reset(tmp_path):
+    out = _gen(tmp_path, clocked=(True, True), cmd_extra="    block: c1\n")
+    top = _read(out, "tb_top.sv")
+    assert "  cmd_if cmd_if_inst (.clk(c1_clk), .rst_n(c1_rst_n));\n" in top
+    # the other agent names no block: it takes the top's boundary reset
+    assert "  rsp_if rsp_if_inst (.clk(clk), .rst_n(rst_n));\n" in top
+    assert "wait (vif.rst_n === 1'b1);" in _read(out, "cmd_driver.svh")
+
+
+def test_every_agent_in_a_block_needs_no_boundary_reset(tmp_path):
+    out = _gen(
+        tmp_path,
+        clocked=(True, True),
+        cmd_extra="    block: c1\n",
+        rsp_extra="    block: p1\n",
+    )
+    top = _read(out, "tb_top.sv")
+    assert "  logic rst_n;" not in top
+    assert "  rsp_if rsp_if_inst (.clk(p1_clk), .rst_n(p1_rst_n));\n" in top
+
+
+def _skew(out, agent):
+    line = next(
+        ln for ln in _read(out, f"{agent}_if.sv").splitlines() if "output #" in ln
+    )
+    return line.strip()
+
+
+def test_a_boundary_agent_takes_its_blocks_clock_period(tmp_path):
+    # the drive skew of its clocking block is 20% of the BLOCK's period (20 ns),
+    # where the agent on the top's `clk` (10 ns) gets 20% of that
+    out = _gen(
+        tmp_path,
+        clocked=(True, True),
+        cmd_extra="    block: c1\n",
+        leaf_clock=(20, "ns"),
+    )
+    assert _skew(out, "cmd") == "default input #1step output #4;"
+    assert _skew(out, "rsp") == "default input #1step output #2;"
+
+
+def test_agents_that_all_name_a_block_need_no_shared_clock_nor_its_unit(tmp_path):
+    # nothing runs on `clk`: the top's `clock:` is not used, so its unit need not
+    # be the blocks' (#140's refusal is about what runs on `clk`), and a block
+    # agent's period is read in the blocks' unit — 20% of 10 ps under 1 ps
+    out = _gen(
+        tmp_path,
+        clocked=(True, True),
+        cmd_extra="    block: c1\n",
+        rsp_extra="    block: p1\n",
+        leaf_clock=(10, "ps"),
+    )
+    top = _read(out, "tb_top.sv")
+    assert not _declares(top, "clk")
+    assert "clkgen ck (clk);" not in top
+    assert _skew(out, "cmd") == "default input #1step output #2;"
+    assert "-timescale 1ps/1ps" in _read(out, "run.f")
+
+
+def test_an_agent_on_the_shared_clock_still_needs_its_unit(tmp_path):
+    with pytest.raises(ValueError, match="its boundary agents"):
+        ProjectConfig.from_yaml(
+            _write_top(
+                tmp_path,
+                clocked=(True, True),
+                cmd_extra="    block: c1\n",
+                leaf_clock=(10, "ps"),
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("kw", "match"),
+    [
+        (dict(cmd_extra="    block: c1\n", subenvs=False), "this bench composes none"),
+        (
+            dict(cmd_extra="    block: nope\n", clocked=(True, True)),
+            "names no composed",
+        ),
+        (
+            dict(cmd_extra="    block: c1\n    clock: clk\n", clocked=(True, True)),
+            "remove its\\s+`clock:`",
+        ),
+        (dict(cmd_extra="    block: c1\n", clocked=(True, False)), "combinational"),
+    ],
+    ids=["no-subenvs", "unknown", "with-clock", "combinational"],
+)
+def test_block_is_refused_where_it_cannot_say_anything(tmp_path, kw, match):
+    with pytest.raises(ValueError, match=match):
+        ProjectConfig.from_yaml(_write_top(tmp_path, **kw))
+
+
+def _agent_driven_consumer(tmp_path):
+    # the consumer's reset is driven by its own agent: no `reset: {external:
+    # true}`, the reset among the agent's inputs
+    c = tmp_path / "consumer.yaml"
+    c.write_text(
+        c.read_text()
+        .replace("reset: {external: true}\n", "")
+        .replace(
+            "inputs:  [{name: din,  width: 8}]",
+            "inputs:  [{name: din,  width: 8}, {name: rst_n, width: 1}]",
+        )
+    )
+
+
+def test_block_names_no_block_whose_reset_its_own_agent_drives(tmp_path):
+    # the top has no net of that reset, nor a time it is released at: the agent
+    # would take the block's clock and no reset, and start inside it
+    top_path = _write_top(tmp_path, clocked=(True, True), cmd_extra="    block: c1\n")
+    _agent_driven_consumer(tmp_path)
+    with pytest.raises(ValueError, match="one of its own agents drives"):
+        ProjectConfig.from_yaml(top_path)
+
+
+def test_the_boundary_reset_does_not_wait_for_an_agent_driven_block_reset(tmp_path):
+    # what the top can wait for is the reset it generates; an agent-driven one is
+    # released by a sequence that a test may not start (said in the CHANGELOG)
+    top_path = _write_top(tmp_path, clocked=(True, True))
+    _agent_driven_consumer(tmp_path)
+    top = _read(_gen_cfg(tmp_path, top_path), "tb_top.sv")
+    assert "    wait (p1_rst_n === 1'b1);\n" in top
+
+
+def test_a_port_named_like_the_reset_is_refused(tmp_path):
+    top_path = _write_top(tmp_path, clocked=(True, True))
+    top_path.write_text(
+        top_path.read_text().replace(
+            "inputs: [{name: x, width: 8}]", "inputs: [{name: rst_n, width: 1}]"
+        )
+    )
+    with pytest.raises(ValueError, match="has a port named 'rst_n'"):
+        ProjectConfig.from_yaml(top_path)
+
+
+def test_the_vip_manifest_records_the_resets_level(tmp_path):
+    import yaml
+
+    man = yaml.safe_load(_make_vip_with_reset(tmp_path).read_text())
+    assert man["agents"]["io"]["reset_active_low"] is True
+
+
+def test_a_vip_in_a_block_takes_the_blocks_reset_at_its_own_level(tmp_path):
+    man = _make_vip_with_reset(tmp_path)
+    ref = "  - {name: io, from_vip: vip/gen/iovip.qvip, block: c1}\n"
+    out = _gen(tmp_path, clocked=(True, True), more_agents=ref)
+    assert "  io_if io_if_inst (.clk(c1_clk), .rst_n(c1_rst_n));\n" in _read(
+        out, "tb_top.sv"
+    )
+    # a VIP that waits for a HIGH level is driven the block's reset inverted
+    man.write_text(
+        man.read_text().replace("reset_active_low: true", "reset_active_low: false")
+    )
+    (tmp_path / "hi").mkdir()
+    out = _gen(
+        tmp_path / "hi",
+        clocked=(True, True),
+        more_agents=ref.replace("vip/", "../vip/"),
+    )
+    assert "  io_if io_if_inst (.clk(c1_clk), .rst_n(!c1_rst_n));\n" in _read(
+        out, "tb_top.sv"
+    )
+
+
+def test_a_vip_in_a_block_without_a_reset_is_refused(tmp_path):
+    _make_vip_with_reset(tmp_path)
+    top_path = _write_top(
+        tmp_path,
+        clocked=(True, True),
+        more_agents="  - {name: io, from_vip: vip/gen/iovip.qvip, block: c1}\n",
+    )
+    cons = tmp_path / "consumer.yaml"
+    cons.write_text(
+        cons.read_text()
+        .replace("reset: rst_n}", "reset: ''}")
+        .replace("reset: {external: true}\n", "")
+    )
+    with pytest.raises(ValueError, match="block 'c1' has none to\\s+give it"):
+        ProjectConfig.from_yaml(top_path)
+
+
+def test_no_boundary_reset_where_no_boundary_agent_takes_it(tmp_path):
+    # a reset-less VIP is instantiated on `clk` alone: a boundary reset beside it
+    # would be a net nothing reads (the top is what 1.7.0 generated)
+    _make_vip(tmp_path)
+    top = _read(
+        _gen(tmp_path, clocked=(True, True), agents=False, extra="agents:\n" + _IO_REF),
+        "tb_top.sv",
+    )
+    assert "  io_if io_if_inst (clk);\n" in top
+    assert "rst_n;" not in top.replace("p1_rst_n;", "").replace("c1_rst_n;", "")
+    assert "reset_generator_rst_n" not in top
+
+
+_VIP_TWO_DOMAINS = """project: {name: iovip}
+kind: vip
+layout: packaged
+clock:
+  - {name: clk, period: 10, unit: ns}
+  - {name: clk_b, period: 20, unit: ns}
+dut: {name: iovip, clock: clk, reset: rst_n}
+reset: [{name: rst_n, clock: clk}, {name: rst_b_n, clock: clk_b}]
+agents:
+  - name: io
+    interface: io_if
+    sequence_item: io_item
+    clock: clk_b
+    ports:
+      inputs:  [{name: din,  width: 8}]
+      outputs: [{name: dout, width: 8, randomize: false}]
+  - name: io2
+    interface: io2_if
+    sequence_item: io2_item
+    ports:
+      inputs:  [{name: d2,  width: 8}]
+"""
+
+
+def test_a_vip_agent_of_another_domain_takes_the_block_it_is_put_in(tmp_path):
+    # the VIP's own `clock:` / `reset:` named ITS domains; `block` says where the
+    # consumer runs it, and its interface's reset port keeps the VIP's name
+    vip = tmp_path / "vip"
+    vip.mkdir()
+    (vip / "iovip.yaml").write_text(_VIP_TWO_DOMAINS)
+    Generator(ProjectConfig.from_yaml(vip / "iovip.yaml")).generate_all(
+        vip / "gen", backup=False
+    )
+    ref = "  - {name: io, from_vip: vip/gen/iovip.qvip, block: c1}\n"
+    out = _gen(tmp_path, clocked=(True, True), more_agents=ref)
+    assert "  io_if io_if_inst (.clk(c1_clk), .rst_b_n(c1_rst_n));\n" in _read(
+        out, "tb_top.sv"
+    )
+
+
+def test_a_vip_without_a_reset_in_a_block_takes_only_its_clock(tmp_path):
+    _make_vip(tmp_path)
+    ref = "  - {name: io, from_vip: vip/gen/iovip.qvip, block: c1}\n"
+    out = _gen(tmp_path, clocked=(True, True), more_agents=ref)
+    assert "  io_if io_if_inst (.clk(c1_clk));\n" in _read(out, "tb_top.sv")

@@ -27,6 +27,57 @@
   `examples/ahb_regs`, `regfile` and `rvtimer` are regenerated: their adapter's
   constructor comment and their sections record change; the sections they fill
   are unchanged.
+- **A subsystem top's boundary agents wait for the blocks' reset** (#145). The
+  top's own agents sat on the shared `clk` with no reset: their interface took
+  none, their driver did not wait, and their stimulus started at time 0 while the
+  composed blocks were still in reset (a test ended at 35 ns, before the blocks
+  left reset at 45 ns). Where a composed block is clocked and has a top-driven
+  reset, or a `from_vip` agent's interface takes one, the top now declares `rst_n`
+  for the boundary agents that name no `block` and generates it: asserted at time
+  0, released on an edge of `clk` once every clocked block is out of its own
+  reset (a marked section, `reset_generator_rst_n`). Their interfaces take it
+  (`host_if host_if_inst (.clk(clk), .rst_n(rst_n));`), and their driver and
+  monitor wait for it, as on a flat bench with a reset (with `assertions: true`
+  their interface now also gets the sample X-check of an output, which is
+  generated only where there is a reset to gate it). Over
+  combinational blocks only, blocks without a reset, or boundary agents that are
+  all reset-less VIPs, the top is byte for byte what it was, and so is every
+  committed example. A block whose reset its own agent drives is not waited for:
+  the top has no net of it, and a test that runs only a boundary sequence never
+  releases it. Simulated (Xcelium 25.09) on the shape of the issue: before, the
+  boundary agent drove at 7 ns and the test ended at 35 ns, with the blocks
+  released at 45 ns; now `rst_n` is released at 55 ns, the agent drives at 77 ns
+  (at 67 ns with `block:`, on its block's reset), and a reset-aware VIP at the
+  top runs; 0 errors in each.
+
+### Added
+
+- **`block:` on a boundary agent** (#145): `{name: host, ..., block: c1}` puts the
+  agent in a composed block's clock and reset domain — its interface takes
+  `.clk(c1_clk), .rst_n(c1_rst_n)`, its clock period is the block's, and it waits
+  for that block's reset. Also on a `from_vip` entry (`{name, from_vip, block}`),
+  where it replaces the clock and reset domain the VIP's own configuration named.
+  When every boundary agent names a block and no block is combinational, nothing
+  runs on the top's `clk`: it is not generated, and the top's `clock:` unit no
+  longer has to be the blocks'.
+  Refused: `block:` on a bench without `subenvs`, a name that is no composed
+  block, a nested subsystem, a combinational block or a block whose reset its own
+  agent drives, and `block:` next to the agent's own `clock:` / `reset:`.
+- **A VIP's manifest says the level of its interface's reset**
+  (`reset_active_low`, next to `reset:`), so that a subsystem top can drive the
+  port at the level the VIP's driver and monitor wait for — through `!` when the
+  VIP's level and the domain's differ.
+- **A reset-aware `from_vip` boundary agent is accepted on a subsystem top**
+  (refused since 1.4.0): it takes its block's reset, or the top's `rst_n`. A VIP
+  whose interface takes no reset gets the clock only.
+
+### Refused now
+
+- A reset-aware `from_vip` boundary agent whose `block` has no reset, and one
+  whose VIP was generated before this version (its manifest does not say the
+  reset's level — generate the VIP again).
+- A boundary agent with a port named `rst_n` (or its block's reset port) when the
+  top connects a reset to its interface: the two would be one name.
 
 ## 1.7.0 — 2026-12-22
 
