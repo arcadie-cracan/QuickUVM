@@ -4,6 +4,7 @@ QuickUVM CLI — entry point: quick-uvm
 
 from __future__ import annotations
 
+import datetime
 import json
 from pathlib import Path
 
@@ -222,7 +223,12 @@ def generate(
     "--name",
     required=True,
     metavar="NAME",
-    help="Project name (used as the TB package prefix).",
+    help=(
+        "Project name: `project.name` (the generated files' headers) and the "
+        "starter agent's names (`<name>_agt`, `<name>_if`). The bench's own "
+        "file and class names (`<dut>_env`, `<dut>_base_test`) come from the "
+        "DUT name (--dut)."
+    ),
 )
 @click.option(
     "-o",
@@ -239,7 +245,12 @@ def generate(
     help="DUT module name (default: same as project name).",
 )
 def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
-    """Scaffold a starter YAML configuration file."""
+    """Scaffold a starter YAML configuration file.
+
+    The starter generates as written (`quick-uvm generate` on it exits 0 —
+    tests/test_cli_init.py): one clocked DUT whose active-low reset the
+    testbench top drives, one agent on its data ports, one test.
+    """
     dut_name = dut_name or name
     dest = Path(output) if output else Path(f"{name}.yaml")
 
@@ -247,33 +258,34 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
         "project": {
             "name": name,
             "author": "",
-            "year": 2026,
+            "year": datetime.date.today().year,
         },
         "dut": {
             "name": dut_name,
             "clock": "clk",
             "reset": "rst_n",
-            "reset_active_low": True,
         },
         "clock": {
             "period": 10,
             "unit": "ns",
             "drive_offset_pct": 20,
         },
+        # the reset's polarity and driver live here, not on `dut` (1.0.0).
+        # No agent declares `rst_n`, so the testbench top drives it.
+        "reset": {
+            "active_low": True,
+        },
         "agents": [
             {
                 "name": f"{name}_agt",
                 "interface": f"{name}_if",
                 "sequence_item": f"{name}_seq_item",
-                "seq_item_style": "manual",
-                "active": True,
                 "ports": {
-                    "outputs": [
-                        {"name": "dout", "width": 16},
-                    ],
                     "inputs": [
                         {"name": "din", "width": 16},
-                        {"name": "rst_n", "width": 1, "randomize": True},
+                    ],
+                    "outputs": [
+                        {"name": "dout", "width": 16},
                     ],
                 },
             }
