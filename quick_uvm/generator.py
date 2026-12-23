@@ -21,6 +21,7 @@ from .models import (
     AgentConfig,
     ClockConfig,
     InstanceView,
+    PortConfig,
     ProjectConfig,
     ScoreboardSpec,
     TestConfig,
@@ -470,6 +471,10 @@ class Generator:
             "sb_window": None,  # C3 instances are never windowed
         }
 
+    @staticmethod
+    def _stub_source(port: PortConfig, inputs: list[str]) -> str | None:
+        return next((n for n in inputs if n == port.name or "in" in n), None)
+
     def _dut_stub_domains(self) -> list[dict]:
         """The registers of a multi-domain DUT stub, by domain: each agent's outputs on
         the clock and the reset that agent runs on.
@@ -509,8 +514,7 @@ class Generator:
             ]
             inputs = [p.name for a in [agent, *others] for p in a.input_ports]
             for port in agent.output_ports:
-                source = next((n for n in inputs if n == port.name or "in" in n), None)
-                dom["registers"].append((port, source))
+                dom["registers"].append((port, self._stub_source(port, inputs)))
         return [d for d in domains.values() if d["registers"]]
 
     def _flat_base_ctx(self) -> dict:
@@ -748,6 +752,11 @@ class Generator:
         base_ctx["dut_ports_out"] = [p for k, p in _dut_ports if k == "output"]
         base_ctx["dut_ports_in"] = [p for k, p in _dut_ports if k == "input"]
         base_ctx["dut_ports_inout"] = [p for k, p in _dut_ports if k == "inout"]
+        # what the placeholder echoes on each output: an input, if one looks like it
+        base_ctx["dut_stub_sources"] = {
+            p.name: self._stub_source(p, [q.name for q in base_ctx["dut_ports_in"]])
+            for p in base_ctx["dut_ports_out"]
+        }
         base_ctx["dut_stub_reset"] = bool(cfg.dut.reset) and cfg.dut.reset not in _seen
         if cfg.multi_domain:
             base_ctx["dut_stub_domains"] = self._dut_stub_domains()

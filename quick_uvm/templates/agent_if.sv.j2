@@ -34,7 +34,7 @@ interface {{ agent.interface }}{{ agent.param_decl }} (input clk{% if agent_rese
 {% for port in agent.inout_ports %}
   wire  {{ port.sv_span }}{{ port.name }};        // the RESOLVED line (what everyone sees)
   logic {{ port.sv_span }}{{ port.name }}_o;      // what WE drive
-  logic {{ port.sv_span }}{{ port.name }}_oe;     // ...and whether we drive at all
+  logic {{ port.sv_span }}{{ port.name }}_oe = '0;  // ...and whether we drive at all
 {% if port.lanes == 1 %}
 {% if port.open_drain %}
   // OPEN-DRAIN: a driver may only pull LOW or release — it can never drive high. So
@@ -101,6 +101,9 @@ interface {{ agent.interface }}{{ agent.param_decl }} (input clk{% if agent_rese
     default input #1step;
 {% for kind, port in agent.all_ports %}
     input {{ port.name }};
+{% endfor %}
+{% for port in agent.inout_ports %}
+    input {{ port.name }}_o, {{ port.name }}_oe;
 {% endfor %}
   endclocking
 {% endif %}

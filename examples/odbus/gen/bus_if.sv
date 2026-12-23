@@ -20,7 +20,7 @@ interface bus_if (input clk, input rst_n);
   // an output enable that the driver owns.
   wire  sda;        // the RESOLVED line (what everyone sees)
   logic sda_o;      // what WE drive
-  logic sda_oe;     // ...and whether we drive at all
+  logic sda_oe = '0;  // ...and whether we drive at all
   // OPEN-DRAIN: a driver may only pull LOW or release — it can never drive high. So
   // driving a 1 IS releasing, which is why the wired-AND works.
   assign sda = (sda_oe && !sda_o) ? 1'b0 : 1'bz;

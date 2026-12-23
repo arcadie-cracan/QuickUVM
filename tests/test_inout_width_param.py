@@ -70,7 +70,7 @@ def _same_lanes(tmp_path, sd):
     text = _gen(fixed, tmp_path / "w")["a_if.sv"]
     text = text.replace("i < 8", "i < W")
     for name in "sd", "sd_o", "sd_oe":
-        text = text.replace(f"[7:0] {name};", f"[W-1:0] {name};")
+        text = re.sub(rf"\[7:0\]( {name}(?: = '0)?;)", r"[W-1:0]\1", text)
     assert param == text
     return param
 
@@ -124,20 +124,14 @@ def test_instances_connect_the_shared_line(tmp_path, dut):
 IDLE = {"rdy": 0, "din": 200, "sd_o": 5, "sd_oe": 3}
 
 
-# how often each value is written: driven, parked at time 0, compared
-WRITTEN = {
-    "on_request": {"rdy": 3, "din": 3, "sd_o": 2, "sd_oe": 2},
-    "combinational": {"rdy": 3, "din": 3, "sd_o": 1, "sd_oe": 1},
-}
-
-
-@pytest.mark.parametrize("respond", WRITTEN)
+@pytest.mark.parametrize("respond", ["on_request", "combinational"])
 def test_idle_values_are_written_at_the_parameters_width(tmp_path, respond):
     text = _gen(_responder(IDLE, respond=respond), tmp_path)["a_driver.svh"]
     for name, value in IDLE.items():
         got = re.findall(rf"\b{name} +(?:<=|==?) (1'd\d+|W'\(\S+?\))", text)
         want = "1'd0" if name == "rdy" else f"W'(64'd{value})"
-        assert got == [want] * WRITTEN[respond][name], name
+        # driven, parked at time 0, compared
+        assert got == [want] * 3, name
 
 
 def _load(cfg, tmp_path, block=None):

@@ -109,20 +109,13 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% endfor %}
     end else begin
 {% for port in dut_ports_out %}
-{% set ns = namespace(matched=false) %}
-{% for inp in dut_ports_in %}
-{% if inp.name == port.name or 'in' in inp.name %}
-{% if not ns.matched %}
-      r_{{ port.name }} <= {{ inp.name }};
-{% set ns.matched = true %}
-{% endif %}
-{% endif %}
-{% endfor %}
-{% if not ns.matched %}
-      r_{{ port.name }} <= r_{{ port.name }};
-{% endif %}
+      r_{{ port.name }} <= {{ dut_stub_sources[port.name] or 'r_' ~ port.name }};
 {% endfor %}
     end
+{% else %}
+{% for port in dut_ports_out %}
+    r_{{ port.name }} <= {{ dut_stub_sources[port.name] or "'0" }};
+{% endfor %}
 {% endif %}
   end
 {% endif %}

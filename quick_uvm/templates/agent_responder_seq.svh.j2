@@ -124,6 +124,9 @@ endclass
 
         rsp = {{ agent.sequence_item }}{{ agent.param_args }}::type_id::create("rsp");
         rsp.copy(req);   // seed the response from the request (id/addr/tag preserved)
+{% for port in agent.inout_ports %}
+        rsp.{{ port.name }}_oe = '0;   // released, unless this response drives it
+{% endfor %}
 
         // THE USER SEAM — identical to `on_request`: build the response from `req`. A
         // memory model, a protocol response, an error policy. The default echo is almost
@@ -147,6 +150,9 @@ endclass
 
       rsp = {{ agent.sequence_item }}{{ agent.param_args }}::type_id::create("rsp");
       rsp.copy(req);   // seed the response from the request (addr/tag/etc. preserved)
+{% for port in agent.inout_ports %}
+      rsp.{{ port.name }}_oe = '0;   // released, unless this response drives it
+{% endfor %}
 
       // THE USER SEAM. Compute the response from `req` — this is where a memory model, a
       // protocol response, or an error-injection policy goes. The default below is an

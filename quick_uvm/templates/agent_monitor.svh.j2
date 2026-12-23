@@ -116,6 +116,10 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     t.{{ port.name }} = vif.mon_cb.{{ port.name }};
 {% endif %}
 {% endfor %}
+{% for port in agent.inout_ports %}
+    t.{{ port.name }}_o  = vif.mon_cb.{{ port.name }}_o;    // what we were driving
+    t.{{ port.name }}_oe = vif.mon_cb.{{ port.name }}_oe;
+{% endfor %}
 {% else %}
     //---------------------------------------------
     // Assumption: sample_dut() is already sync-ed to posedge clk
