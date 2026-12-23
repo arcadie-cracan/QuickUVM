@@ -66,19 +66,28 @@ module {{ top_name }};
   // scope, left unconnected on purpose: {{ dut.unverified_ports | join(', ') }}
 {% endif %}
   // pragma quickuvm custom dut_connections begin
+{% if not dut_clock_ports %}
+  // Instantiate DUT — interface signals only: a combinational DUT has no clock or reset.
+{% else %}
   // Instantiate DUT — per-domain clocks/resets + interface signals. Edit for real RTL
+{% if clocks | length == 1 and dut_clock_ports[0][0] != clocks[0].name %}
+  // (the clock port is dut.clock; reset port names are assumed to match the domains).
+{% else %}
   // (the DUT's clock/reset port names are assumed to match the domain names).
+{% endif %}
+{% endif %}
   {{ dut.name }} dut_inst (
 {% for agent in agents %}
+{% set last_agent = loop.last %}
 {% for kind, port in agent.all_ports %}
-    .{{ port.name }}({{ agent.interface }}_inst.{{ port.name }}),
+    .{{ port.name }}({{ agent.interface }}_inst.{{ port.name }}){{ "" if not dut_clock_ports and last_agent and loop.last else "," }}
 {% endfor %}
 {% endfor %}
-{% for c in clocks %}
-    .{{ c.name }}({{ c.name }}){% if not loop.last or resets %},{% endif %}
+{% for port, c in dut_clock_ports %}
+    .{{ port }}({{ c.name }}){% if not loop.last or (resets and not dut.combinational) %},{% endif %}
 
 {% endfor %}
-{% for r in resets %}
+{% for r in resets if not dut.combinational %}
     .{{ r.name }}({{ r.name }}){% if not loop.last %},{% endif %}
 
 {% endfor %}

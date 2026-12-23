@@ -2,7 +2,7 @@
   "about": "QuickUVM: fingerprints of the body it generated inside each marked (pragma) section. Keep this file with the generated files: it is what tells a body you edited from one that was generated and is safe to refresh.",
   "files": {
     "cdc_fifo.sv": {
-      "dut_logic": "1f66c2fb0527ea47"
+      "dut_logic": "29c2d9d3b35a7304"
     },
     "cdc_fifo_reference_model.svh": {
       "prediction_logic": "90ce66f2e2015d92"

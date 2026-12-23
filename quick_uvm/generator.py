@@ -17,7 +17,14 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
 from .merger import MergeError, has_marker_lines, merge, section_fingerprints
-from .models import AgentConfig, InstanceView, ProjectConfig, ScoreboardSpec, TestConfig
+from .models import (
+    AgentConfig,
+    ClockConfig,
+    InstanceView,
+    ProjectConfig,
+    ScoreboardSpec,
+    TestConfig,
+)
 
 # ---------------------------------------------------------------------------
 # Jinja2 environment
@@ -463,6 +470,49 @@ class Generator:
             "sb_window": None,  # C3 instances are never windowed
         }
 
+    def _dut_stub_domains(self) -> list[dict]:
+        """The registers of a multi-domain DUT stub, by domain: each agent's outputs on
+        the clock and the reset that agent runs on.
+
+        An agent on an OBSERVED clock samples what the DUT itself clocks out, so its
+        outputs are registered on the DUT's own first clock, like the observed clock."""
+        cfg = self.config
+        port_of = {c.name: port for port, c in cfg.dut_clock_ports}
+        first = next(c for c in cfg.effective_clocks if not c.observed)
+
+        def clock_of(agent: AgentConfig) -> ClockConfig:
+            c = cfg.agent_clock(agent)
+            return first if c.observed else c
+
+        domains: dict[tuple[str, str], dict] = {}
+        for agent in cfg.agents:
+            clock = clock_of(agent)
+            reset = cfg.agent_reset(agent)
+            name, low = (reset.name, reset.active_low) if reset else ("", True)
+            if reset is None and cfg.dut.reset:  # an agent drives it
+                name, low = cfg.dut.reset, cfg.dut.reset_active_low
+            dom = domains.setdefault(
+                (clock.name, name),
+                {
+                    "clock": port_of.get(clock.name, clock.name),
+                    "reset": name,
+                    "active_low": low,
+                    "registers": [],
+                },
+            )
+            # what the placeholder echoes: an input of the same agent, or of another
+            # one on the same clock — never one that crosses clocks
+            others = [
+                a
+                for a in cfg.agents
+                if a is not agent and clock_of(a).name == clock.name
+            ]
+            inputs = [p.name for a in [agent, *others] for p in a.input_ports]
+            for port in agent.output_ports:
+                source = next((n for n in inputs if n == port.name or "in" in n), None)
+                dom["registers"].append((port, source))
+        return [d for d in domains.values() if d["registers"]]
+
     def _flat_base_ctx(self) -> dict:
         """The flat-bench render context. Extracted so the subsystem path can
         reuse it for BOUNDARY agents: their packages are generated exactly like
@@ -481,7 +531,8 @@ class Generator:
             # M1 — the multi-domain tb_top/clkgen path is taken iff the user explicitly
             # declared a `clock:` LIST or a `resets:` list; a scalar `clock:` + the
             # legacy external/agent reset stays on the byte-identical single-clock path.
-            "multi_domain": bool(cfg.clocks) or bool(cfg.resets),
+            "multi_domain": cfg.multi_domain,
+            "dut_clock_ports": cfg.dut_clock_ports,
             # M1 mixed-unit — one -timescale at the finest unit; each clock's period
             # scaled into it. Single-unit → the unit unchanged + periods unchanged.
             "timescale_unit": cfg.timescale_unit,
@@ -698,6 +749,11 @@ class Generator:
         base_ctx["dut_ports_in"] = [p for k, p in _dut_ports if k == "input"]
         base_ctx["dut_ports_inout"] = [p for k, p in _dut_ports if k == "inout"]
         base_ctx["dut_stub_reset"] = bool(cfg.dut.reset) and cfg.dut.reset not in _seen
+        if cfg.multi_domain:
+            base_ctx["dut_stub_domains"] = self._dut_stub_domains()
+            base_ctx["dut_input_clock"] = next(
+                (port for port, c in cfg.dut_clock_ports if not c.observed), ""
+            )
 
         # F2' — a VIP-only generation: just the reusable agent package(s) + a manifest.
         if cfg.is_vip:
@@ -1588,11 +1644,11 @@ class Generator:
         commented-out one is not either.
         """
         # A COMBINATIONAL DUT has no clock port at all — the clock exists only to pace
-        # the TB. There is nothing to connect, and nothing to be a phantom OF.
-        if self.config.dut.combinational:
-            return
-        clocks = self.config.effective_clocks
-        if not clocks or path.name != f"{self.config.top_name}.sv":
+        # the TB. There is nothing to connect, and nothing to be a phantom OF. (One that
+        # DRIVES a clock has ports for it: see `dut_clock_ports`.)
+        if not self.config.dut_clock_ports or path.name != (
+            f"{self.config.top_name}.sv"
+        ):
             return
         start = text.find("pragma quickuvm custom dut_connections begin")
         end = text.find("pragma quickuvm custom dut_connections end")
@@ -1601,11 +1657,7 @@ class Generator:
         live = "\n".join(
             ln for ln in text[start:end].splitlines() if not ln.strip().startswith("//")
         )
-        # A domain LIST connects a port of the clock's own name; a single clock's net
-        # goes to the port `dut.clock` names.
-        multi = bool(self.config.clocks or self.config.resets)
-        for c in clocks:
-            port = c.name if multi else self.config.dut.clock
+        for port, c in self.config.dut_clock_ports:
             # Look for the clock NET being USED as a connection — `.<port>(<net>)`
             # — not for a port that happens to share its name. Real RTL almost never
             # does: OpenTitan names it `clk_i`, others `i_clk` or `aclk`. Matching on

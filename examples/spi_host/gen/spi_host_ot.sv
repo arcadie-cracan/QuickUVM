@@ -18,6 +18,7 @@ module spi_host_ot (
   input  [31:0] wdata,
   inout  wire  [3:0] sd,
   input               clk,
+  output logic        sck,
   input               rst_n);
 
   // pragma quickuvm custom dut_logic begin
@@ -27,6 +28,7 @@ module spi_host_ot (
   assign rdata = r_rdata;
   assign csb = r_csb;
 
+  // Outputs on clk
   always_ff @(posedge clk, negedge rst_n) begin
     if (!rst_n) begin
       r_rdata <= '0;
@@ -36,6 +38,10 @@ module spi_host_ot (
       r_csb <= r_csb;
     end
   end
+
+  // sck is a clock this DUT drives. Placeholder: it toggles, so that what waits
+  // for its edges runs (from X, the first edge of the input clock makes it 0).
+  always_ff @(posedge clk) sck <= (sck === 1'b0);
   // pragma quickuvm custom dut_logic end
 
 endmodule

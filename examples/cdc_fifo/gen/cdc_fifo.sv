@@ -17,8 +17,10 @@ module cdc_fifo (
   input  wvalid,
   input  [7:0] wdata,
   input  rready,
-  input               clk,
-  input               wrst_n);
+  input               wclk,
+  input               rclk,
+  input               wrst_n,
+  input               rrst_n);
 
   // pragma quickuvm custom dut_logic begin
   logic r_wready;
@@ -33,16 +35,24 @@ module cdc_fifo (
   assign rdata = r_rdata;
   assign rxfer = r_rxfer;
 
-  always_ff @(posedge clk, negedge wrst_n) begin
+  // Outputs on wclk
+  always_ff @(posedge wclk, negedge wrst_n) begin
     if (!wrst_n) begin
       r_wready <= '0;
       r_wxfer <= '0;
+    end else begin
+      r_wready <= r_wready;
+      r_wxfer <= r_wxfer;
+    end
+  end
+
+  // Outputs on rclk
+  always_ff @(posedge rclk, negedge rrst_n) begin
+    if (!rrst_n) begin
       r_rvalid <= '0;
       r_rdata <= '0;
       r_rxfer <= '0;
     end else begin
-      r_wready <= r_wready;
-      r_wxfer <= r_wxfer;
       r_rvalid <= r_rvalid;
       r_rdata <= r_rdata;
       r_rxfer <= r_rxfer;

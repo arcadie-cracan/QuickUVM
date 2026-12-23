@@ -141,8 +141,8 @@ def test_the_default_is_unchanged(tmp_path, shape):
 
 
 def test_a_reset_list_is_as_before(tmp_path):
-    """Under a domain list the clock's name is the net AND the DUT's port (the
-    generated stub still has only `dut.clock` — an older gap, not this change's)."""
+    """Next to a list of resets, with `dut.clock` left at `clk`, the clock's name is
+    the net AND the DUT's port."""
     top = _gen(_flat(reset=[{"name": "rst_n"}]), tmp_path)
     assert f"clkgen #(10) ck_{NET} ({NET});" in top and f".{NET}({NET})" in top
 
@@ -278,9 +278,9 @@ def test_the_net_can_be_waived_as_a_port():
     """The bench drives the port `clk_i`; a DUT port named like the net is free."""
     dut = {"name": "d", "clock": "clk_i", "reset": "rst_n"}
     ok = {"dut": {**dut, "unverified_ports": [NET]}}
-    ProjectConfig.model_validate(_flat(**ok))
-    for resets, waived in ({"external": True}, "clk_i"), ([{"name": "rst_n"}], NET):
-        cfg = _flat(dut={**dut, "unverified_ports": [waived]}, reset=resets)
+    for resets in {"external": True}, [{"name": "rst_n"}]:
+        ProjectConfig.model_validate(_flat(**ok, reset=resets))
+        cfg = _flat(dut={**dut, "unverified_ports": ["clk_i"]}, reset=resets)
         with pytest.raises(ValueError, match="bench clock/reset net"):
             ProjectConfig.model_validate(cfg)
 

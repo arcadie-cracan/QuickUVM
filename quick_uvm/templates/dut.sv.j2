@@ -13,10 +13,13 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% if dut.combinational %}
 {% for kind, port in dut_ports_all %}
 {% if kind == 'inout' %}
-  inout  wire  {{ port.sv_span }}{{ port.name }}{{ "," if not loop.last else "" }}
+  inout  wire  {{ port.sv_span }}{{ port.name }}{{ "," if not loop.last or dut_clock_ports else "" }}
 {% else %}
-  {{ 'output logic ' if kind == 'output' else 'input  ' }}{{ port.sv_span }}{{ port.name }}{{ "," if not loop.last else "" }}
+  {{ 'output logic ' if kind == 'output' else 'input  ' }}{{ port.sv_span }}{{ port.name }}{{ "," if not loop.last or dut_clock_ports else "" }}
 {% endif %}
+{% endfor %}
+{% for port, c in dut_clock_ports %}
+  {{ 'output logic ' if c.observed else 'input  ' }}{{ port }}{{ "," if not loop.last else "" }}
 {% endfor %}
   );
 {% else %}
@@ -29,8 +32,17 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% for port in dut_ports_inout %}
   inout  wire  {{ port.sv_span }}{{ port.name }},
 {% endfor %}
+{% if multi_domain %}
+{% for port, c in dut_clock_ports %}
+  {{ 'output logic       ' if c.observed else 'input              ' }} {{ port }}{{ ");" if loop.last and not resets else "," }}
+{% endfor %}
+{% for r in resets %}
+  input               {{ r.name }}{{ ");" if loop.last else "," }}
+{% endfor %}
+{% else %}
   input               {{ dut.clock }}{% if dut_stub_reset %},
   input               {{ dut.reset }}{% endif %});
+{% endif %}
 {% endif %}
 
   // pragma quickuvm custom dut_logic begin
@@ -41,6 +53,45 @@ module {{ dut.name }}{{ primary.param_decl }} (
     {{ port.name }} = '0;
 {% endfor %}
   end
+{% for port, c in dut_clock_ports if c.observed %}
+  // {{ port }} is a clock this DUT drives. Placeholder: the first clock it receives.
+  assign {{ port }} = {{ dut_input_clock }};
+{% endfor %}
+{% elif multi_domain %}
+{% for port in dut_ports_out %}
+  logic {{ port.sv_span }}r_{{ port.name }};
+{% endfor %}
+
+{% for port in dut_ports_out %}
+  assign {{ port.name }} = r_{{ port.name }};
+{% endfor %}
+{% for dom in dut_stub_domains %}
+
+  // Outputs on {{ dom.clock }}
+  always_ff @(posedge {{ dom.clock }}{% if dom.reset %}, {{ 'negedge' if dom.active_low else 'posedge' }} {{ dom.reset }}{% endif %}) begin
+{% if dom.reset %}
+    if ({{ '!' if dom.active_low else '' }}{{ dom.reset }}) begin
+{% for port, source in dom.registers %}
+      r_{{ port.name }} <= '0;
+{% endfor %}
+    end else begin
+{% for port, source in dom.registers %}
+      r_{{ port.name }} <= {{ source or 'r_' ~ port.name }};
+{% endfor %}
+    end
+{% else %}
+{% for port, source in dom.registers %}
+    r_{{ port.name }} <= {{ source or "'0" }};
+{% endfor %}
+{% endif %}
+  end
+{% endfor %}
+{% for c in observed_clocks %}
+
+  // {{ c.name }} is a clock this DUT drives. Placeholder: it toggles, so that what waits
+  // for its edges runs (from X, the first edge of the input clock makes it 0).
+  always_ff @(posedge {{ dut_input_clock }}) {{ c.name }} <= ({{ c.name }} === 1'b0);
+{% endfor %}
 {% else %}
 {% for port in dut_ports_out %}
   logic {{ port.sv_span }}r_{{ port.name }};
