@@ -121,15 +121,15 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
   virtual task drive_idle ();
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}
-    vif.{{ port.name }} = {{ port.bit_width }}'d{{ agent.idle[port.name] }};
+    vif.{{ port.name }} = {{ port.sv_value(agent.idle[port.name]) }};
 {% endif %}
 {% endfor %}
 {% for port in agent.inout_ports %}
 {% if port.name ~ '_o' in agent.idle %}
-    vif.{{ port.name }}_o  = {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_o'] }};
+    vif.{{ port.name }}_o  = {{ port.sv_value(agent.idle[port.name ~ '_o']) }};
 {% endif %}
 {% if port.name ~ '_oe' in agent.idle %}
-    vif.{{ port.name }}_oe = {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_oe'] }};
+    vif.{{ port.name }}_oe = {{ port.sv_value(agent.idle[port.name ~ '_oe']) }};
 {% endif %}
 {% endfor %}
     // pragma quickuvm custom drive_idle_additional begin
@@ -141,7 +141,7 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
     return 1'b1
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}
-      && (vif.{{ port.name }} == {{ port.bit_width }}'d{{ agent.idle[port.name] }})
+      && (vif.{{ port.name }} == {{ port.sv_value(agent.idle[port.name]) }})
 {% endif %}
 {% endfor %}
     ;
@@ -177,16 +177,16 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
   virtual task drive_idle ();
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}
-    vif.cb1.{{ port.name }} <= {{ port.bit_width }}'d{{ agent.idle[port.name] }};
+    vif.cb1.{{ port.name }} <= {{ port.sv_value(agent.idle[port.name]) }};
 {% endif %}
 {% endfor %}
 {% for port in agent.inout_ports %}
 {% if port.name ~ '_o' in agent.idle %}
-    vif.cb1.{{ port.name }}_o  <= {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_o'] }};
+    vif.cb1.{{ port.name }}_o  <= {{ port.sv_value(agent.idle[port.name ~ '_o']) }};
 {% endif %}
 {% if port.name ~ '_oe' in agent.idle %}
     // A tri-state device's idle IS releasing the bus.
-    vif.cb1.{{ port.name }}_oe <= {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_oe'] }};
+    vif.cb1.{{ port.name }}_oe <= {{ port.sv_value(agent.idle[port.name ~ '_oe']) }};
 {% endif %}
 {% endfor %}
     // pragma quickuvm custom drive_idle_additional begin
@@ -217,7 +217,7 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
 {% endfor %}
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}
-    vif.{{ port.name }} <= {{ port.bit_width }}'d{{ agent.idle[port.name] }};
+    vif.{{ port.name }} <= {{ port.sv_value(agent.idle[port.name]) }};
 {% elif agent_driven_reset and port.name == agent_driven_reset.name %}
     vif.{{ port.name }} <= '{% if agent_driven_reset.active_low %}0{% else %}1{% endif %};
 {% elif port.bit_width > 1 %}
@@ -327,15 +327,15 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
     return 1'b1
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}
-      && (tr.{{ port.name }} == {{ port.bit_width }}'d{{ agent.idle[port.name] }})
+      && (tr.{{ port.name }} == {{ port.sv_value(agent.idle[port.name]) }})
 {% endif %}
 {% endfor %}
 {% for port in agent.inout_ports %}
 {% if port.name ~ '_o' in agent.idle %}
-      && (tr.{{ port.name }}_o == {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_o'] }})
+      && (tr.{{ port.name }}_o == {{ port.sv_value(agent.idle[port.name ~ '_o']) }})
 {% endif %}
 {% if port.name ~ '_oe' in agent.idle %}
-      && (tr.{{ port.name }}_oe == {{ port.bit_width }}'d{{ agent.idle[port.name ~ '_oe'] }})
+      && (tr.{{ port.name }}_oe == {{ port.sv_value(agent.idle[port.name ~ '_oe']) }})
 {% endif %}
 {% endfor %}
     ;

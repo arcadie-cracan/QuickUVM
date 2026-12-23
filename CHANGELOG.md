@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### An inout with `width_param` has an enable per bit
+
+An `inouts` port whose width is a parameter was rendered as a 1-bit line,
+`assign sd = sd_oe ? sd_o : 1'bz;`: one driven bit drove the whole bus, and a release
+let go of bit 0 only, holding the others at 0 against the DUT.
+
+- **Each bit is driven and released by its own `_oe` bit**, as with a fixed `width`;
+  with `open_drain` too, where a fixed width still has to be 1.
+- **An agent with `instances` connects its inouts to the DUTs.** With a clocked DUT they
+  were left out of the port list, at any width.
+- **`idle` values of a port with `width_param`** are written at the parameter's width,
+  and checked against the value the parameter has in the generated bench: its default,
+  or what a subsystem's `params` sets. Any value above 1 was refused ("does not fit its
+  1-bit width").
+- **Refused now, as for inputs and outputs:** a `width_param` that names no parameter of
+  the agent, and a transaction field (`fields`) with the name of an inout or of its
+  `_o` / `_oe`. Both were written out as SystemVerilog that is not legal.
+- **An inout named `i`** (more than one bit wide), or one whose width is a parameter
+  named `i`, is no longer hidden by the loop over the bits.
+
 ### The DUT stub has the ports `tb_top` connects
 
 With a LIST of clocks or resets, `tb_top` connected every domain to the DUT, and the
