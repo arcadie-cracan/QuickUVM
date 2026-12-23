@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### A DUT stub without a reset, shared lines, a name `i`
+
+- **The stub of a single-clock DUT without a reset drives its outputs.** Its
+  `always_ff` was empty, so every output stayed X. Each output takes an input now, as
+  in the stub with a reset, or 0.
+- **A passive agent with `inouts` leaves the line alone.** Nothing gave `<n>_oe` a value
+  there, and an X enable puts X on the line, over the DUT. It starts at 0 in the
+  interface now.
+- **A `respond: combinational` agent that answers on `inouts` is not reported as
+  silent.** The check behind `SILENT_RESPONDER` did not look at the `idle:` values of
+  `<n>_o` / `<n>_oe`; and a non-zero one is parked from time 0, as an input's is.
+- **The monitor samples `<n>_o` / `<n>_oe` where inputs and outputs are sampled
+  together** (a combinational DUT, `respond: combinational`). The transaction said 0
+  for both, whatever the bench drove. They are in the interface's `mon_cb` now.
+- **A response starts with the shared lines released.** The responder sequence copied
+  `<n>_oe` from the request, so a response could go on driving what the last one drove.
+  **If your `response_logic` relied on that, set `rsp.<n>_oe` in it.**
+- **An `incrementing` sequence steps its field when the agent has a port, a parameter or
+  a `fields:` entry named `i`.** Inside the constraint that name hid the loop's index.
+
 ### Rules about a width ask the parameter's value
 
 A port with `width_param` counted as 1 bit wide in the rules that ask how wide a port

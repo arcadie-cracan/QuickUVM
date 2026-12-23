@@ -53,7 +53,10 @@ class {{ sequence.name }}{{ agent.param_decl }} extends uvm_sequence #({{ agent.
   task do_item ({{ agent.sequence_item }}{{ agent.param_args }} tr, int unsigned i);
     start_item(tr);
     if (!(tr.randomize() with {
-      tr.{{ sequence.field }} == {% if fld.width_param %}{{ fld.width_param }}{% else %}{{ fld.width }}{% endif %}'(i);
+{# inside `with`, a name is the item's before it is the task's #}
+{% set taken = (agent.parameters + agent.fields) | map(attribute='name') | list + agent.coverable_fields | list %}
+{% set i = 'local::i' if 'i' in taken else 'i' %}
+      tr.{{ sequence.field }} == {% if fld.width_param %}{{ fld.width_param }}{% else %}{{ fld.width }}{% endif %}'({{ i }});
 {% if agent_driven_reset %}
       tr.{{ agent_driven_reset.name }}=='{% if agent_driven_reset.active_low %}1{% else %}0{% endif %};
 {% endif %}

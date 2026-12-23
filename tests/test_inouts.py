@@ -95,7 +95,7 @@ def test_plain_tristate_drives_both_levels(tmp_path):
     }
     _gen(tmp_path, agents=[a])
     iface = (tmp_path / "bus_if.sv").read_text()
-    assert "logic [7:0] d_oe;" in iface
+    assert "logic [7:0] d_oe = '0;" in iface
     assert "for (genvar i = 0; i < 8; i++) begin : g_d_lane" in iface
     assert "assign d[i] = d_oe[i] ? d_o[i] : 1'bz;" in iface
 
@@ -308,7 +308,7 @@ def test_vector_inout_gets_a_per_lane_output_enable(tmp_path):
     Generator(cfg).generate_all(tmp_path, backup=False)
 
     iface = (tmp_path / "spi_if.sv").read_text()
-    assert "logic [3:0] sd_oe;" in iface, "the output enable is still a scalar"
+    assert "logic [3:0] sd_oe = '0;" in iface, "the output enable is still a scalar"
     assert "for (genvar i = 0; i < 4; i++) begin : g_sd_lane" in iface
     assert "assign sd[i] = sd_oe[i] ? sd_o[i] : 1'bz;" in iface
 
@@ -321,14 +321,14 @@ def test_vector_inout_gets_a_per_lane_output_enable(tmp_path):
     assert cfg.agents[0].coverable_fields["sd_oe"].bit_width == 4
 
 
-def test_scalar_inout_renders_exactly_as_before(tmp_path):
-    """Byte-identity: a 1-bit inout must not gain a generate loop it does not need.
+def test_scalar_inout_has_no_loop(tmp_path):
+    """A 1-bit inout must not gain a generate loop it does not need.
 
-    `examples/odbus` (1-bit open-drain) is the guard — its `bus_if.sv` must not move.
+    `examples/odbus` (1-bit open-drain) is the guard of the whole file.
     """
     cfg = ProjectConfig.model_validate(_responder_cfg(1))
     Generator(cfg).generate_all(tmp_path, backup=False)
     iface = (tmp_path / "spi_if.sv").read_text()
-    assert "logic sd_oe;" in iface  # no span
+    assert "logic sd_oe = '0;" in iface  # no span
     assert "assign sd = sd_oe ? sd_o : 1'bz;" in iface
     assert "genvar" not in iface

@@ -144,6 +144,11 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
       && (vif.{{ port.name }} == {{ port.sv_value(agent.idle[port.name]) }})
 {% endif %}
 {% endfor %}
+{% for port in agent.inout_ports %}
+{% for name in [port.name ~ '_o', port.name ~ '_oe'] if name in agent.idle %}
+      && (vif.{{ name }} == {{ port.sv_value(agent.idle[name]) }})
+{% endfor %}
+{% endfor %}
     ;
   endfunction
 {% elif agent.is_continuous %}
@@ -212,8 +217,10 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
 {% for port in agent.inout_ports %}
     // Release every shared line at time 0 — a TB that drives an inout before it has
     // anything to say fights the DUT and both ends read X.
-    vif.{{ port.name }}_oe <= 1'b0;
-    vif.{{ port.name }}_o  <= '0;
+{# an `idle` value of 0 is what is written without one #}
+{% set oe, o = agent.idle[port.name ~ '_oe'] | default(0), agent.idle[port.name ~ '_o'] | default(0) %}
+    vif.{{ port.name }}_oe <= {{ port.sv_value(oe) if oe else "1'b0" }};
+    vif.{{ port.name }}_o  <= {{ port.sv_value(o) if o else "'0" }};
 {% endfor %}
 {% for port in agent.input_ports %}
 {% if port.name in agent.idle %}

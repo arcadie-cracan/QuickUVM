@@ -20,7 +20,7 @@ interface sdio_if (input clk, input rst_n);
   // an output enable that the driver owns.
   wire  [3:0] sd;        // the RESOLVED line (what everyone sees)
   logic [3:0] sd_o;      // what WE drive
-  logic [3:0] sd_oe;     // ...and whether we drive at all
+  logic [3:0] sd_oe = '0;  // ...and whether we drive at all
   // ONE ENABLE PER LANE, resolved independently. A single enable for the whole vector
   // would make a shared bus unusable: on standard SPI the host drives sd[0] while the
   // device drives sd[1] AT THE SAME INSTANT, so the two lanes must be released and
