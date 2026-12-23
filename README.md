@@ -138,8 +138,9 @@ clock:
   unit: ns
   drive_offset_pct: 20
   # name: core_clk     # the clock NET of tb_top (default `clk`). The DUT's port
-                       # is dut.clock above: `.clk(core_clk)`. (With a LIST of
-                       # clocks or resets the name is the DUT's port too.)
+                       # is dut.clock above: `.clk(core_clk)`. (In a LIST of
+                       # clocks the name is the DUT's port too, and dut.clock
+                       # is one of the listed names, or left out.)
 
 # Reset config mirrors clock: a MAPPING for the single reset, or a LIST of
 # domains (multi-reset). dut.reset above is just the PORT name, like dut.clock.

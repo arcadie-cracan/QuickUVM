@@ -1959,8 +1959,8 @@ _UNIT_MAG = {
 class ClockConfig(_SchemaModel):
     # M1 — multi-clock: `name` is the clock NET name in tb_top (and the DUT's clock
     # port). Default "clk" so a single-clock bench is byte-identical. A MAPPING's name
-    # is the clock NET of tb_top, and the DUT's port is `dut.clock` — unless the
-    # RESETS are a list, where tb_top connects a port of the clock's own name.
+    # is the clock NET of tb_top, and the DUT's port is `dut.clock` (see
+    # `dut_clock_ports`).
     # `clock:` in the YAML accepts one ClockConfig (today) or a LIST of them (a
     # domain each).
     name: str = "clk"
@@ -1981,7 +1981,7 @@ class ClockConfig(_SchemaModel):
     # bench
     # is keyed to a TB-invented PHANTOM CLOCK unrelated to the DUT's real one — it
     # runs, it
-    # passes, and it measures nothing. `_check_observed_clock_is_connected` in the
+    # passes, and it measures nothing. `_check_clocks_are_connected` in the
     # generator
     # makes that unreachable rather than merely documented.
     source: Literal["tb", "dut"] = "tb"
@@ -2891,8 +2891,9 @@ class LeafView:
 
     @property
     def clock_port(self) -> str:
-        """The leaf DUT's clock PORT name (unprefixed — a module port)."""
-        return self.sv.cfg.dut.clock
+        """The leaf DUT's clock PORT name (unprefixed — a module port): the one its
+        own tb_top connects, a `clock:` list of one included."""
+        return self.sv.cfg.dut_clock_ports[0][0]
 
     @property
     def clock_period_ts(self) -> int:
@@ -2910,8 +2911,10 @@ class LeafView:
 
     @property
     def reset_port(self) -> str:
-        """The leaf DUT's / interface's reset PORT name (unprefixed)."""
-        return self.sv.cfg.dut.reset
+        """The leaf DUT's / interface's reset PORT name (unprefixed) — the domain's
+        own name under a `reset:` list, where `dut.reset` may be left empty."""
+        r = self.reset
+        return r.name if r else self.sv.cfg.dut.reset
 
 
 def _apply_namespace_prefix(cfg: ProjectConfig, prefix: str) -> None:
@@ -3769,6 +3772,31 @@ class ProjectConfig(_SchemaModel):
         return self.clocks if self.clocks else [self.clock]
 
     @property
+    def multi_domain(self) -> bool:
+        """A `clock:` or `reset:` LIST: tb_top has a net per domain, and connects each
+        to a port of the DUT."""
+        return bool(self.clocks) or bool(self.resets)
+
+    @property
+    def dut_clock_ports(self) -> list[tuple[str, ClockConfig]]:
+        """The DUT's clock ports, each with the clock that is connected to it — the
+        one answer for tb_top, the DUT stub and the rules about port names.
+
+        A clock of a LIST is a port of its own name. A single clock's port is
+        `dut.clock`; next to a LIST of resets, where the port used to follow the
+        clock's name whatever `dut.clock` said, it does so only while `dut.clock` is the
+        default, `clk`. (Not "while it is unwritten": a dump of this model writes every
+        key, and must load as the same bench.) A combinational DUT has none — unless it
+        DRIVES one of the clocks: then it is a clock path (a mux, a gate), and has the
+        clocks it is made from too."""
+        if self.dut.combinational and not self.observed_clocks:
+            return []
+        if self.clocks:
+            return [(c.name, c) for c in self.clocks]
+        follows = bool(self.resets) and self.dut.clock == "clk"
+        return [(self.clock.name if follows else self.dut.clock, self.clock)]
+
+    @property
     def timescale_unit(self) -> str:
         """M1 mixed-unit — the single `-timescale` unit: the FINEST (smallest) unit
         across all clocks. With one unit it is that unit (byte-identical; no lookup)."""
@@ -3824,6 +3852,32 @@ class ProjectConfig(_SchemaModel):
         if not d.reset or d.external_reset or d.combinational or self.resets:
             return False
         return not any(p.name == d.reset for a in self.agents for _, p in a.all_ports)
+
+    def _check_dut_clock(self, listed: set[str]) -> None:
+        """`dut.clock` names a port that tb_top connects: a legal name and, under a
+        `clock:` list, one of the listed ones — each of those is a port of its own name,
+        and another name was a port nobody connected. (The default is let through: a
+        dump of the model writes it. A VIP and a selftest connect no DUT.)"""
+        port = self.dut.clock
+        if self.dut.combinational or self.is_vip or self.is_selftest:
+            return
+        if not self.clocks:
+            _check_sv_identifier(port, "dut.clock (the DUT's clock port)")
+        elif port and port != "clk" and port not in listed:
+            driven = sorted(c.name for c in self.clocks if not c.observed)
+            one = len(self.clocks) == 1
+            raise ValueError(
+                f"dut.clock '{port}' is not one of the declared `clock:` domains "
+                f"{sorted(listed)} — under a list every clock is connected to the DUT "
+                f"port of its own name, and '{port}' would be left unconnected. "
+                + (
+                    f"For one clock on the port '{port}', write a mapping instead of a "
+                    f"list: `clock: {{name: {self.clocks[0].name}}}`."
+                    if one
+                    else f"Remove dut.clock, write one of {driven}, or give a listed "
+                    f"clock the port's name."
+                )
+            )
 
     @property
     def undriven_reset(self) -> str | None:
@@ -4690,14 +4744,10 @@ class ProjectConfig(_SchemaModel):
         for a in self.agents:
             for _kind, port in a.all_ports:
                 owner.setdefault(port.name, a.name)
-        # a domain LIST connects a DUT port of each clock's own name; a single
-        # clock's name is a net only, and its port is `dut.clock` (below)
-        if self.clocks or self.resets:
-            for c in self.effective_clocks:
-                owner.setdefault(c.name, "")
+        for port_name, _ in self.dut_clock_ports:
+            owner.setdefault(port_name, "")
         for r in self.effective_resets:
             owner.setdefault(r.name, "")
-        owner.setdefault(self.dut.clock, "")
         if self.dut.reset:
             owner.setdefault(self.dut.reset, "")
         for p in self.dut.unverified_ports:
@@ -5240,6 +5290,7 @@ class ProjectConfig(_SchemaModel):
                 f"dut.reset selects which domain binds the DUT's reset port (it "
                 f"would otherwise be silently ignored)."
             )
+        self._check_dut_clock(clock_set)
         for a in self.agents:
             if a.clock is not None and a.clock not in clock_set:
                 raise ValueError(
@@ -5254,8 +5305,22 @@ class ProjectConfig(_SchemaModel):
         # The multi-domain tb_top wires clocks/resets as its own top-level nets, so an
         # agent port sharing a clock/reset net name would double-drive it. (Legacy path
         # allows an agent-driven reset port named `dut.reset` — so multi-domain only.)
-        multi = bool(self.clocks) or bool(self.resets)
+        multi = self.multi_domain
         if multi:
+            clock_ports = {n for n, _ in self.dut_clock_ports}
+            if clock_ports & reset_set:
+                raise ValueError(
+                    f"dut.clock '{self.dut.clock}' is also the name of a reset domain "
+                    f"— tb_top would connect that DUT port twice."
+                )
+            for a in self.agents:
+                for _, p in a.all_ports:
+                    if p.name in clock_ports - clock_set:
+                        raise ValueError(
+                            f"agent '{a.name}' port '{p.name}' is also dut.clock — "
+                            f"tb_top would connect that DUT port twice. Remove it "
+                            f"from the agent, or correct dut.clock."
+                        )
             net_names = clock_set | reset_set
             for a in self.agents:
                 for _, p in a.all_ports:

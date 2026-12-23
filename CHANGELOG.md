@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### The DUT stub has the ports `tb_top` connects
+
+With a LIST of clocks or resets, `tb_top` connected every domain to the DUT, and the
+generated stub had `dut.clock` and `dut.reset` only: the bench did not elaborate until
+the real RTL was in place, and every output of the stub was on one clock.
+
+- **The stub has a port per clock and per reset**, and registers each agent's outputs on
+  the clock and the reset (with its polarity) that agent runs on. A clock the DUT
+  drives (`source: dut`) is an output of the stub, and toggles. An untouched stub
+  follows at the next generation (told by the folder's `quickuvm_sections.json`), and a
+  design copied over it is left alone, as before. Logic typed INTO the stub is kept and
+  reported, while the ports above it follow the configuration: a stub edited around
+  `clk` has to use the listed names.
+- **A combinational DUT gets no clock and no reset from `tb_top`** next to such a list:
+  it has no port for them. (One that drives a clock, `source: dut`, is a clock path: it
+  keeps the clocks, and its stub has them.)
+- **`dut.clock: clk_i` with one clock and a list of resets** connects `.clk_i(<clock>)`.
+  It connected a port named like the clock, whatever `dut.clock` said: a configuration
+  whose RTL has that port must drop its `dut.clock`.
+- **A block of a subsystem with a list of ONE clock or reset** is connected by that name,
+  as in its own bench: the subsystem's top wrote `.clk(…)`, and `.(…)` for a reset
+  when `dut.reset` was empty. A block whose RTL port is `clk` writes a mapping,
+  `clock: {name: ca}`, not a list.
+- **A `dut.clock` that is not in the `clock:` list is refused**, as `dut.reset` is:
+  nothing was connected to it. (The default, `clk`, says nothing next to a list; a VIP
+  and a selftest, which connect no DUT, are not asked.) A `dut.clock` that is no legal
+  name is refused as well.
+- **`respond: combinational` with `dut.clock` other than `clk`**: the driver waited on
+  `vif.<dut.clock>`, and the interface's clock port is always `clk`.
+
 ### Keys that did nothing are used or refused
 
 Found by changing every key of the schema and comparing the generated files: these
@@ -135,9 +165,10 @@ and a parameter type outside the ones listed.
   nobody declared. The net, its generator (`ck_core_clk`), the reset's release and
   every interface use the name now. The DUT's port is still `dut.clock`:
   `.clk(core_clk)`, or `.sysclk(core_clk)` with `dut.clock: sysclk`. A bench that
-  leaves the name at `clk` is generated as before. Not changed: with a list of
-  resets the name is the DUT's port as well, as with a list of clocks; a
-  `kind: vip` has no top, and the name does nothing there. Refused: a name the top
+  leaves the name at `clk` is generated as before. With a list of
+  clocks the name is the DUT's port as well; with a list of resets it is only when
+  `dut.clock` is left at `clk`. A `kind: vip` has no top, and the name does nothing
+  there. Refused: a name the top
   gives to something else (an instance, a block's clock or reset), and a marked
   section of an existing top that still uses `clk`, which would be left undriven —
   the message shows the line and the name to write.

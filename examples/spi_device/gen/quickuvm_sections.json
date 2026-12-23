@@ -5,7 +5,7 @@
       "clock_generator": "017240fd35661ade"
     },
     "spi_host.sv": {
-      "dut_logic": "33953a2dfd512c3f"
+      "dut_logic": "b9192bd36db7dcf6"
     },
     "spi_host_reference_model.svh": {
       "prediction_logic": "5d361629c7e1b04c"

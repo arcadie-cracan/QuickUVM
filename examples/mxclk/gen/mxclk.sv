@@ -13,8 +13,10 @@ module mxclk (
   output logic [7:0] slow_dout,
   input  [7:0] fast_din,
   input  [7:0] slow_din,
-  input               clk,
-  input               rst_f);
+  input               clk_fast,
+  input               clk_slow,
+  input               rst_f,
+  input               rst_s);
 
   // pragma quickuvm custom dut_logic begin
   logic [7:0] r_fast_dout;
@@ -23,13 +25,21 @@ module mxclk (
   assign fast_dout = r_fast_dout;
   assign slow_dout = r_slow_dout;
 
-  always_ff @(posedge clk, negedge rst_f) begin
+  // Outputs on clk_fast
+  always_ff @(posedge clk_fast, negedge rst_f) begin
     if (!rst_f) begin
       r_fast_dout <= '0;
-      r_slow_dout <= '0;
     end else begin
       r_fast_dout <= fast_din;
-      r_slow_dout <= fast_din;
+    end
+  end
+
+  // Outputs on clk_slow
+  always_ff @(posedge clk_slow, negedge rst_s) begin
+    if (!rst_s) begin
+      r_slow_dout <= '0;
+    end else begin
+      r_slow_dout <= slow_din;
     end
   end
   // pragma quickuvm custom dut_logic end
