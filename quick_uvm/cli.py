@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import datetime
 import json
+import tempfile
 from pathlib import Path
 
 import click
 import yaml
+from pydantic import ValidationError
 
 from . import __version__
 from .generator import (
@@ -295,10 +297,34 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
         ],
     }
 
+    text = yaml.dump(starter, default_flow_style=False, sort_keys=False)
+
+    # The starter must generate as written: a name that cannot be a SystemVerilog
+    # name (`--name my-proj` gives the agent `my-proj_agt`), or one a generated
+    # file already has (`--name clkgen`), is refused here, not by the `generate`
+    # the next line of output recommends. Loaded the way `generate` loads it —
+    # from a file, so the rules about the generated bench are asked too.
+    reason = None
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "starter.yaml"
+        probe.write_text(text)
+        try:
+            ProjectConfig.from_yaml(probe)
+        except ValidationError as exc:
+            reason = exc.errors()[0]["msg"].removeprefix("Value error, ")
+        except ValueError as exc:
+            reason = str(exc)
+    if reason is not None:
+        raise click.ClickException(
+            f"cannot write a starter from --name {name!r}"
+            + (f" and --dut {dut_name!r}" if dut_name != name else "")
+            + f": {reason} Nothing was written."
+        )
+
     if dest.exists():
         click.confirm(f"{dest} already exists. Overwrite?", abort=True)
 
-    dest.write_text(yaml.dump(starter, default_flow_style=False, sort_keys=False))
+    dest.write_text(text)
     click.echo(f"Created {dest}")
     click.echo(f"  Edit it, then run:  quick-uvm generate --config {dest}")
 

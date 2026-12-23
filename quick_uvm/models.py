@@ -20,7 +20,7 @@ from pydantic import (
 # A pragmatic subset of SystemVerilog reserved words a user might accidentally use
 # as a coverage bin name. Not exhaustive (IEEE 1800 has ~250); the identifier-format
 # check below catches the rest of the common mistakes (spaces, hyphens, leading digit).
-_SV_KEYWORDS = frozenset(
+_SV_KEYWORDS_BASE = frozenset(
     {
         "begin",
         "end",
@@ -104,19 +104,122 @@ _SV_KEYWORDS = frozenset(
         "pulldown",
     }
 )
-_SV_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+# ... and every other reserved word of IEEE 1800-2017 (Annex B). The subset above
+# let `input`, `output`, `sequence` or `new` through as a port, test or item name,
+# and the generated text could not compile.
+#
+# The whole list is for a name that is WRITTEN AS IT IS (a port, a class, a module,
+# a handle). A name that only ever STARTS a generated name — an instance (`io8` is
+# `io8_agnt`, `io8_cfg`), a subenv namespace, the `dut.name` of a subsystem top or
+# of a selftest (`<dut>_env`), an `unverified_ports` entry (never written at all)
+# — keeps the subset it was always checked against (`_SV_KEYWORDS_BASE`): the rest
+# of the list would refuse configurations whose output compiles (two instances
+# `small` and `large` are `small_agnt` and `large_agnt`).
+_SV_KEYWORDS = _SV_KEYWORDS_BASE | frozenset(
+    """
+    accept_on alias always always_comb always_ff always_latch and assert assign
+    assume automatic before begin bind bins binsof bit break buf bufif0 bufif1
+    byte case casex casez cell chandle checker class clocking cmos config const
+    constraint context continue cover covergroup coverpoint cross deassign default
+    defparam design disable dist do edge else end endcase endchecker endclass
+    endclocking endconfig endfunction endgenerate endgroup endinterface endmodule
+    endpackage endprimitive endprogram endproperty endspecify endsequence endtable
+    endtask enum event eventually expect export extends extern final first_match
+    for force foreach forever fork forkjoin function generate genvar global highz0
+    highz1 if iff ifnone ignore_bins illegal_bins implements implies import incdir
+    include initial inout input inside instance int integer interconnect interface
+    intersect join join_any join_none large let liblist library local localparam
+    logic longint macromodule matches medium modport module nand negedge nettype
+    new nexttime nmos nor noshowcancelled not notif0 notif1 null or output package
+    packed parameter pmos posedge primitive priority program property protected
+    pull0 pull1 pulldown pullup pulsestyle_ondetect pulsestyle_onevent pure rand
+    randc randcase randsequence rcmos real realtime ref reg reject_on release
+    repeat restrict return rnmos rpmos rtran rtranif0 rtranif1 s_always
+    s_eventually s_nexttime s_until s_until_with scalared sequence shortint
+    shortreal showcancelled signed small soft solve specify specparam static
+    string strong strong0 strong1 struct super supply0 supply1 sync_accept_on
+    sync_reject_on table tagged task this throughout time timeprecision timeunit
+    tran tranif0 tranif1 tri tri0 tri1 triand trior trireg type typedef union
+    unique unique0 unsigned until until_with untyped use uwire var vectored
+    virtual void wait wait_order wand weak weak0 weak1 while wildcard wire with
+    within wor xnor xor
+    """.split()
+)
+_SV_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*\Z")
+
+# The types an agent parameter may have (`parameters[].type`). The parameter is
+# declared in the HEADER of the agent's interface (`interface a_if #(parameter
+# <type> W = 8)`), outside the agent's package, so a bare typedef imported into
+# that package is not visible there. Accepted: what SystemVerilog can declare a
+# parameter with there and give an integer default — a built-in integral or real
+# type, an implicit one (`signed [7:0]`, `[7:0]`, nothing at all), or a type named
+# with its scope (`pkg::width_t`, `$unit::width_t`), each with packed ranges. What
+# a range holds is not read.
+_PT_DIMS = r"(?:\s*\[[^\[\];\"\n]+\])*"
+_PT_NAME = r"[a-zA-Z_][a-zA-Z0-9_$]*(?:\s*#\([^();]*\))?"
+_PARAM_TYPE_RE = re.compile(
+    r"(?:"
+    r"(?:byte|shortint|int|longint|integer|time)(?:\s+(?:signed|unsigned))?"
+    r"|shortreal|real|realtime"
+    rf"|(?:bit|logic|reg)(?:\s+(?:signed|unsigned))?{_PT_DIMS}"
+    rf"|(?:signed|unsigned)?{_PT_DIMS}"
+    rf"|(?P<scoped>(?:\$unit|{_PT_NAME})(?:\s*::\s*{_PT_NAME})+){_PT_DIMS}"
+    r")"
+)
 
 
-def _check_sv_identifier(name: str, what: str) -> None:
-    """Raise unless `name` is a legal, non-reserved SystemVerilog identifier."""
+def _param_type_ok(type_: str) -> bool:
+    """Can `type_` declare an agent parameter in the interface's header?"""
+    m = _PARAM_TYPE_RE.fullmatch(type_.strip())
+    if m is None:
+        return False
+    # a scope or a type cannot be named by a reserved word (`int::x`); what a
+    # class's `#(...)` holds is not read
+    scoped = re.sub(r"#\([^();]*\)", "", m.group("scoped") or "")
+    names = [n.strip() for n in scoped.split("::")] if scoped else []
+    return not any(n in _SV_KEYWORDS for n in names)
+
+
+def _check_sv_identifier(
+    name: str, what: str, *, keywords: frozenset[str] = _SV_KEYWORDS
+) -> None:
+    """Raise unless `name` is a legal, non-reserved SystemVerilog identifier.
+
+    `keywords` is the whole list for a name that is written as it is, and
+    `_SV_KEYWORDS_BASE` for one that only starts a generated name (see there)."""
     if not _SV_IDENT_RE.match(name):
         raise ValueError(
             f"{what} '{name}' is not a legal SystemVerilog identifier "
             f"(letters/digits/underscore, not starting with a digit)."
         )
-    if name in _SV_KEYWORDS:
+    if name in keywords:
         raise ValueError(
             f"{what} '{name}' is a SystemVerilog reserved word — choose another name."
+        )
+
+
+def _check_not_uvm(name: str, what: str, cls: str) -> None:
+    """`uvm` as the start of the generated class names gives UVM's own."""
+    if name == "uvm":
+        raise ValueError(
+            f"{what} 'uvm': the generated classes are named after it, and "
+            f"`{cls}` is UVM's own class — the generated one would be `class "
+            f"{cls} extends {cls}`. Choose another name."
+        )
+
+
+def _check_sv_prefix(name: str, what: str) -> None:
+    """Raise unless `name` can START a SystemVerilog identifier and file name.
+
+    For a name the generator only ever uses as a prefix (an agent's `a` gives
+    `a_driver`, `a_agnt`, `a_seq`, ...), so a reserved word is fine (`int_driver`
+    is legal), but a hyphen or a leading digit is not.
+    """
+    if not _SV_IDENT_RE.match(name):
+        raise ValueError(
+            f"{what} '{name}' is not a legal SystemVerilog identifier "
+            f"(letters/digits/underscore, not starting with a digit) — the "
+            f"generated class and file names start with it."
         )
 
 
@@ -318,6 +421,18 @@ class PortConfig(_SchemaModel):
     # SystemVerilog constraint expression for this field, emitted in a transaction
     # constraint block (e.g. "a != 0", "amt inside {[0:31]}", "a < b").
     constraint: str | None = None
+
+    @model_validator(mode="after")
+    def _check_name_width(self) -> PortConfig:
+        # A port is a signal of the interface and a field of the item, by its own
+        # name: `logic [7:0] 9dout;` or `logic input;` never compiles.
+        _check_sv_identifier(self.name, "port name")
+        # `width: 0` and `width: -3` used to generate a 1-bit port without a word.
+        if self.width < 1:
+            raise ValueError(
+                f"port '{self.name}': width must be >= 1 (got {self.width})."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_field_type(self) -> PortConfig:
@@ -672,6 +787,17 @@ class ParamConfig(_SchemaModel):
     @model_validator(mode="after")
     def _check(self) -> ParamConfig:
         _check_sv_identifier(self.name, "parameter name")
+        if not _param_type_ok(self.type):
+            raise ValueError(
+                f"parameter '{self.name}': type '{self.type}' is not a type the "
+                f"agent's interface can declare it with. Use a built-in type "
+                f"(int, integer, longint, shortint, byte, time, bit, logic, reg — "
+                f"with `signed` / `unsigned`, and for bit / logic / reg a range "
+                f"such as `logic [15:0]` —, real, shortreal, realtime), or name a "
+                f"type with its scope (`pkg::width_t`, `$unit::width_t`): the "
+                f"parameter is declared in the interface's header, where a type "
+                f"imported into the agent's package is not visible."
+            )
         return self
 
 
@@ -690,7 +816,8 @@ class InstanceConfig(_SchemaModel):
 
     @model_validator(mode="after")
     def _check(self) -> InstanceConfig:
-        _check_sv_identifier(self.name, "instance name")
+        # only ever a prefix (`io8_agnt`, `io8_cfg`, `io8_if_inst`, `<dut>_io8_…`)
+        _check_sv_identifier(self.name, "instance name", keywords=_SV_KEYWORDS_BASE)
         return self
 
 
@@ -1114,6 +1241,61 @@ class AgentConfig(_SchemaModel):
         if " " in v:
             raise ValueError(f"Name '{v}' must not contain spaces.")
         return v
+
+    @model_validator(mode="after")
+    def _check_names(self) -> AgentConfig:
+        """The agent's names are SystemVerilog names: up to 1.8.0 only spaces were
+        refused, and `my-agent` generated `class my-agent_driver`."""
+        # the agent's name only ever starts a name (`<agent>_driver`, ...)
+        _check_sv_prefix(self.name, "agent name")
+        _check_not_uvm(self.name, "agent name", "uvm_agent")
+        # the interface and the item are declared by these very names
+        _check_sv_identifier(self.interface, f"agent '{self.name}': interface name")
+        _check_sv_identifier(
+            self.sequence_item, f"agent '{self.name}': sequence_item name"
+        )
+        return self
+
+    @model_validator(mode="after")
+    def _check_port_names(self) -> AgentConfig:
+        """A port name is declared once in the interface and once in the item.
+
+        Twice in ONE list here; a name in both `inputs` and `outputs` is the
+        older rule below (`validate_ports`), whose advice is another one — two
+        names, not one entry."""
+        for kind, ports in (
+            ("inputs", self.input_ports),
+            ("outputs", self.output_ports),
+            ("inouts", self.inout_ports),
+        ):
+            names = [p.name for p in ports]
+            for n in names:
+                if names.count(n) > 1:
+                    raise ValueError(
+                        f"agent '{self.name}': port '{n}' is declared twice in "
+                        f"`{kind}` — the interface and the sequence item would "
+                        f"declare it twice. Keep one entry."
+                    )
+        # Every agent interface takes its clock as the port `clk` (`interface
+        # a_if (input clk, ...)`), whatever the clock domain is called, and names
+        # its clocking block `cb1`: a signal of either name is a second
+        # declaration of it.
+        for p in self.input_ports + self.output_ports + self.inout_ports:
+            if p.name == "clk":
+                raise ValueError(
+                    f"agent '{self.name}': a port named 'clk' — the agent's "
+                    f"interface already takes its clock as the port `clk`, so the "
+                    f"interface would declare it twice. The testbench top connects "
+                    f"the clock to every agent; remove the port."
+                )
+            if p.name == "cb1":
+                raise ValueError(
+                    f"agent '{self.name}': a port named 'cb1' — the agent's "
+                    f"interface names its clocking block `cb1`, so the interface "
+                    f"would declare the name twice. The generated bench cannot "
+                    f"carry a signal of that name."
+                )
+        return self
 
     @model_validator(mode="after")
     def _check_inouts(self) -> AgentConfig:
@@ -1633,8 +1815,11 @@ class DutConfig(_SchemaModel):
     def _check_name(cls, v: str) -> str:
         # dut.name is the DUT module name AND the prefix for the bench-level class
         # names (<dut>_env, <dut>_scoreboard, <dut>_vseq, ...), so it must be a
-        # legal SV identifier.
-        _check_sv_identifier(v, "dut name")
+        # legal SV identifier. Where it IS a module name — a bench that
+        # instantiates its DUT — `ProjectConfig._check_dut_module_name` asks the
+        # whole reserved-word list of it; a subsystem top and a selftest only ever
+        # use it as a prefix.
+        _check_sv_identifier(v, "dut name", keywords=_SV_KEYWORDS_BASE)
         return v
 
     # Opt-in: the reset is driven EXTERNALLY (by a top-level reset generator),
@@ -1665,7 +1850,10 @@ class DutConfig(_SchemaModel):
     @classmethod
     def _check_unverified_ports(cls, v: list[str]) -> list[str]:
         for p in v:
-            _check_sv_identifier(p, "unverified_ports entry")
+            # never written into the bench (a waiver of a port that is left alone)
+            _check_sv_identifier(
+                p, "unverified_ports entry", keywords=_SV_KEYWORDS_BASE
+            )
         dupes = sorted({p for p in v if v.count(p) > 1})
         if dupes:
             raise ValueError(f"unverified_ports has duplicate entries: {dupes}.")
@@ -1795,6 +1983,9 @@ class TestConfig(_SchemaModel):
     def no_spaces(cls, v: str) -> str:
         if " " in v:
             raise ValueError(f"Test name '{v}' must not contain spaces.")
+        # the test's class is declared by this very name (`class my-test` used to
+        # be generated)
+        _check_sv_identifier(v, "test name")
         return v
 
     @model_validator(mode="after")
@@ -2258,6 +2449,19 @@ class AnalysisConfig(_SchemaModel):
                 data = {**data, "coverage": names, "coverage_models": models}
         return data
 
+    @model_validator(mode="after")
+    def _check_coverage_unique(self) -> AnalysisConfig:
+        # one collector per agent: `coverage: [a, a]` declared and created
+        # `a_cov_h` twice in the env
+        for n in self.coverage:
+            if self.coverage.count(n) > 1:
+                raise ValueError(
+                    f"analysis.coverage names agent '{n}' twice — an agent has one "
+                    f"coverage collector. Keep one entry (a rich entry's coverpoints "
+                    f"go in that one entry)."
+                )
+        return self
+
 
 class RegisterModelConfig(_SchemaModel):
     """Opt-in front-door register-model (RAL) integration (C4a).
@@ -2355,6 +2559,19 @@ class ProjectMeta(_SchemaModel):
     # genuinely must share a spec/DUT package.
     imports: list[str] = Field(default_factory=list)
 
+    @field_validator("imports")
+    @classmethod
+    def _check_imports(cls, v: list[str]) -> list[str]:
+        # each entry is rendered `import <entry>::*;`
+        for pkg in v:
+            if isinstance(pkg, str) and pkg.endswith("::*"):
+                raise ValueError(
+                    f"project.imports entry '{pkg}': write the package name only "
+                    f"('{pkg[:-3]}') — it is imported as `import {pkg[:-3]}::*;`."
+                )
+            _check_sv_identifier(pkg, "project.imports entry (a package name)")
+        return v
+
 
 class SubenvConfig(_SchemaModel):
     """H1 — one child block environment composed into a subsystem (top) bench.
@@ -2397,7 +2614,10 @@ class SubenvConfig(_SchemaModel):
     def _check(self) -> SubenvConfig:
         _check_sv_identifier(self.name, "subenv name")
         if isinstance(self.namespace, str):
-            _check_sv_identifier(self.namespace, "subenv namespace prefix")
+            # only ever a prefix of the block's own names
+            _check_sv_identifier(
+                self.namespace, "subenv namespace prefix", keywords=_SV_KEYWORDS_BASE
+            )
         return self
 
 
@@ -2696,6 +2916,10 @@ class ProbeConfig(_SchemaModel):
     @model_validator(mode="after")
     def _check_probe(self) -> ProbeConfig:
         _check_sv_identifier(self.name, f"probe '{self.name}'")
+        if self.width < 1:
+            raise ValueError(
+                f"probe '{self.name}': width must be >= 1 (got {self.width})."
+            )
         if not self.path.strip():
             raise ValueError(
                 f"probe '{self.name}': `path` must be a non-empty hierarchical "
@@ -3308,6 +3532,20 @@ class ProjectConfig(_SchemaModel):
     @model_validator(mode="after")
     def _validate_count_parameter(self) -> ProjectConfig:
         self._check_count_parameter()
+        return self
+
+    @model_validator(mode="after")
+    def _check_dut_module_name(self) -> ProjectConfig:
+        """A bench that instantiates its DUT writes `dut.name` as it is (`module
+        <dut>` in the stub, `<dut> dut_inst (...)` in the top), so there the whole
+        reserved-word list applies. A subsystem top and a selftest have no DUT
+        module of that name (`<dut>_env`, `<dut>_test_pkg` only) and keep the
+        list `DutConfig` checks."""
+        if self.kind == "bench" and not self.subenvs:
+            _check_sv_identifier(self.dut.name, "dut name")
+        # every kind with an environment names it `<dut>_env`
+        if self.kind != "vip":
+            _check_not_uvm(self.dut.name, "dut name", "uvm_env")
         return self
 
     def _check_count_parameter(self) -> None:
@@ -4967,17 +5205,12 @@ class ProjectConfig(_SchemaModel):
                     f"seeds is the per-test seed count in the regression matrix and "
                     f"renders nothing without one."
                 )
-        seen_cov: set[str] = set()
         for cm in self.coverage_models:
             if cm.agent not in agent_name_set:
                 raise ValueError(
                     f"coverage_models references unknown agent '{cm.agent}'."
                 )
-            if cm.agent in seen_cov:
-                raise ValueError(
-                    f"coverage_models: duplicate model for agent '{cm.agent}'."
-                )
-            seen_cov.add(cm.agent)
+            # (two entries for one agent are refused by AnalysisConfig, bare or rich)
             # (No orphan wall needed since the analysis fold: a rich coverage
             # entry IS its own routing, so an unwired model is unrepresentable.)
             agent = next(a for a in self.agents if a.name == cm.agent)
@@ -5462,10 +5695,48 @@ class ProjectConfig(_SchemaModel):
         cluster loaded as a child: `auto_virtual_sequences: false` in a cluster's
         config made its PARENT fail to load, over a test that is never generated."""
         self._check_enum_value_names()
+        self._check_passive_reset()
         if self.subenvs:
             self._check_subsystem_top()
         # last: a subsystem's own refusals above say more about the same clash
         self._check_one_file_per_definition()
+
+    def _check_passive_reset(self) -> None:
+        """A bench whose agents are all passive drives nothing — an agent-driven
+        reset included. Its tests used to start a sequence on a passive agent's
+        null sequencer (which UVM reports as a fatal error at the first item — read
+        in its source, not simulated); now that they wait instead, a reset that is
+        one of an agent's ports would leave the DUT unreset through a run that
+        ends green. Asked of the generated bench only: the same block composed in
+        a subsystem may take that port from another block."""
+        if self.kind != "bench" or self.subenvs or not self.passive_only:
+            return
+        d = self.dut
+        if not d.reset or d.external_reset or d.combinational or self.resets:
+            return
+        owner = next(
+            (
+                a
+                for a in self.agents
+                if a.reset_port or any(p.name == d.reset for _, p in a.all_ports)
+            ),
+            None,
+        )
+        if owner is None:
+            return
+        port = owner.reset_port or d.reset
+        remove = (
+            f"Remove `reset_port` and the port '{port}' from the agent"
+            if owner.reset_port
+            else f"Remove '{port}' from the agent's ports"
+        )
+        raise ValueError(
+            f"the DUT's reset is driven by nobody: '{port}' is a port of agent "
+            f"'{owner.name}', and every agent of this bench is passive — a passive "
+            f"agent has no driver, so the port would float through every test. "
+            f"{remove} (the testbench top then generates the reset), or make the "
+            f"agent that should drive it active."
+        )
 
     def _check_subsystem_top(self) -> None:
         """What `_check_as_top` asks of a subsystem top only."""
@@ -5816,6 +6087,26 @@ class ProjectConfig(_SchemaModel):
         """No TB-initiated stimulus at all: the DUT is the initiator and the reactive
         agent(s) merely serve it (a CPU fetching from a memory model, say)."""
         return bool(self.active_agents) and not self.stimulus_agents
+
+    @property
+    def passive_only(self) -> bool:
+        """Every agent is passive: nothing drives the DUT's inputs from the bench
+        (a DUT that runs by itself, observed). Its tests start no sequence — a
+        passive agent creates no sequencer, and up to 1.8.0 the generated test
+        started the first agent's sequence on that null handle — and wait, as a
+        reactive bench's do. Kept apart from `responder_only`, which other rules
+        read (`per_test_items`): only the tests' `run_phase` knows this one."""
+        return bool(self.agents) and not self.active_agents
+
+    @property
+    def primary_cfg_field(self) -> str:
+        """The env-config field that holds the primary agent's virtual interface —
+        where a test that only waits counts clock edges. `<agent>_cfg`, or the
+        first instance's when the agent is instantiated more than once
+        (`replicas` / `instances`: the env config then has `<instance>_cfg` only)."""
+        ag = self.primary_agent
+        views = [iv for iv in self.instance_views if iv.agent is ag]
+        return views[0].cfg_field if views else f"{ag.name}_cfg"
 
     @property
     def active_agents(self) -> list[AgentConfig]:

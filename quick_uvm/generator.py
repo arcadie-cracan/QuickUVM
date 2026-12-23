@@ -511,6 +511,9 @@ class Generator:
             # sequence, so the test must not start stimulus there. `responder_only`
             # means no TB-initiated stimulus at all (the DUT initiates).
             "responder_only": cfg.responder_only,
+            # every agent passive: the tests wait too, and say so
+            "passive_only": cfg.passive_only,
+            "primary_cfg_field": cfg.primary_cfg_field if cfg.agents else None,
             # #132 — each test's `num_items` through the config DB (False =>
             # byte-identical: every test sends the same count)
             "per_test_items": cfg.per_test_items,
