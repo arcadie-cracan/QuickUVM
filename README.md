@@ -137,6 +137,9 @@ clock:
   period: 10
   unit: ns
   drive_offset_pct: 20
+  # name: core_clk     # the clock NET of tb_top (default `clk`). The DUT's port
+                       # is dut.clock above: `.clk(core_clk)`. (With a LIST of
+                       # clocks or resets the name is the DUT's port too.)
 
 # Reset config mirrors clock: a MAPPING for the single reset, or a LIST of
 # domains (multi-reset). dut.reset above is just the PORT name, like dut.clock.
@@ -168,10 +171,13 @@ agents:
         - name: dout
           width: 16
           randomize: false
+        # - {name: irq_n, pullup: true}   # a line the DUT pulls low or RELEASES:
+                                          # reads 1 when nobody drives it
 
 tests:
   - name: test_rand
-    num_items: 100
+    num_items: 100   # items of the default sequences. A test that selects a library
+                     # sequence says `sequence: {agent:, name:, count:}` instead
 
 # Optional — declarative analysis routing (multi-agent). When omitted, a single
 # scoreboard + coverage collector are wired to the first agent (legacy behaviour).

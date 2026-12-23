@@ -11,7 +11,7 @@ module {{ top_name }};
   import uvm_pkg::*;
   import {{ dut.name }}_test_pkg::*;
 {% if multi_domain %}
-{# The shared cadence `clk`: the combinational leaves sit on it, and so does every
+{# The shared cadence (`clk`, or the top's `clock.name`): the combinational leaves sit on it, and so does every
    BOUNDARY agent's interface (H2) — a subsystem top is a combinational shell and
    has no clock of its own to give them. Declared for either: with every leaf
    clocked and boundary agents present it used to be declared for neither, and
@@ -19,7 +19,7 @@ module {{ top_name }};
    agent that names a `block` runs on that block's clock instead (#145):
    `shared_clk` is computed by the generator. #}
 
-  // M1 — a clock (and reset) net per CLOCKED leaf; combinational leaves share `clk`.
+  // M1 — a clock (and reset) net per CLOCKED leaf; combinational leaves share `{{ clock.name }}`.
 {% for lv in leaf_views %}
 {% if lv.clocked %}
   logic {{ lv.clock_net }};
@@ -29,7 +29,7 @@ module {{ top_name }};
 {% endif %}
 {% endfor %}
 {% if shared_clk %}
-  logic clk;
+  logic {{ clock.name }};
 {% endif %}
 
   // One clock generator per clocked leaf (+ the shared cadence for combinational leaves)
@@ -39,7 +39,7 @@ module {{ top_name }};
 {% endif %}
 {% endfor %}
 {% if shared_clk %}
-  clkgen ck (clk);
+  clkgen {{ 'ck' if clock.name == 'clk' else 'ck_' ~ clock.name }} ({{ clock.name }});
 {% endif %}
 {% for lv in leaf_views %}
 {% if lv.clocked and lv.reset_net %}
@@ -58,15 +58,15 @@ module {{ top_name }};
 {% endfor %}
 {% else %}
 
-  logic clk;
+  logic {{ clock.name }};
 
   // Instantiate clock generator
-  clkgen ck (clk);
+  clkgen {{ 'ck' if clock.name == 'clk' else 'ck_' ~ clock.name }} ({{ clock.name }});
 {% endif %}
 
 {% if boundary_reset %}
   // #145 — the reset of the boundary agents that name no `block`: held until every
-  // clocked block is out of its own reset, then released on an edge of `clk` (the
+  // clocked block is out of its own reset, then released on an edge of `{{ clock.name }}` (the
   // next one, or one that falls in the same time step), so that their stimulus
   // does not start while the blocks are still in reset.
   logic {{ boundary_reset.name }};
@@ -75,9 +75,9 @@ module {{ top_name }};
     {{ boundary_reset.name }} = 1'b0;   // assert
 {% if boundary_reset_waits %}
     wait ({% for net, level in boundary_reset_waits %}{{ net }} === 1'b{{ level }}{% if not loop.last %} && {% endif %}{% endfor %});
-    @(posedge clk);
+    @(posedge {{ clock.name }});
 {% else %}
-    repeat (5) @(posedge clk);
+    repeat (5) @(posedge {{ clock.name }});
 {% endif %}
     {{ boundary_reset.name }} = 1'b1;   // deassert
   end
@@ -97,7 +97,7 @@ module {{ top_name }};
 {% if lv.clocked %}
   {{ agent.interface }}{{ agent.param_args_values }} {{ lv.pathname }}_{{ agent.interface }}_inst (.clk({{ lv.clock_net }}){% if lv.reset_net %}, .{{ lv.reset_port }}({{ lv.reset_net }}){% endif %});
 {% else %}
-  {{ agent.interface }}{{ agent.param_args_values }} {{ lv.pathname }}_{{ agent.interface }}_inst (clk);
+  {{ agent.interface }}{{ agent.param_args_values }} {{ lv.pathname }}_{{ agent.interface }}_inst ({{ clock.name }});
 {% endif %}
 {% endfor %}
 {% endfor %}

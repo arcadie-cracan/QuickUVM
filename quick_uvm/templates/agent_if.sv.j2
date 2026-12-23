@@ -14,7 +14,14 @@
 interface {{ agent.interface }}{{ agent.param_decl }} (input clk{% if agent_reset %}, input {{ agent_reset.name }}{% endif %});
   // Generated signals from config
 {% for port in agent.output_ports %}
+{% if port.pullup %}
+  // A net, not a variable: the DUT may RELEASE this line, and the weak driver makes it
+  // read 1 then (it loses to any real driver). Drive it with a continuous `assign` only.
+  wire  {{ port.sv_span }}{{ port.name }};
+  assign (weak1, weak0) {{ port.name }} = '1;
+{% else %}
   logic {{ port.sv_span }}{{ port.name }};
+{% endif %}
 {% endfor %}
 {% for port in agent.input_ports %}
   logic {{ port.sv_span }}{{ port.name }};
