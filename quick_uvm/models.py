@@ -396,8 +396,8 @@ class PortConfig(_SchemaModel):
     # driving a 1 IS releasing.
     # The generated interface emits
     #     assign <n> = (<n>_oe && !<n>_o) ? 1'b0 : 1'bz;
-    # Requires width 1 (per-bit open-drain on a vector is a generate loop and nobody
-    # has needed it); a plain tri-state bus (open_drain: false) drives both levels.
+    # per bit under `width_param`; a fixed `width` must be 1 (one port per line). A
+    # plain tri-state bus (open_drain: false) drives both levels.
     open_drain: bool = False
     # A line with no driver floats, which silently poisons every sample. A pullup is
     # what makes it read as 1 when everyone has released it. On an `inouts` port, or
@@ -549,6 +549,19 @@ class PortConfig(_SchemaModel):
             return f"[{self.width_param}-1:0] "
         w = self.bit_width
         return f"[{w - 1}:0] " if w > 1 else ""
+
+    @property
+    def lanes(self) -> int | str:
+        """How many wires the port is, as SystemVerilog writes it: `bit_width`, or the
+        parameter's name — a parameterized port has no number here, and `bit_width`
+        answers 1 for it."""
+        return self.width_param or self.bit_width
+
+    def sv_value(self, value: int) -> str:
+        """`value` as a literal of the port's width: ``8'd5``, ``W'(64'd5)``."""
+        if self.width_param:
+            return f"{self.width_param}'({max(64, value.bit_length())}'d{value})"
+        return f"{self.bit_width}'d{value}"
 
     @property
     def sv_type(self) -> str:
@@ -1372,8 +1385,7 @@ class AgentConfig(_SchemaModel):
             if p.open_drain and p.bit_width != 1:
                 raise ValueError(
                     f"agent '{self.name}': open_drain port '{p.name}' must be 1 bit "
-                    f"(got {p.bit_width}). Per-bit open-drain on a vector needs a "
-                    f"generate loop; declare one port per line."
+                    f"(got {p.bit_width}): declare one port per line."
                 )
             if p.open_drain and not p.pullup:
                 raise ValueError(
@@ -1550,10 +1562,11 @@ class AgentConfig(_SchemaModel):
                     f"agent's DRIVEN ports (its `inputs` — what it drives at the DUT). "
                     f"Driven ports: {sorted(driven)}."
                 )
-            if not 0 <= val < (1 << p.bit_width):
+            # (a parameterized width has no number here: `_check_idle_widths`)
+            if val < 0 or not (p.width_param or val < (1 << p.bit_width)):
                 raise ValueError(
                     f"agent '{self.name}': idle value {val} for port '{name}' does not "
-                    f"fit its {p.bit_width}-bit width."
+                    f"fit its {p.lanes}-bit width."
                 )
 
         # PIPELINED — reorder_by names the sampled ID field the per-queue buckets use.
@@ -1678,6 +1691,8 @@ class AgentConfig(_SchemaModel):
         port_names = {p.name for p in self.input_ports} | {
             p.name for p in self.output_ports
         }
+        for p in self.inout_ports:  # three members each
+            port_names |= {p.name, f"{p.name}_o", f"{p.name}_oe"}
         fseen: set[str] = set()
         for f in self.fields:
             if f.name in port_names:
@@ -1783,7 +1798,7 @@ class AgentConfig(_SchemaModel):
                 f"agent '{self.name}': a parameter named 'count' — every sequence "
                 f"of its library has a member of that name. Rename the parameter."
             )
-        for p in self.input_ports + self.output_ports:
+        for p in self.input_ports + self.output_ports + self.inout_ports:
             if p.width_param is not None and p.width_param not in pnames:
                 raise ValueError(
                     f"agent '{self.name}': port '{p.name}' width_param "
@@ -5900,11 +5915,28 @@ class ProjectConfig(_SchemaModel):
         self._check_enum_value_names()
         self._check_passive_reset()
         self._check_num_items_read()
+        self._check_idle_widths()
         if self.subenvs:
             self._check_subsystem_top()
         self._check_clock_net_name()
         # last: a subsystem's own refusals above say more about the same clash
         self._check_one_file_per_definition()
+
+    def _check_idle_widths(self) -> None:
+        """An `idle` value has to fit a port whose width is a parameter — the value the
+        parameter has in THIS bench: its default, or what a subsystem's `params` sets.
+        Asked here because a block's own file does not know the second."""
+        for a in _all_descendant_agents(self):
+            widths = {q.name: q.default for q in a.parameters}
+            for name, val in a.idle.items():
+                par = a.driven_fields[name].width_param
+                if not par or widths[par] < 1 or val.bit_length() <= widths[par]:
+                    continue
+                raise ValueError(
+                    f"agent '{a.name}': idle value {val} for port '{name}' does not "
+                    f"fit its {widths[par]}-bit width "
+                    f"(`{par}` is {widths[par]} in this bench)."
+                )
 
     def _check_clock_net_name(self) -> None:
         """A single clock's `name` is a net of tb_top: refused when the top declares

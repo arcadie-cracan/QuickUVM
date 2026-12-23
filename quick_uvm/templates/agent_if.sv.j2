@@ -35,7 +35,7 @@ interface {{ agent.interface }}{{ agent.param_decl }} (input clk{% if agent_rese
   wire  {{ port.sv_span }}{{ port.name }};        // the RESOLVED line (what everyone sees)
   logic {{ port.sv_span }}{{ port.name }}_o;      // what WE drive
   logic {{ port.sv_span }}{{ port.name }}_oe;     // ...and whether we drive at all
-{% if port.bit_width == 1 %}
+{% if port.lanes == 1 %}
 {% if port.open_drain %}
   // OPEN-DRAIN: a driver may only pull LOW or release — it can never drive high. So
   // driving a 1 IS releasing, which is why the wired-AND works.
@@ -48,11 +48,13 @@ interface {{ agent.interface }}{{ agent.param_decl }} (input clk{% if agent_rese
   // would make a shared bus unusable: on standard SPI the host drives sd[0] while the
   // device drives sd[1] AT THE SAME INSTANT, so the two lanes must be released and
   // driven separately. A scalar enable can only say "all" or "none".
-  for (genvar i = 0; i < {{ port.bit_width }}; i++) begin : g_{{ port.name }}_lane
+{# not a name the loop would hide: the port's, or its width's #}
+{% set g = ['i', 'lane_i', 'lane_j'] | reject('in', [port.name, port.lanes]) | first %}
+  for (genvar {{ g }} = 0; {{ g }} < {{ port.lanes }}; {{ g }}++) begin : g_{{ port.name }}_lane
 {% if port.open_drain %}
-    assign {{ port.name }}[i] = ({{ port.name }}_oe[i] && !{{ port.name }}_o[i]) ? 1'b0 : 1'bz;
+    assign {{ port.name }}[{{ g }}] = ({{ port.name }}_oe[{{ g }}] && !{{ port.name }}_o[{{ g }}]) ? 1'b0 : 1'bz;
 {% else %}
-    assign {{ port.name }}[i] = {{ port.name }}_oe[i] ? {{ port.name }}_o[i] : 1'bz;
+    assign {{ port.name }}[{{ g }}] = {{ port.name }}_oe[{{ g }}] ? {{ port.name }}_o[{{ g }}] : 1'bz;
 {% endif %}
   end
 {% endif %}

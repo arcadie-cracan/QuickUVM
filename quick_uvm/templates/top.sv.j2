@@ -161,7 +161,7 @@ module {{ top_name }};
 {% for port in inst.agent.output_ports %}
     .{{ port.name }}({{ inst.if_inst }}.{{ port.name }}),
 {% endfor %}
-{% for port in inst.agent.input_ports %}
+{% for port in inst.agent.input_ports + inst.agent.inout_ports %}
     .{{ port.name }}({{ inst.if_inst }}.{{ port.name }}),
 {% endfor %}
     .{{ dut.clock }}({{ clock.name }}){% if dut.reset %},
