@@ -109,8 +109,13 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
   //   <n>_oe  whether we drive     (rand) — releasing is a first-class choice
   //   <n>     the RESOLVED line    (sampled; never what we drove)
 {% for port in agent.inout_ports %}
+{% if port.randomize %}
   rand bit {{ port.sv_span }}{{ port.name }}_o;
   rand bit {{ port.sv_span }}{{ port.name }}_oe;
+{% else %}
+       bit {{ port.sv_span }}{{ port.name }}_o;    // `randomize: false`: a sequence sets
+       bit {{ port.sv_span }}{{ port.name }}_oe;   // both; until then the line is released
+{% endif %}
        logic {{ port.sv_span }}{{ port.name }};
 {% endfor %}
 {% endif %}
@@ -122,7 +127,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
   {{ _rand }}{{ fld.sv_element_type }} {{ fld.name }}{{ fld.sv_decl_suffix }};
 {% endfor %}
 {% endif %}
-{% set constrained = agent.input_ports | selectattr('randomize') | selectattr('constraint') | list %}
+{% set constrained = (agent.input_ports + agent.inout_ports) | selectattr('randomize') | selectattr('constraint') | list %}
 {% if constrained %}
 
   constraint qcfg_c {
@@ -155,6 +160,12 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% for port in agent.input_ports %}
 {% if port.randomize and not port.rand_mode %}
     {{ port.name }}.rand_mode(0);   // off by default; re-enable: {{ port.name }}.rand_mode(1)
+{% endif %}
+{% endfor %}
+{% for port in agent.inout_ports %}
+{% if port.randomize and not port.rand_mode %}
+    {{ port.name }}_o.rand_mode(0);    // off by default: the line stays released
+    {{ port.name }}_oe.rand_mode(0);   // re-enable: {{ port.name }}_oe.rand_mode(1)
 {% endif %}
 {% endfor %}
   endfunction

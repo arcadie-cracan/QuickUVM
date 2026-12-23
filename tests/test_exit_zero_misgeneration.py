@@ -719,10 +719,13 @@ def test_one_agents_enums_meet_in_either_layout(tmp_path, layout):
     assert "layout: packaged" not in msg
 
 
-def test_an_inouts_enum_is_no_typedef(tmp_path):
+def test_an_inouts_enum_is_refused_for_what_it_is(tmp_path):
+    """It gave no typedef, so its value names clashed with nothing; the key itself
+    did nothing, and is refused for that — not as a name declared twice."""
     b = _agent("b", inouts=[{"name": "bz", "width": 4, "enum": _E}])
-    out = _gen(tmp_path, agents=[_enum_in("a"), b])
-    assert "typedef enum" not in (out / "b_item.svh").read_text("utf-8")
+    with pytest.raises(ValueError, match="inout port 'bz' sets `enum`") as exc:
+        _load(tmp_path, agents=[_enum_in("a"), b])
+    assert "declared twice" not in str(exc.value)
 
 
 def test_distinct_enum_value_names_are_accepted(tmp_path):

@@ -382,25 +382,26 @@ class PortConfig(_SchemaModel):
     # C3 — parameterized width: this scalar port's width is the named agent parameter
     # (e.g. width_param: W -> `logic [W-1:0]`). Scalar only (no enum/struct/packed).
     width_param: str | None = None
-    randomize: bool = True  # only meaningful for input ports
+    randomize: bool = True  # inputs, and an inout's `<n>_o` / `<n>_oe`
     # S1 — rand_mode: when false the field is still declared `rand` (so it CAN be
     # randomized) but its rand_mode is disabled by default in the transaction's
     # new() — it holds its value through randomize() until a sequence/test re-enables
-    # it via `tr.<field>.rand_mode(1)`. Only meaningful on a rand input port (a
+    # it via `tr.<field>.rand_mode(1)`. Only on a rand input or inout (a
     # per-field constraint on it is rejected). NOTE: while disabled the field is a
     # fixed state value, so a transaction-level `constraints:` entry referencing it
     # solves against that held value. (No equivalent on the var-length `fields:` yet.)
     rand_mode: bool = True
-    # --- Bidirectional (`inouts`) ports only ---------------------------------------
-    # OPEN-DRAIN (I2C SDA/SCL, SMBus, any wired-AND bus): a driver may only pull the
-    # line LOW or RELEASE it — it can never drive high. So driving a 1 IS releasing.
+    # OPEN-DRAIN, on `inouts` only (I2C SDA/SCL, SMBus, any wired-AND bus): a
+    # driver may only pull the line LOW or RELEASE it — it can never drive high. So
+    # driving a 1 IS releasing.
     # The generated interface emits
     #     assign <n> = (<n>_oe && !<n>_o) ? 1'b0 : 1'bz;
     # Requires width 1 (per-bit open-drain on a vector is a generate loop and nobody
     # has needed it); a plain tri-state bus (open_drain: false) drives both levels.
     open_drain: bool = False
-    # A bus with no driver floats to X, which silently poisons every sample. A pullup
-    # is what makes an open-drain line read as 1 when everyone has released it.
+    # A line with no driver floats, which silently poisons every sample. A pullup is
+    # what makes it read as 1 when everyone has released it. On an `inouts` port, or
+    # on an `outputs` port the DUT may release (an interrupt line, say).
     pullup: bool = False
     # S1 — typed fields + constraints (all opt-in; a plain field is byte-identical).
     # BLACK BOX by default: declare named values and QuickUVM generates the
@@ -419,7 +420,8 @@ class PortConfig(_SchemaModel):
     packed_dims: list[int] | None = None
     struct: list[StructMember] | None = None
     # SystemVerilog constraint expression for this field, emitted in a transaction
-    # constraint block (e.g. "a != 0", "amt inside {[0:31]}", "a < b").
+    # constraint block (e.g. "a != 0", "amt inside {[0:31]}", "a < b"). On an inout
+    # port: over `<n>_o` (what we drive) and `<n>_oe` (whether we do).
     constraint: str | None = None
 
     @model_validator(mode="after")
@@ -640,6 +642,28 @@ class FieldConfig(_SchemaModel):
                 f"field '{self.name}': max_size ({self.max_size}) must be >= "
                 f"{floor} (max of 1 and min_size)."
             )
+        if (self.min_size, self.max_size) != (0, 64) and not (
+            self.bound_size and self.randomize
+        ):
+            size = f"{self.name}.size()"
+            bound = (
+                f"{size} <= {self.max_size}"
+                if self.min_size == 0
+                else f"{size} >= {self.min_size}"
+                if self.max_size == 64
+                else f"{size} inside {{[{self.min_size}:{self.max_size}]}}"
+            )
+            why = "bound_size: false" if self.randomize else "randomize: false"
+            raise ValueError(
+                f"field '{self.name}': min_size/max_size are the automatic size "
+                f"bound, and `{why}` turns it off — they would do nothing. "
+                + (
+                    f"Drop `bound_size: false`, or write the bound in the agent's "
+                    f"`constraints:` (`{bound}`)."
+                    if self.randomize
+                    else "Drop them: whoever fills the field sets its size."
+                )
+            )
         return self
 
     @property
@@ -713,6 +737,12 @@ class SequenceConfig(_SchemaModel):
             )
         if self.count < 1:
             raise ValueError(f"sequence '{self.name}': count must be >= 1.")
+        if self.kind == "nested" and self.count != 100:
+            raise ValueError(
+                f"sequence '{self.name}': a nested sequence runs its steps once and "
+                f"has no item count — `count: {self.count}` would do nothing. Set "
+                f"count on its steps, or repeat them in `steps`."
+            )
         return self
 
 
@@ -1300,8 +1330,40 @@ class AgentConfig(_SchemaModel):
     @model_validator(mode="after")
     def _check_inouts(self) -> AgentConfig:
         """Fail-closed rules for bidirectional (`inout`) ports."""
+        for kind, ports in (("input", self.input_ports), ("output", self.output_ports)):
+            for p in ports:
+                if p.open_drain:
+                    raise ValueError(
+                        f"agent '{self.name}': {kind} port '{p.name}' sets "
+                        f"`open_drain`, which says how the BENCH drives a shared line "
+                        f"— it has no effect on an {kind}. "
+                        + (
+                            "The DUT alone drives this one: for a line it pulls low "
+                            "or releases, set `pullup: true` and drop `open_drain`."
+                            if kind == "output"
+                            else "If the DUT also drives the line, declare it under "
+                            "`inouts`; if the bench alone does, drop the key."
+                        )
+                    )
+        for p in self.input_ports:
+            if p.pullup:
+                raise ValueError(
+                    f"agent '{self.name}': input port '{p.name}' sets `pullup`, but "
+                    f"an input of the DUT is driven at all times — it is never "
+                    f"released. "
+                    f"If the DUT also drives the line, declare it under `inouts`; "
+                    f"otherwise drop the key."
+                )
         uni = {p.name for p in self.input_ports} | {p.name for p in self.output_ports}
         for p in self.inout_ports:
+            typed = "enum" if p.enum else "type" if p.type else "struct"
+            if p.enum or p.type or p.struct:
+                raise ValueError(
+                    f"agent '{self.name}': inout port '{p.name}' sets `{typed}`, "
+                    f"which is not supported on a shared line: the item carries what "
+                    f"we drive, whether we drive it and the resolved line, and the "
+                    f"line can read z or x. Declare it with `width: {p.bit_width}`."
+                )
             if p.name in uni:
                 raise ValueError(
                     f"agent '{self.name}': inout port '{p.name}' also appears in "
@@ -1559,24 +1621,45 @@ class AgentConfig(_SchemaModel):
                     f"outputs are sampled (non-rand) — rand_mode only applies to rand "
                     f"input ports."
                 )
-        for p in self.input_ports:
+        for kind, p in [("input", q) for q in self.input_ports] + [
+            ("inout", q) for q in self.inout_ports
+        ]:
             if p.constraint and not p.randomize:
                 raise ValueError(
-                    f"agent '{self.name}': input port '{p.name}' has a constraint but "
+                    f"agent '{self.name}': {kind} port '{p.name}' has a constraint but "
                     f"randomize=false (non-rand). Set randomize=true or drop it."
                 )
             if not p.rand_mode and not p.randomize:
                 raise ValueError(
-                    f"agent '{self.name}': input port '{p.name}' sets rand_mode=false "
+                    f"agent '{self.name}': {kind} port '{p.name}' sets rand_mode=false "
                     f"with randomize=false — a non-rand field has no rand_mode. Set "
                     f"randomize=true (rand, but disabled by default) or drop rand_mode."
                 )
             if p.constraint and not p.rand_mode:
                 raise ValueError(
-                    f"agent '{self.name}': input port '{p.name}' has both a constraint "
-                    f"and rand_mode=false — the field is held at its default, so the "
-                    f"constraint is checked against that fixed value and may make "
+                    f"agent '{self.name}': {kind} port '{p.name}' has both a "
+                    f"constraint and rand_mode=false — the field is held at its "
+                    f"default, so the constraint is checked against that fixed "
+                    f"value and may make "
                     f"randomize() fail. Drop the constraint or set rand_mode=true."
+                )
+        for p in self.inout_ports:
+            # the resolved line is sampled, never random: in a constraint it is a
+            # state value, x until the first sample
+            code = re.sub(
+                r"/\*.*?\*/|//[^\n]*"  # comments
+                r"|'[sS]?[bodhBODH]\s*[0-9a-fA-FxXzZ?_]+"  # 1'd0 names no `d0`
+                r"|\$bits\s*\([^)]*\)",  # a width, not a sample
+                " ",
+                p.constraint or "",
+                flags=re.S,
+            )
+            if re.search(rf"(?:\bthis\s*\.\s*|(?<![.\w$])){p.name}(?![\w$])", code):
+                raise ValueError(
+                    f"agent '{self.name}': the constraint of inout port '{p.name}' "
+                    f"names `{p.name}`, the line as it is sampled, which is not "
+                    f"random. Constrain what the bench drives: `{p.name}_o` (the "
+                    f"value) and `{p.name}_oe` (whether it is driven)."
                 )
         # A field name must be unique across inputs+outputs: the transaction
         # declares one member per field, and the DPI-C bridge (K0) emits one
@@ -2092,7 +2175,8 @@ class ScoreboardSpec(_SchemaModel):
     # A2 — latency window: max request→response latency in CLOCK CYCLES. When set,
     # the comparator flags (SB_LATENCY) a response that matches its request but
     # arrived later than this; a response that never arrives is caught by
-    # SB_LEFTOVER. Works with both match modes: the OoO pool stamps each pooled
+    # SB_LEFTOVER. Two-stream only.
+    # Works with both match modes: the OoO pool stamps each pooled
     # expected; the in-order pair holds expected in a stamped local queue.
     max_latency: int | None = None
     # Windowed scoreboard (opt-in, single-stream only). None => the plain predictor
@@ -2129,6 +2213,13 @@ class ScoreboardSpec(_SchemaModel):
         if self.max_latency is not None and self.max_latency < 1:
             raise ValueError(
                 f"scoreboard '{self.name}': max_latency must be >= 1 cycle."
+            )
+        if self.max_latency is not None and self.monitor is None:
+            raise ValueError(
+                f"scoreboard '{self.name}': max_latency needs a two-stream "
+                f"scoreboard (set 'monitor'). With one stream the expected and the "
+                f"actual value come from the same transaction, so there is no "
+                f"latency to measure and the check could never fail."
             )
         return self
 
@@ -3169,6 +3260,14 @@ def _resolve_vip_refs(
             agent_dict["block"] = ref["block"]
             agent_dict.pop("clock", None)
             agent_dict.pop("reset", None)
+        try:
+            AgentConfig.model_validate(agent_dict)
+        except ValueError as e:
+            raise ValueError(
+                f"agent '{name}': the VIP manifest {man_path} describes an agent this "
+                f"version does not accept (it was generated by another one). Correct "
+                f"the VIP's own configuration and generate the VIP again.\n{e}"
+            ) from e
         low = entry.get("reset_active_low")
         resolved[name] = (
             str((man_path.parent / entry["filelist"]).resolve()),
@@ -4657,6 +4756,20 @@ class ProjectConfig(_SchemaModel):
                 f"per-instance env path omits the collectors (declare it on a "
                 f"non-count bench for now)."
             )
+        vseq_test = next((t for t in self.tests if t.vseq is not None), None)
+        if self.virtual_sequences or vseq_test is not None:
+            what = (
+                "`virtual_sequences`"
+                if vseq_test is None
+                else f"test '{vseq_test.name}': `vseq: {vseq_test.vseq}`"
+            )
+            raise ValueError(
+                f"{what} is not supported with `replicas` (agent '{ca.name}'): a "
+                f"test starts every replica's default sequence, and the virtual "
+                f"sequencer has one handle per agent, not one per replica. Remove "
+                f"it, or write the stimulus in the test's `run_phase_additional` "
+                f"region."
+            )
         if self.analysis is not None:
             for s in self.analysis.scoreboards:
                 if (
@@ -4837,6 +4950,12 @@ class ProjectConfig(_SchemaModel):
                 "virtual_sequences": bool(self.virtual_sequences),
                 "regress": self.regress is not None,
                 "subenv_scoreboards": bool(self.subenv_scoreboards),
+                "sim": self.sim is not None,
+                "top_name": self.top_name != "tb_top",
+                # (a parameterized VIP with two active agents was told to write it)
+                "auto_virtual_sequences": not self.auto_virtual_sequences
+                and not any(a.parameters for a in self.agents),
+                "dut.unverified_ports": bool(self.dut.unverified_ports),
             }
             offending = sorted(k for k, v in dropped.items() if v)
             if offending:
@@ -5034,7 +5153,7 @@ class ProjectConfig(_SchemaModel):
                             f"a parameterized agent ('{ag}') in analysis.coverage is "
                             f"not supported yet."
                         )
-            if self.effective_virtual_sequences:
+            if self.effective_virtual_sequences and not self.is_vip:
                 raise ValueError(
                     "parameterized agents + virtual sequences are not supported yet "
                     "(the vseq classes are not parameterized) — set "
@@ -5049,6 +5168,12 @@ class ProjectConfig(_SchemaModel):
                     f"('{self.register_model.bus_agent}') is not supported yet "
                     f"(the RAL adapter/predictor need a concrete transaction type)."
                 )
+        if not (self.dut.reset or self.resets or self.dut.reset_active_low):
+            raise ValueError(
+                "`reset: {active_low: false}` is the polarity of a reset this DUT "
+                "does not have (`dut.reset` is empty). Name the port in `dut.reset`, "
+                "or remove the key."
+            )
         if self.dut.external_reset:
             if not self.dut.reset:
                 raise ValueError(
@@ -5709,6 +5834,7 @@ class ProjectConfig(_SchemaModel):
         config made its PARENT fail to load, over a test that is never generated."""
         self._check_enum_value_names()
         self._check_passive_reset()
+        self._check_num_items_read()
         if self.subenvs:
             self._check_subsystem_top()
         self._check_clock_net_name()
@@ -5756,6 +5882,57 @@ class ProjectConfig(_SchemaModel):
                 f"clock '{net}': `clock.name` is the clock's net in {self.top_name}, "
                 f"where {taken[net]} already has that name. Give the clock another "
                 f"name."
+            )
+
+    def _check_num_items_read(self) -> None:
+        """A test's `num_items` is the count of the DEFAULT sequences. A test that
+        starts a library sequence, or a virtual sequence made of them only, starts
+        none: `num_items: 1000` beside `sequence: {name: burst}` sent burst's own
+        count, passed, and said nothing.
+
+        The default written out (100) is let through: a dumped configuration has
+        it. Asked of the generated bench only — a composed block's tests are not
+        generated, and the first one's count is what its default sequence sends
+        under the parent's top sequence."""
+        nested = {
+            (a.name, s.name)
+            for a in self.agents
+            for s in a.sequences
+            if s.kind == "nested"
+        }
+        for t in self.tests:
+            if t.num_items == 100:
+                continue
+            n = t.num_items
+            vs = self._library_vseq(t)
+            if t.sequence is not None:
+                seq = t.sequence
+                where = f"`sequence: {seq.name}`"
+                if seq.count is not None:
+                    fix = f"this test sends `sequence.count`, {seq.count}"
+                elif (seq.agent, seq.name) in nested:
+                    fix = (
+                        "for the number of items, set `count` on the steps of that "
+                        "nested sequence"
+                    )
+                else:
+                    fix = (
+                        f"for the number of items, write `sequence: {{agent: "
+                        f"{seq.agent}, name: {seq.name}, count: {n}}}`"
+                    )
+            elif vs is not None:
+                where = f"`vseq: {t.vseq}`, whose steps are all library sequences"
+                fix = "for the number of items, set `count` on those sequences"
+                if any((s.agent, s.sequence) in nested for s in vs.body):
+                    fix += " (on the steps of a nested one)"
+            else:
+                continue
+            raise ValueError(
+                f"test '{t.name}': `num_items: {n}` is not read next to {where} — "
+                f"it is the count of the default sequences, and the generated test "
+                f"starts none. Remove it" + (f"; {fix}. " if n else ". ") + "(As a "
+                "block of a subsystem, the default sequence sends the count of the "
+                "first test that starts it: write it on such a test.)"
             )
 
     def _check_passive_reset(self) -> None:
@@ -6075,8 +6252,25 @@ class ProjectConfig(_SchemaModel):
     @property
     def default_seq_tests(self) -> list[TestConfig]:
         """#132 — the tests that may start a default sequence: those that do not
-        select a library sequence (`sequence:`), which takes its own `count`."""
-        return [t for t in self.tests if t.sequence is None]
+        select a library sequence (`sequence:`), which takes its own `count`. On a
+        composition, whose default sequences repeat the FIRST such test's count, a
+        test that names a virtual sequence of library sequences is not one either;
+        on any other bench each test sets its own count, and it is left in."""
+        return [
+            t
+            for t in self.tests
+            if t.sequence is None and not (self.subenvs and self._library_vseq(t))
+        ]
+
+    def _library_vseq(self, test: TestConfig) -> VseqConfig | None:
+        """The declared virtual sequence `test` starts, when every step of it is a
+        library sequence — a test that starts no default sequence."""
+        default = {a.name: a.default_seq_name for a in self.agents}
+        for vs in self.virtual_sequences:
+            if vs.name == test.vseq:
+                if all(s.sequence != default.get(s.agent) for s in vs.body):
+                    return vs
+        return None
 
     @property
     def per_test_items(self) -> bool:
