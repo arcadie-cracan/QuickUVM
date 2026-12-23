@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Rules about a width ask the parameter's value
+
+A port with `width_param` counted as 1 bit wide in the rules that ask how wide a port
+is. They ask the value the parameter has in the generated bench now: its default, what
+one of the agent's `instances` sets, or a subsystem's `params`. (A `kind: vip` is asked
+where it is used.)
+
+- **`connections` between blocks compare the real widths.** An 8-bit parameterized
+  output into `width: 8` was refused, and into a 1-bit input, or from `W: 16` into
+  `W: 4`, it was accepted and truncated.
+- **Refused now, as with a fixed `width`:** a parameterized port wider than 1 bit in
+  `emit_when`, `request_valid`, `request_ready` or `window.boundary` (the bench tested
+  whether ANY bit is 1), wider than 31 bits in `reorder_by`, or than 64 in `match_key`.
+
 ### An inout with `width_param` has an enable per bit
 
 An `inouts` port whose width is a parameter was rendered as a 1-bit line,

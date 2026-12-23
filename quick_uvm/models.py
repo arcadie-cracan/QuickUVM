@@ -1180,6 +1180,17 @@ class AgentConfig(_SchemaModel):
         """
         return self.ports.get("inouts", [])
 
+    def real_widths(self, port: PortConfig) -> list[int]:
+        """The width of `port` (one of this agent's) in the generated bench: a list,
+        because each of the agent's `instances` may set the parameter. Right only once
+        a subsystem's `params` are in — `ProjectConfig._check_parameter_widths`."""
+        if not port.width_param:
+            return [port.bit_width]
+        default = next(p.default for p in self.parameters if p.name == port.width_param)
+        if not self.instances:
+            return [default]
+        return [i.values.get(port.width_param, default) for i in self.instances]
+
     @property
     def has_inouts(self) -> bool:
         return bool(self.inout_ports)
@@ -1562,7 +1573,7 @@ class AgentConfig(_SchemaModel):
                     f"agent's DRIVEN ports (its `inputs` — what it drives at the DUT). "
                     f"Driven ports: {sorted(driven)}."
                 )
-            # (a parameterized width has no number here: `_check_idle_widths`)
+            # (a parameterized width has no number here: `_check_parameter_widths`)
             if val < 0 or not (p.width_param or val < (1 << p.bit_width)):
                 raise ValueError(
                     f"agent '{self.name}': idle value {val} for port '{name}' does not "
@@ -4600,7 +4611,11 @@ class ProjectConfig(_SchemaModel):
                         f"(active: false)."
                     )
                 dportc = next(p for p in dagent.input_ports if p.name == dport)
-            if sportc.bit_width != dportc.bit_width:
+            # (a parameterized width is compared by `_check_parameter_widths`)
+            if (
+                not (sportc.width_param or dportc.width_param)
+                and sportc.bit_width != dportc.bit_width
+            ):
                 raise ValueError(
                     f"connection '{c.src}' -> '{c.dst}': width mismatch "
                     f"({sportc.bit_width}-bit output driving a {dportc.bit_width}-bit "
@@ -5915,28 +5930,108 @@ class ProjectConfig(_SchemaModel):
         self._check_enum_value_names()
         self._check_passive_reset()
         self._check_num_items_read()
-        self._check_idle_widths()
+        if not self.is_vip:  # its width is the consumer's to set, and is asked there
+            self._check_parameter_widths("")
         if self.subenvs:
             self._check_subsystem_top()
         self._check_clock_net_name()
         # last: a subsystem's own refusals above say more about the same clash
         self._check_one_file_per_definition()
 
-    def _check_idle_widths(self) -> None:
-        """An `idle` value has to fit a port whose width is a parameter — the value the
-        parameter has in THIS bench: its default, or what a subsystem's `params` sets.
-        Asked here because a block's own file does not know the second."""
-        for a in _all_descendant_agents(self):
-            widths = {q.name: q.default for q in a.parameters}
-            for name, val in a.idle.items():
-                par = a.driven_fields[name].width_param
-                if not par or widths[par] < 1 or val.bit_length() <= widths[par]:
-                    continue
+    def _check_parameter_widths(self, path: str) -> None:
+        """The rules about a port's width, for a port whose width is a parameter: they
+        ask the value the parameter has in THIS bench — its default, what an instance
+        sets, or a subsystem's `params`. Asked of every level when the bench is
+        generated, because a block's own file does not know the last. (A width below 1
+        only stands for "to be set", and says nothing.) `path` is where this level is,
+        for the messages: "" for the top, else its subenv names."""
+        where = f"in '{path}': " if path else ""
+
+        def ask(a: AgentConfig, name: str, most: int, what: str, why: str) -> None:
+            fields = {**a.driven_fields, **{q.name: q for q in a.output_ports}}
+            port = fields.get(name)
+            if port is None or not port.width_param:
+                return  # a fixed width was asked where the key is declared
+            width = max(a.real_widths(port))
+            if width > most:
                 raise ValueError(
-                    f"agent '{a.name}': idle value {val} for port '{name}' does not "
-                    f"fit its {widths[par]}-bit width "
-                    f"(`{par}` is {widths[par]} in this bench)."
+                    f"{what} is {width} bits (`{port.width_param}` is {width} in this "
+                    f"bench) — {why}."
                 )
+
+        for a in self.agents:
+            who = f"{where}agent '{a.name}': "
+            strobe = "it must be 1 bit, a qualifier the bench tests as true or false"
+            for key in "emit_when", "request_valid", "request_ready":
+                name = getattr(a, key)
+                if name is not None:
+                    ask(a, name, 1, f"{who}{key}='{name}'", strobe)
+            if a.reorder_by is not None:
+                what = f"{who}reorder_by='{a.reorder_by}'"
+                why = "too wide for the per-ID pick, keep it <= 31"
+                ask(a, a.reorder_by, 31, what, why)
+            for name, val in a.idle.items():
+                port = a.driven_fields[name]
+                width = min(a.real_widths(port))
+                if port.width_param and 1 <= width < val.bit_length():
+                    raise ValueError(
+                        f"{who}idle value {val} for port '{name}' does not fit its "
+                        f"{width}-bit width (`{port.width_param}` is {width} in this "
+                        f"bench)."
+                    )
+        for s in self.analysis.scoreboards if self.analysis else []:
+            # (`_leaf_agent`: a reused block's agents have a prefix, its scoreboards
+            # still say the original name)
+            who = f"{where}analysis.scoreboards '{s.name}': "
+            source, monitor = _leaf_agent(self, s.source), None
+            if s.monitor is not None:
+                monitor = _leaf_agent(self, s.monitor)
+            if s.window is not None and source is not None:
+                name = s.window.boundary
+                what = f"{who}window.boundary '{name}'"
+                ask(source, name, 1, what, "it must be a 1-bit strobe")
+            if s.match_key is not None and monitor is not None:
+                why = "the key is a 64-bit longint, so the tag must be <= 64 bits"
+                what = f"{who}match_key '{s.match_key}'"
+                ask(monitor, s.match_key, 64, what, why)
+        for c in self.connections:
+            ends = [self._connection_port(c.src, True)]
+            ends.append(self._connection_port(c.dst, False))
+            src, dst = (a.real_widths(p)[0] for a, p in ends)
+            if src != dst and min(src, dst) >= 1:
+                said = [
+                    f"`{p.width_param}` of '{ref}' is {w}"
+                    for (_, p), ref, w in zip(ends, (c.src, c.dst), (src, dst))
+                    if p.width_param
+                ]
+                raise ValueError(
+                    f"{where}connection '{c.src}' -> '{c.dst}': width mismatch "
+                    f"({src}-bit output driving a {dst}-bit input; "
+                    f"{', '.join(said)} in this bench) — would silently truncate/pad."
+                )
+
+        for name, level in self.subenv_configs.items():
+            level._check_parameter_widths(f"{path}.{name}" if path else name)
+
+    def _connection_port(
+        self, ref: str, drives: bool
+    ) -> tuple[AgentConfig, PortConfig]:
+        """The port at one end of a (validated) connection, and its agent. A block
+        drives a wire from its `outputs`, a boundary agent from its `inputs`."""
+        boundary = self._boundary_endpoint(ref)
+        if boundary is not None:
+            agents, name = [boundary[0]], boundary[1]
+        else:
+            _, name, cfg = self._resolve_endpoint(ref, "connection")
+            agents = cfg.agents
+        return next(
+            (a, p)
+            for a in agents
+            for p in (
+                a.input_ports if (boundary is not None) == drives else a.output_ports
+            )
+            if p.name == name
+        )
 
     def _check_clock_net_name(self) -> None:
         """A single clock's `name` is a net of tb_top: refused when the top declares
