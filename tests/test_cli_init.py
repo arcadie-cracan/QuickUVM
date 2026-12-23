@@ -12,6 +12,7 @@ import datetime
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -60,6 +61,36 @@ def test_init_dut_name_sets_the_file_names(tmp_path: Path) -> None:
 
 def _readme_yaml_blocks() -> list[str]:
     return re.findall(r"```yaml\n(.*?)```", README.read_text(encoding="utf-8"), re.S)
+
+
+@pytest.mark.parametrize(
+    "args, word",
+    [
+        (["--name", "my-proj"], "dut name 'my-proj'"),
+        (["--name", "my-proj", "--dut", "ok"], "agent name 'my-proj_agt'"),
+        (["--name", "9lives"], "9lives"),
+        (["--name", "ok", "--dut", "module"], "module"),
+        # a name `generate` would refuse for the FILE it gives (the starter is
+        # loaded the way `generate` loads it, not only validated)
+        (["--name", "clkgen"], "clkgen.sv"),
+        (["--name", "tb_top"], "tb_top.sv"),
+        (["--name", "ok", "--dut", "ok_if"], "ok_if.sv"),
+        # ... or for the classes it gives: `class uvm_env extends uvm_env`
+        (["--name", "uvm"], "uvm_env"),
+        (["--name", "ok", "--dut", "design"], "design"),
+    ],
+)
+def test_init_refuses_a_name_the_starter_cannot_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], word: str
+) -> None:
+    """`init --name my-proj` wrote a starter (DUT `my-proj`, agent `my-proj_agt`)
+    that the `generate` it recommends in its last line refuses."""
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(cli, ["init", *args])
+    assert result.exit_code != 0
+    assert word in result.output
+    assert "Nothing was written" in result.output
+    assert not list(tmp_path.iterdir())
 
 
 def test_readme_yaml_blocks_generate(tmp_path: Path) -> None:

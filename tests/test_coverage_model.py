@@ -325,7 +325,7 @@ def test_cross_unknown_coverpoint_rejected():
 
 
 def test_duplicate_model_for_agent_rejected():
-    with pytest.raises(Exception, match="duplicate model"):
+    with pytest.raises(Exception, match="names agent 'alu' twice"):
         _cfg(
             [
                 CoverageModel(agent="alu", coverpoints=[Coverpoint(field="op")]),

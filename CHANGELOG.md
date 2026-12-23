@@ -1,5 +1,99 @@
 # Changelog
 
+## Unreleased
+
+### Configurations that exited 0 are now refused
+
+Names, widths and lists whose generated SystemVerilog no compiler accepts (found
+by a review of the schema). They are refused where the configuration is
+validated, so by every command that loads one. A configuration whose output
+compiled is still accepted, with the exceptions each entry names: `width: 0`,
+and a parameter type outside the ones listed.
+
+- **An agent's `interface` and `sequence_item`, a test's `name` and a port's
+  `name` are SystemVerilog identifiers.** At most a space was refused: a test
+  `my-test` generated `class my-test`, a port `9dout` `logic [7:0] 9dout;`, an
+  interface `wire` `interface wire`. Each is declared by that very name, so a
+  reserved word is refused too. An agent's `name` only ever starts a name
+  (`<agent>_driver`): `my-agent` is refused, a reserved word is not
+  (`int_driver` is legal).
+- **The reserved words are the whole list of IEEE 1800-2017** (Annex B) for a
+  name that is written as it is: `input`, `output`, `sequence`, `property`,
+  `new`, `this` and about a hundred and seventy more were let through. That is
+  the names above and the ones already checked against the shorter list — a
+  clock, a reset, a scoreboard, a sequence, a virtual sequence, a subenv, a
+  probe, a parameter, a field, a struct member, an enum label, a coverage bin
+  or cross, `top_name`, and the `dut.name` of a bench that instantiates its DUT
+  (`module <dut>`). A name that only starts a generated name keeps the list it
+  always had, because its output compiles: an instance of a parameterized agent
+  (`small` and `large` are `small_agnt` and `large_agnt`), a subenv
+  `namespace`, the `dut.name` of a subsystem top or of a selftest (`<dut>_env`)
+  and of a VIP (which has no DUT module), an `unverified_ports` entry. A name
+  that ends with a line break is no longer taken for an identifier.
+- **A DUT or an agent cannot be named `uvm`.** The generated classes are named
+  after it: `class uvm_env extends uvm_env`, `class uvm_agent extends
+  uvm_agent`. (A VIP generates no environment, so its `dut.name` is not asked.
+  Other names that give one of UVM's class names — a `sequence_item:
+  uvm_sequence_item` — are not looked for.)
+- **A port is declared once per agent.** The same name twice in `inputs`, in
+  `outputs` or in `inouts` declared the signal twice in the interface and the
+  item. (A name in both `inputs` and `outputs` was already refused.)
+- **An agent port cannot be named `clk` or `cb1`.** Every agent interface takes
+  its clock as the port `clk` (`interface a_if (input clk, ...)`), whatever the
+  clock domain is called, and names its clocking block `cb1`: such a port was a
+  second declaration of the name.
+- **A port's and a probe's `width` is at least 1.** `width: 0` and `width: -3`
+  generated a 1-bit signal without a word (a shape that compiled).
+- **`analysis.coverage` names an agent once.** `coverage: [a, a]` (or a rich
+  entry and a bare one for the same agent) declared and created the collector
+  twice in the environment. Two rich entries for one agent were already
+  refused, as `coverage_models: duplicate model` — a key nobody writes; all
+  three shapes now get one message, about `analysis.coverage`.
+- **An agent parameter's `type` is a type its interface can declare it with.**
+  `type: banana` generated `parameter banana W = 8` in the interface's header
+  and in every class of the agent. Accepted: `int`, `integer`, `longint`,
+  `shortint`, `byte`, `time`, `bit`, `logic`, `reg` — with `signed` /
+  `unsigned`, and the last three with packed ranges (`logic [15:0]`) —, `real`,
+  `shortreal`, `realtime`, an implicit type (`signed [7:0]`, `[7:0]`), and a
+  type named with its scope (`pkg::width_t`, `$unit::width_t`). Refused
+  although it can compile: a bare type name (the header is outside the agent's
+  package, so only a type of the compilation unit is visible there — write
+  `$unit::width_t`), and an anonymous `struct` / `enum`. What a range holds is
+  not read.
+- **`project.imports` entries are package names.** `['9bad pkg']` generated
+  `import 9bad pkg::*;`; an entry written `pkg::*` is refused with the form to
+  write (`pkg`).
+
+### Changed in what is generated
+
+- **A bench whose agents are all passive lets the DUT run.** Each of its tests
+  started the first agent's default sequence on `e.<agent>_agnt.sqr`, a
+  sequencer a passive agent never creates (a null handle at run time). They
+  now wait `num_items` periods of that agent's clock and start nothing, as the
+  tests of a responder-only bench do; the test's comment says that an agent
+  left passive by mistake is the other reading. Only the `run_phase` of the
+  tests changes: the other files of such a bench, and every file of a bench
+  with an active agent, are byte for byte what they were. The register test a
+  `register_model` adds is one of those other files — it still runs its
+  register sequences through the bus agent, passive or not.
+
+  Such a bench is refused when the DUT's reset is one of an agent's ports
+  (`reset_port` included): nothing drives it, and the tests, which no longer
+  start a sequence, would run to their end over a DUT that was never reset.
+  Remove the port from the agent and the testbench top generates the reset.
+  This is asked of the bench that is generated, not of a block a subsystem
+  composes, which may take that port from another block.
+
+### Fixed
+
+- **`quick-uvm init` writes a starter that generates.** It wrote
+  `dut.reset_active_low`, a key moved to the top-level `reset:` block at 1.0.0,
+  so the README's quick start failed on its second command. And it refuses a
+  `--name` / `--dut` its starter cannot use — `my-proj`, a reserved word,
+  `clkgen`, `tb_top`, `uvm` — before anything is written: the starter is loaded
+  the way `generate` loads it, so the refusal comes from `init` and not from
+  the `generate` its output recommends.
+
 ## 1.8.0 — 2026-12-22
 
 Two things a generated bench did without a word. A subsystem top's own (boundary)

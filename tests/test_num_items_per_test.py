@@ -231,14 +231,14 @@ def test_tests_that_select_a_library_sequence_do_not_open_the_gate(tmp_path):
     cfg = _cfg(
         [ag],
         [
-            TConf(name="rand", num_items=500),
+            TConf(name="rnd", num_items=500),
             TConf(name="b", sequence=TestSeqSel(agent="a", name="burst")),
         ],
     )
     assert not cfg.per_test_items
     out = _gen(tmp_path, cfg)
     assert "repeat(500) do_item(tr);" in _read(out, "a_seq.svh")
-    assert "num_items" not in _read(out, "rand.svh") + _read(out, "b.svh")
+    assert "num_items" not in _read(out, "rnd.svh") + _read(out, "b.svh")
 
 
 def test_a_responder_only_bench_bounds_its_tests_as_before(tmp_path):
