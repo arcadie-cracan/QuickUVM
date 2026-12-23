@@ -141,13 +141,13 @@ def _filelist_path(path: str, sep: str = os.sep) -> str:
 
 def _boundary_conns(cfg: ProjectConfig, agent: AgentConfig) -> str:
     """#145 — the port list of a boundary agent's interface instance at a subsystem
-    top: `clk` alone (positional, as before) when it takes no reset on the shared
+    top: the clock alone (positional, as before) when it takes no reset on the shared
     clock; otherwise named, with the reset port driven at the level the interface
     waits for (a VIP's level is its manifest's)."""
     clk, rnet, r = cfg.boundary_nets(agent)
     port = agent.ref_reset if agent.is_reference else (r.name if r else "")
     if not (port and rnet and r):
-        return clk if clk == "clk" else f".clk({clk})"
+        return f".clk({clk})" if agent.block else clk
     low = agent.ref_reset_active_low if agent.is_reference else r.active_low
     expr = rnet if low == r.active_low else f"!{rnet}"
     return f".clk({clk}), .{port}({expr})"
@@ -1148,8 +1148,7 @@ class Generator:
             "boundary_conns": {a.name: _boundary_conns(cfg, a) for a in cfg.agents},
             "boundary_reset": cfg.boundary_reset,
             # the shared `clk`: for the agents on it and the combinational blocks
-            "shared_clk": bool(cfg.free_boundary_agents)
-            or any(not lv.clocked for lv in cfg.leaf_views),
+            "shared_clk": cfg.has_shared_clock,
             "boundary_reset_waits": cfg.boundary_reset_waits,
             # Boundary stimulus agents no cross-block scoreboard touches: the
             # driven-but-unchecked shape — the env raises UNCHECKED_AGENT for each.
@@ -1514,7 +1513,8 @@ class Generator:
                 )
 
     def _check_shared_clock_once(self, path: Path, text: str) -> None:
-        """A subsystem top declares and drives the shared `clk` itself (#140).
+        """A subsystem top declares and drives the shared `clk` (the top's
+        `clock.name`) itself (#140).
 
         Before that fix it did not when every block was clocked, and the way out
         was to write `logic clk; clkgen #(10) ck (clk);` by hand in a marked region
@@ -1523,23 +1523,50 @@ class Generator:
         points at generated code. Said here instead, with what to remove."""
         if not self.config.subenvs or path.name != f"{self.config.top_name}.sv":
             return
+        clk = self.config.clock.name
+        ck = "ck" if clk == "clk" else f"ck_{clk}"  # as the template names it
         live = [ln for ln in text.splitlines() if not ln.strip().startswith("//")]
         nets = sum(
             1
             for ln in live
-            if re.search(r"^\s*(logic|wire|bit|reg)\b[^;]*\bclk\s*;", ln)
+            if re.search(rf"^\s*(logic|wire|bit|reg)\b[^;]*\b{clk}\s*;", ln)
         )
-        gens = sum(1 for ln in live if re.search(r"\bck\s*\(\s*clk\s*\)", ln))
+        gens = sum(1 for ln in live if re.search(rf"\b{ck}\s*\(\s*{clk}\s*\)", ln))
         if nets > 1 or gens > 1:
             raise GenerationError(
-                f"{path.name}: `clk` is declared or driven twice — once by the "
+                f"{path.name}: `{clk}` is declared or driven twice — once by the "
                 f"generated top, once in a marked (`pragma quickuvm custom`) region. "
-                f"A subsystem top now declares and drives the shared `clk` whenever "
+                f"A subsystem top now declares and drives the shared `{clk}` whenever "
                 f"its boundary agents or a combinational block need it, so a "
-                f"hand-written `logic clk;` / `clkgen … ck (clk);` (the way around "
-                f"the missing clock before this version) is a duplicate: remove it "
-                f"from the region and generate again."
+                f"hand-written `logic {clk};` / `clkgen … {ck} ({clk});` (the "
+                f"way around the missing clock before this version) is a duplicate: "
+                f"remove it from the region and generate again."
             )
+
+    def _check_no_old_clock_net(self, path: Path, text: str) -> None:
+        """A top whose clock is NAMED has no net `clk` — but a preserved section may
+        still use it: written while the clock had its default name, or while the
+        name was dropped. In a port connection an undeclared `clk` is an implicit,
+        undriven net: the bench elaborates and that part of it has no clock."""
+        cfg = self.config
+        net = cfg.clock.name
+        if path.name != f"{cfg.top_name}.sv" or net == "clk":
+            return
+        if cfg.clocks or cfg.resets or (cfg.subenvs and not cfg.has_shared_clock):
+            return
+        code = re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', " ", text, flags=re.S)
+        if re.search(r"\b(?:logic|wire|bit|reg|input)\b[^;=()]*?\bclk\b", code):
+            return
+        used = re.search(r"[^\n]*(?<![.\w$])clk(?![\w$])[^\n]*", code)
+        if used is None:
+            return
+        raise MergeError(
+            f"{path.name}: a marked (`pragma quickuvm custom`) section uses `clk`, "
+            f"and this top has no such net: `clock: {{name: {net}}}` names it "
+            f"`{net}`. Left alone, `clk` would be an undriven net.\n"
+            f"  {used.group(0).strip()}\n"
+            f"Write `{net}` there and generate again."
+        )
 
     def _check_clocks_are_connected(self, path: Path, text: str) -> None:
         """Refuse to emit a tb_top whose clock the DUT is not actually on.
@@ -1574,7 +1601,11 @@ class Generator:
         live = "\n".join(
             ln for ln in text[start:end].splitlines() if not ln.strip().startswith("//")
         )
+        # A domain LIST connects a port of the clock's own name; a single clock's net
+        # goes to the port `dut.clock` names.
+        multi = bool(self.config.clocks or self.config.resets)
         for c in clocks:
+            port = c.name if multi else self.config.dut.clock
             # Look for the clock NET being USED as a connection — `.<port>(<net>)`
             # — not for a port that happens to share its name. Real RTL almost never
             # does: OpenTitan names it `clk_i`, others `i_clk` or `aclk`. Matching on
@@ -1598,12 +1629,12 @@ class Generator:
                 )
             raise MergeError(
                 f"{path.name}: clock '{c.name}' is not connected to the DUT — there is "
-                f"no `.{c.name}(...)` inside the `dut_connections` pragma.\n"
+                f"no `.{port}({c.name})` inside the `dut_connections` pragma.\n"
                 f"{why}\n"
                 f"Either way the bench would elaborate, run, and measure NOTHING: "
                 f"every "
                 f"transfer is timed against a clock the DUT is not on.\n"
-                f"Connect it, e.g.  .{c.name}({c.name})  inside the pragma."
+                f"Connect it, e.g.  .{port}({c.name})  inside the pragma."
             )
 
     def _plan(
@@ -1646,6 +1677,7 @@ class Generator:
                 (str(output_path), n) for n in result.preserved if fresh.get(n)
             )
 
+        self._check_no_old_clock_net(output_path, merged)
         self._check_clocks_are_connected(output_path, merged)
         self._check_shared_clock_once(output_path, merged)
         return merged

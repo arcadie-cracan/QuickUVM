@@ -881,7 +881,7 @@ class AgentConfig(_SchemaModel):
     # #145 — a BOUNDARY agent of a subsystem top names the composed block whose
     # clock and reset it runs on (`subenvs[].name`): its interface is instantiated
     # on that block's nets, and its driver and monitor wait for that block's reset.
-    # None ⇒ the top's shared `clk`, and the top's own boundary reset when a
+    # None ⇒ the top's shared clock, and the top's own boundary reset when a
     # clocked block has one (`ProjectConfig.boundary_reset`).
     block: str | None = None
     # M1 — multi-clock/reset: name the clock domain / external reset this agent runs on.
@@ -1875,8 +1875,11 @@ _UNIT_MAG = {
 
 class ClockConfig(_SchemaModel):
     # M1 — multi-clock: `name` is the clock NET name in tb_top (and the DUT's clock
-    # port). Default "clk" so a single-clock bench is byte-identical. `clock:` in the
-    # YAML accepts one ClockConfig (today) or a LIST of them (a domain each).
+    # port). Default "clk" so a single-clock bench is byte-identical. A MAPPING's name
+    # is the clock NET of tb_top, and the DUT's port is `dut.clock` — unless the
+    # RESETS are a list, where tb_top connects a port of the clock's own name.
+    # `clock:` in the YAML accepts one ClockConfig (today) or a LIST of them (a
+    # domain each).
     name: str = "clk"
     period: int = 10
     unit: str = "ns"
@@ -3663,7 +3666,7 @@ class ProjectConfig(_SchemaModel):
     @property
     def effective_clocks(self) -> list[ClockConfig]:
         """Every clock domain: the `clocks` list, or `[self.clock]` for a single-clock
-        bench (whose sole clock is named `clk` — byte-identical)."""
+        bench (whose sole clock is named `clk` unless `clock.name` says otherwise)."""
         return self.clocks if self.clocks else [self.clock]
 
     @property
@@ -3820,9 +3823,17 @@ class ProjectConfig(_SchemaModel):
         return ResetConfig(name=self.BOUNDARY_RESET, active_low=True)
 
     @property
+    def has_shared_clock(self) -> bool:
+        """Does a subsystem top generate its own clock? For the boundary agents on
+        it and for the combinational blocks; with neither, `clock:` is not used."""
+        return bool(self.free_boundary_agents) or any(
+            not lv.clocked for lv in self.leaf_views
+        )
+
+    @property
     def free_boundary_agents(self) -> list[AgentConfig]:
         """#145 — a subsystem top's boundary agents that name no `block`: they run
-        on the shared `clk` (and on the boundary reset). Empty on any other bench."""
+        on the shared clock (and on the boundary reset). Empty on any other bench."""
         return [a for a in self.agents if not a.block] if self.subenvs else []
 
     def agent_clock_period_ts(self, agent: AgentConfig) -> int:
@@ -3849,12 +3860,12 @@ class ProjectConfig(_SchemaModel):
 
     def boundary_nets(self, agent: AgentConfig) -> tuple[str, str, ResetConfig | None]:
         """#145 — (clock net, reset net, reset) a boundary agent's interface is
-        instantiated on: its block's, or the top's `clk` + boundary reset."""
+        instantiated on: its block's, or the top's clock + boundary reset."""
         lv = self._boundary_leaf(agent)
         if lv is not None:
             return lv.clock_net, lv.reset_net, lv.reset
         br = self.boundary_reset
-        return "clk", (br.name if br else ""), br
+        return self.clock.name, (br.name if br else ""), br
 
     def agent_clock(self, agent: AgentConfig) -> ClockConfig:
         """The clock domain an agent runs on — its named `clock`, or the sole/first."""
@@ -4253,9 +4264,7 @@ class ProjectConfig(_SchemaModel):
         # drive skew in the boundary agents' interfaces. Nothing is scaled across
         # the two, so they must agree. A top that puts nothing on `clk` (no boundary
         # agent, every leaf clocked) is not asked: its `clock:` is not used.
-        if clocked_units and (
-            self.free_boundary_agents or any(not lv.clocked for lv in self.leaf_views)
-        ):
+        if clocked_units and self.has_shared_clock:
             (leaf_unit,) = clocked_units
             if self.timescale_unit != leaf_unit:
                 users = (
@@ -4265,8 +4274,9 @@ class ProjectConfig(_SchemaModel):
                 )
                 raise ValueError(
                     f"the subsystem top's clock is in `{self.timescale_unit}` and its "
-                    f"clocked blocks' in `{leaf_unit}`: the top's `clk` — the clock of "
-                    f"{users} — is generated under the blocks' -timescale "
+                    f"clocked blocks' in `{leaf_unit}`: the top's "
+                    f"`{self.clock.name}` — the clock of {users} — is generated "
+                    f"under the blocks' -timescale "
                     f"(1{leaf_unit}), where its period would be read in the wrong "
                     f"unit. Give the top its clock in `{leaf_unit}` (`clock: "
                     f"{{period: <n>, unit: {leaf_unit}}}`; the default is 10 ns)."
@@ -4291,7 +4301,7 @@ class ProjectConfig(_SchemaModel):
                 raise ValueError(
                     f"agent '{a.name}': `block: {a.block}` names a combinational "
                     f"block, which has no clock or reset of its own — remove "
-                    f"`block:` (the agent then runs on the top's `clk`)."
+                    f"`block:` (the agent then runs on the top's own clock)."
                 )
             if sv.cfg.dut.reset and not sv.cfg.effective_resets:
                 raise ValueError(
@@ -4581,8 +4591,11 @@ class ProjectConfig(_SchemaModel):
         for a in self.agents:
             for _kind, port in a.all_ports:
                 owner.setdefault(port.name, a.name)
-        for c in self.effective_clocks:
-            owner.setdefault(c.name, "")
+        # a domain LIST connects a DUT port of each clock's own name; a single
+        # clock's name is a net only, and its port is `dut.clock` (below)
+        if self.clocks or self.resets:
+            for c in self.effective_clocks:
+                owner.setdefault(c.name, "")
         for r in self.effective_resets:
             owner.setdefault(r.name, "")
         owner.setdefault(self.dut.clock, "")
@@ -5698,8 +5711,52 @@ class ProjectConfig(_SchemaModel):
         self._check_passive_reset()
         if self.subenvs:
             self._check_subsystem_top()
+        self._check_clock_net_name()
         # last: a subsystem's own refusals above say more about the same clash
         self._check_one_file_per_definition()
+
+    def _check_clock_net_name(self) -> None:
+        """A single clock's `name` is a net of tb_top: refused when the top declares
+        an instance or another net by that name (two declarations of one name). The
+        default `clk` is never asked — nothing generated has it."""
+        net = self.clock.name
+        if self.clocks or net == "clk" or self.is_vip:
+            return
+        taken: dict[str, str] = {}
+        for a in self.agents:
+            if not (a.instances or a.replicas > 1):
+                taken[f"{a.interface}_inst"] = f"the interface of agent '{a.name}'"
+        if self.subenvs:
+            if not self.has_shared_clock:
+                return  # every block has its own clock: the top's is not generated
+            br = self.boundary_reset
+            if br is not None:
+                taken[br.name] = "the reset of the boundary agents"
+            for lv in self.leaf_views:
+                taken[f"{lv.pathname}_dut"] = f"the DUT of block '{lv.pathname}'"
+                for a in lv.agents:
+                    taken[f"{lv.pathname}_{a.interface}_inst"] = (
+                        f"an interface of block '{lv.pathname}'"
+                    )
+                if lv.clocked:
+                    taken[lv.clock_net] = f"the clock of block '{lv.pathname}'"
+                    if lv.reset_net:
+                        taken[lv.reset_net] = f"the reset of block '{lv.pathname}'"
+        elif self.kind == "bench":
+            for iv in self.instance_views:
+                taken[iv.if_inst] = f"the interface of instance '{iv.name}'"
+                if iv.agent.instances:
+                    taken[iv.dut_inst] = f"the DUT of instance '{iv.name}'"
+            if not any(a.instances for a in self.agents):
+                taken["dut_inst"] = "the DUT"
+            if self.probes:
+                taken["probe_if"] = "the probe interface"
+        if net in taken:
+            raise ValueError(
+                f"clock '{net}': `clock.name` is the clock's net in {self.top_name}, "
+                f"where {taken[net]} already has that name. Give the clock another "
+                f"name."
+            )
 
     def _check_passive_reset(self) -> None:
         """A bench whose agents are all passive drives nothing — an agent-driven

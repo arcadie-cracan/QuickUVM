@@ -86,6 +86,19 @@ and a parameter type outside the ones listed.
 
 ### Fixed
 
+- **A single clock's `name` is the clock net of `tb_top`.** `clock: {name:
+  core_clk}` passed validation and was then refused by `generate` with a message
+  about a marked section; on a combinational DUT, a self-test and a subsystem top
+  the name was dropped, and a probe on a combinational DUT was connected to a net
+  nobody declared. The net, its generator (`ck_core_clk`), the reset's release and
+  every interface use the name now. The DUT's port is still `dut.clock`:
+  `.clk(core_clk)`, or `.sysclk(core_clk)` with `dut.clock: sysclk`. A bench that
+  leaves the name at `clk` is generated as before. Not changed: with a list of
+  resets the name is the DUT's port as well, as with a list of clocks; a
+  `kind: vip` has no top, and the name does nothing there. Refused: a name the top
+  gives to something else (an instance, a block's clock or reset), and a marked
+  section of an existing top that still uses `clk`, which would be left undriven —
+  the message shows the line and the name to write.
 - **`quick-uvm init` writes a starter that generates.** It wrote
   `dut.reset_active_low`, a key moved to the top-level `reset:` block at 1.0.0,
   so the README's quick start failed on its second command. And it refuses a

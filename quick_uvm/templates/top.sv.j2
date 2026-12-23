@@ -86,20 +86,20 @@ module {{ top_name }};
   // pragma quickuvm custom dut_connections end
 {% else %}
 
-  logic clk;
+  logic {{ clock.name }};
 {% if dut.external_reset %}
   logic {{ dut.reset }};
 {% endif %}
 
   // Instantiate clock generator
-  clkgen ck (clk);
+  clkgen {{ 'ck' if clock.name == 'clk' else 'ck_' ~ clock.name }} ({{ clock.name }});
 {% if dut.external_reset %}
 
   // Reset generator (external reset). Period units follow the sim -timescale.
   // pragma quickuvm custom reset_generator begin
   initial begin
     {{ dut.reset }} = 1'b{% if dut.reset_active_low %}0{% else %}1{% endif %};   // assert
-    repeat (5) @(posedge clk);
+    repeat (5) @(posedge {{ clock.name }});
     // NOTE: the driver and monitor block until this deasserts — if you edit this
     // block you MUST drive {{ dut.reset }} to its inactive level or the TB will hang.
     {{ dut.reset }} = 1'b{% if dut.reset_active_low %}1{% else %}0{% endif %};   // deassert
@@ -110,11 +110,11 @@ module {{ top_name }};
   // Instantiate interfaces
 {% if has_instances %}
 {% for inst in instances %}
-  {{ inst.agent.interface }}{{ inst.pav }} {{ inst.if_inst }} ({% if dut.external_reset %}.clk(clk), .{{ dut.reset }}({{ dut.reset }}){% else %}clk{% endif %});
+  {{ inst.agent.interface }}{{ inst.pav }} {{ inst.if_inst }} ({% if dut.external_reset %}.clk({{ clock.name }}), .{{ dut.reset }}({{ dut.reset }}){% else %}{{ clock.name }}{% endif %});
 {% endfor %}
 {% else %}
 {% for agent in agents %}
-  {{ agent.interface }}{{ agent.param_args_values }} {{ agent.interface }}_inst ({% if dut.external_reset %}.clk(clk), .{{ dut.reset }}({{ dut.reset }}){% else %}clk{% endif %});
+  {{ agent.interface }}{{ agent.param_args_values }} {{ agent.interface }}_inst ({% if dut.external_reset %}.clk({{ clock.name }}), .{{ dut.reset }}({{ dut.reset }}){% else %}{{ clock.name }}{% endif %});
 {% endfor %}
 {% endif %}
 
@@ -136,7 +136,7 @@ module {{ top_name }};
 {% endfor %}
     }),
 {% endfor %}
-    .{{ dut.clock }}(clk){% if dut.reset %},
+    .{{ dut.clock }}({{ clock.name }}){% if dut.reset %},
     .{{ dut.reset }}({{ dut.reset }}){% endif %}
 
   );
@@ -155,7 +155,7 @@ module {{ top_name }};
 {% for port in inst.agent.input_ports %}
     .{{ port.name }}({{ inst.if_inst }}.{{ port.name }}),
 {% endfor %}
-    .{{ dut.clock }}(clk){% if dut.reset %},
+    .{{ dut.clock }}({{ clock.name }}){% if dut.reset %},
     .{{ dut.reset }}({{ inst.if_inst }}.{{ dut.reset }}){% endif %}
 
 {% endif %}
@@ -188,7 +188,7 @@ module {{ top_name }};
     .{{ port.name }}({{ agent.interface }}_inst.{{ port.name }}),
 {% endfor %}
 {% endfor %}
-    .{{ dut.clock }}(clk){% if dut.reset and not reset_port.found %},
+    .{{ dut.clock }}({{ clock.name }}){% if dut.reset and not reset_port.found %},
     .{{ dut.reset }}({{ agents[0].interface }}_inst.{{ dut.reset }}){% endif %}
 {% endif %}
   );
