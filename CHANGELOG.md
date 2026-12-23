@@ -1,6 +1,38 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 — 2026-12-23
+
+What a review of the whole schema found: configurations that exited 0 and gave a
+bench that could not compile, keys that were accepted and changed nothing, and
+benches that ran and did not do what they said. **Configurations that exited 0 are
+now refused**, by every command that loads one: names that are no SystemVerilog
+names, a port declared twice, a key that had no effect where it was written, and a
+parameterized port too wide for its use. Each message says what to write instead.
+The rest is in the generated files: the DUT stub has the clocks and the resets
+`tb_top` connects, an inout whose width is a parameter is driven bit by bit, a
+passive agent leaves a shared line alone, and a bench whose agents are all passive
+runs.
+
+**Look at these before you generate an existing bench again**; the entries below say
+what to do:
+
+- next to a list of resets, the DUT's clock port is `dut.clock`, whatever the clock is
+  called;
+- a composed block with a list of one clock or reset is connected by that name;
+- a responder's answer starts with its shared lines released (`rsp.<n>_oe`);
+- an output with `pullup` is a net, which only an `assign` can drive.
+
+Of the 81 configurations of `examples/`, 70 generate the same files as with 1.8.0. The
+others differ in the DUT stub (clock lists), in the tests of a bench whose agents are
+all passive, and in one line of the interface of an agent with `inouts`.
+
+Before the release the candidate was simulated (Xcelium 25.09): QuickUVM Architect's
+"Candy Lovers" benches, nine tests, with the figures recorded before; `odbus`, and
+`spi_host` in the four SPI modes; and nineteen small benches for what this release
+changes, each next to 1.8.0's output. All ran as expected. Of 1.8.0's, three were
+refused, three did not elaborate, eleven showed the fault, and two are controls: a
+responder left without an answer, which both report. What is refused now has no bench
+to run.
 
 ### A DUT stub without a reset, shared lines, a name `i`
 
