@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **`UNCHECKED_AGENT` is raised whatever drives the agent (changes generated
+  output).** Without `analysis:` the one scoreboard is on the first agent, and the
+  environment warns at run time about every other agent that is driven and not checked.
+  It did so only under the automatic virtual sequence: with a declared
+  `virtual_sequences:` over the same agents, a test that selects a sequence of the second
+  one, or a first agent that is passive, the bench passed and nothing said that a stream
+  was not verified. Now each agent that a test's `vseq:`, its `sequence:` or the default
+  sequence drives is named. **A bench you already have may start to report this warning**:
+  declare `analysis:` with the scoreboards you want, or, to keep the first agent's only,
+  write that one. `resolve` lists the same agents under `guards`. The message says
+  "driven by this bench's sequences" instead of "by the auto virtual sequence". No
+  configuration of `examples/` generates another file.
+
 ## 1.9.0 — 2026-12-23
 
 What a review of the whole schema found: configurations that exited 0 and gave a

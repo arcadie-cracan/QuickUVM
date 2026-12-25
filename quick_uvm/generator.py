@@ -599,9 +599,9 @@ class Generator:
             # I-9 — `count` replicas share ONE vectored DUT (vs C3 per-instance DUTs).
             "shared_dut": cfg.shared_dut,
             "replicas_agent": cfg.replicas_agent,
-            # Checking-scales-with-stimulus guard: agents the auto vseq drives that
-            # no scoreboard checks (empty unless >=2 stimulus agents AND no
-            # `analysis:` block — byte-identical for every committed example).
+            # Checking-scales-with-stimulus guard: agents given stimulus that no
+            # scoreboard checks (empty with an `analysis:` block, and with one
+            # agent — byte-identical for every committed example).
             "unchecked_agents": cfg.unchecked_stimulus_agents,
             # compile.f.j2 is shared with the subsystem top, which has no DUT stub
             "is_subsystem": False,

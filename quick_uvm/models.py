@@ -6571,10 +6571,9 @@ class ProjectConfig(_SchemaModel):
 
     @property
     def unchecked_stimulus_agents(self) -> list[str]:
-        """Checking must scale with stimulus. When the auto virtual sequence fires
-        (>=2 stimulus agents, the default), EVERY stimulus agent is driven in
-        parallel — but the default analysis wiring scoreboards only the PRIMARY
-        agent, so the others are driven and never checked: a green bench with an
+        """Checking must scale with stimulus. The default analysis wiring
+        scoreboards only the PRIMARY agent, so any other agent that is given
+        stimulus is driven and never checked: a green bench with an
         unverified agent, the silent-pass shape one agent over from the
         UNFILLED_PREDICTOR fatal that guards agent #1. Refusing here would tax the
         simple case (two agents must still just work), so — the UNFILLED_PREDICTOR
@@ -6582,11 +6581,44 @@ class ProjectConfig(_SchemaModel):
         UNCHECKED_AGENT uvm_warning per listed agent instead. Declaring any
         `analysis:` block (even primary-only) is the explicit routing that
         silences it. Empty for every committed example (all multi-agent examples
-        declare `analysis:`), so this is byte-identical where it does not apply."""
-        if self.auto_vseq_name is None or self.analysis is not None:
+        declare `analysis:`), so this is byte-identical where it does not apply.
+
+        Whichever way the stimulus comes (`_driven_agents`): the rule used to know
+        the auto virtual sequence only, so declaring a virtual sequence over the
+        same two agents, or a test that selects a sequence of the second one,
+        silenced the warning and left the hole."""
+        if self.analysis is not None or not self.agents:
             return []
         primary = self.agents[0].name
-        return [a.name for a in self.stimulus_agents if a.name != primary]
+        driven = self._driven_agents
+        return [a.name for a in self.agents if a.name in driven and a.name != primary]
+
+    @property
+    def _driven_agents(self) -> set[str]:
+        """The agents this bench's own stimulus reaches, by name.
+
+        Per test, what `test.svh.j2` starts: its `vseq:` (each step's agent), its
+        `sequence:`, else the auto virtual sequence, else the default sequence of
+        the first stimulus agent. The auto virtual sequence counts whenever it is
+        generated, also when no test here runs it: a block may have `tests: []`
+        and be driven by the composition it is part of, which starts a sequence on
+        every stimulus agent of its blocks.
+
+        A declared virtual sequence no test names drives nothing. Not seen: what is
+        written in a marked section, and a `register_model`'s generated tests,
+        which check what they read back themselves."""
+        driven: set[str] = set()
+        if self.auto_vseq_name is not None:
+            driven.update(a.name for a in self.stimulus_agents)
+        bodies = {v.name: v.body for v in self.virtual_sequences}
+        for test in self.tests:
+            if test.vseq is not None:
+                driven.update(step.agent for step in bodies.get(test.vseq, []))
+            elif test.sequence is not None:
+                driven.add(test.sequence.agent)
+            elif self.stimulus_primary is not None:
+                driven.add(self.stimulus_primary.name)
+        return driven
 
     @property
     def uncovered_agents(self) -> list[str]:
