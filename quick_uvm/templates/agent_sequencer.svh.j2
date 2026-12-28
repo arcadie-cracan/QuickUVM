@@ -8,6 +8,10 @@
 
 class {{ agent.name }}_sequencer{{ agent.param_decl }} extends uvm_sequencer #({{ agent.sequence_item }}{{ agent.param_args }});
   `uvm_component_{{ 'param_' if agent.parameters else '' }}utils({{ agent.name }}_sequencer{{ agent.param_args }})
+
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  {{ agent.name }}_cfg{{ agent.param_args }} cfg;
 {% if agent.is_pipelined %}
 
   // Reactive agent: the monitor's request port feeds this FIFO. For the PIPELINED shape it

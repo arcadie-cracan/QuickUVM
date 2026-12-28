@@ -10,6 +10,7 @@ class d_monitor #(parameter int W = 8) extends uvm_monitor;
   `uvm_component_param_utils(d_monitor#(W))
 
   virtual d_if#(W) vif;
+  d_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(d_seq_item#(W)) ap;
 

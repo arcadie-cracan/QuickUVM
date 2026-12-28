@@ -10,6 +10,7 @@ class fast_monitor extends uvm_monitor;
   `uvm_component_utils(fast_monitor)
 
   virtual fast_if vif;
+  fast_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(fast_item) ap;
 

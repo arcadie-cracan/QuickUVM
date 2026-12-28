@@ -10,6 +10,7 @@ class stream_driver extends uvm_driver #(stream_seq_item);
   `uvm_component_utils(stream_driver)
 
   virtual stream_if vif;
+  stream_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

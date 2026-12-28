@@ -10,6 +10,7 @@ class gb1_monitor extends uvm_monitor;
   `uvm_component_utils(gb1_monitor)
 
   virtual gb1_if vif;
+  gb1_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(gb1_item) ap;
 

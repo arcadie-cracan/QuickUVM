@@ -10,6 +10,7 @@ class bus_monitor extends uvm_monitor;
   `uvm_component_utils(bus_monitor)
 
   virtual bus_if vif;
+  bus_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(bus_seq_item) ap;
 

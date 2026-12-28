@@ -10,6 +10,7 @@ class host_monitor extends uvm_monitor;
   `uvm_component_utils(host_monitor)
 
   virtual host_if vif;
+  host_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(host_seq_item) ap;
 

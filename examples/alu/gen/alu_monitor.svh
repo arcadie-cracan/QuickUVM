@@ -10,6 +10,7 @@ class alu_monitor extends uvm_monitor;
   `uvm_component_utils(alu_monitor)
 
   virtual alu_if vif;
+  alu_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(alu_seq_item) ap;
 

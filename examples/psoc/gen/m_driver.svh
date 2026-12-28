@@ -10,6 +10,7 @@ class m_driver #(parameter int W = 16) extends uvm_driver #(m_seq_item#(W));
   `uvm_component_param_utils(m_driver#(W))
 
   virtual m_if#(W) vif;
+  m_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

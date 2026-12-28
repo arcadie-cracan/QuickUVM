@@ -149,7 +149,8 @@ Empty fences (write custom code here):
 | `<agent>_cov.svh` | `class_item_additional`, `coverpoints_additional` |
 | `<agent>_seq.svh` | `class_item_additional`, `do_item_constraints` |
 | `<dut>_env.svh` | `class_item_additional`, `build_phase_additional`, `connect_phase_additional` |
-| `<dut>_base_test.svh` / `<test>.svh` | `class_item_additional`, `build_phase_additional`, `run_phase_additional` |
+| `<dut>_base_test.svh` | `class_item_additional`, `build_phase_additional` |
+| `<test>.svh` | `build_phase_additional` (before the configuration exists), `config_additional` (after), `run_phase_additional` |
 | `<dut>_comparator.svh` / `<dut>_predictor.svh` | `class_item_additional` |
 | `<dut>_tb_pkg.sv` | `imports`, `sequences_additional` |
 | `pkg.f` / `run.f` | `extra_pkg_files`, `extra_run_args` |
@@ -167,3 +168,29 @@ them:
 | `<trans>.svh` | `convert2string_additional` |
 
 `quickuvm_sections.json` lists exactly the ones of your bench.
+
+### A parameter of your own, from the test to the driver
+
+Three sections are enough:
+
+```systemverilog
+// cmd_cfg.svh, config_var_additional: declare it, with its default
+int unsigned max_hold = 0;
+
+// cmd_driver.svh, drive_item_additional: use it (the item stays on the pins longer)
+repeat ($urandom_range(cfg.max_hold)) @vif.cb1;
+
+// slow_test.svh, config_additional: change it, for this test only
+env_cfg.cmd_cfg.max_hold = 20;
+```
+
+The agent hands `cfg` to its driver, monitor and sequencer when it creates them, so
+the field is there from their `build_phase` on. A sequence reaches it through its
+sequencer: declare `` `uvm_declare_p_sequencer(cmd_sequencer) `` in its
+`class_item_additional` and read `p_sequencer.cfg.max_hold`. On a subsystem bench a
+block's agent is `env_cfg.<block>_cfg.<agent>_cfg`.
+
+A test has two sections around `super.build_phase`. In `build_phase_additional`,
+before it, `env_cfg` is still null: that is the place of a factory override or a
+`uvm_config_db::set`. In `config_additional`, after it, the configuration is complete
+and the environment is not built yet.

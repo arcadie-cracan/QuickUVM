@@ -9,6 +9,10 @@
 class es_sequencer extends uvm_sequencer #(es_item);
   `uvm_component_utils(es_sequencer)
 
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  es_cfg cfg;
+
   function new (string name, uvm_component parent);
     super.new(name, parent);
   endfunction

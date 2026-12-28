@@ -10,6 +10,7 @@ class chb_monitor extends uvm_monitor;
   `uvm_component_utils(chb_monitor)
 
   virtual chb_if vif;
+  chb_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(chb_seq_item) ap;
 

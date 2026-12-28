@@ -10,6 +10,7 @@ class src_monitor extends uvm_monitor;
   `uvm_component_utils(src_monitor)
 
   virtual src_if vif;
+  src_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(src_seq_item) ap;
 

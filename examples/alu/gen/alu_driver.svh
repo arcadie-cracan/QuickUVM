@@ -10,6 +10,7 @@ class alu_driver extends uvm_driver #(alu_seq_item);
   `uvm_component_utils(alu_driver)
 
   virtual alu_if vif;
+  alu_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

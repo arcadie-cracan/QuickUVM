@@ -9,6 +9,10 @@
 class right_sa_sequencer extends uvm_sequencer #(right_src_item);
   `uvm_component_utils(right_sa_sequencer)
 
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  right_sa_cfg cfg;
+
   function new (string name, uvm_component parent);
     super.new(name, parent);
   endfunction

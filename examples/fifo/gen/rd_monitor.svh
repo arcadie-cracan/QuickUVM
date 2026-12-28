@@ -10,6 +10,7 @@ class rd_monitor extends uvm_monitor;
   `uvm_component_utils(rd_monitor)
 
   virtual rd_if vif;
+  rd_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(rd_seq_item) ap;
 

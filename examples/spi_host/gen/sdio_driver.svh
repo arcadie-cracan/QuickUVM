@@ -10,6 +10,7 @@ class sdio_driver extends uvm_driver #(sdio_item);
   `uvm_component_utils(sdio_driver)
 
   virtual sdio_if vif;
+  sdio_cfg cfg;  // the agent's configuration, set by the agent
 
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------
   // A dead responder is UNPROVABLE PER-TRANSACTION: with no response the DUT never

@@ -10,6 +10,7 @@ class right_ka_monitor extends uvm_monitor;
   `uvm_component_utils(right_ka_monitor)
 
   virtual right_snk_if vif;
+  right_ka_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(right_snk_item) ap;
 

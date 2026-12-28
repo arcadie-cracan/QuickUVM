@@ -10,6 +10,7 @@ class stream_monitor extends uvm_monitor;
   `uvm_component_utils(stream_monitor)
 
   virtual stream_if vif;
+  stream_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(stream_seq_item) ap;
 

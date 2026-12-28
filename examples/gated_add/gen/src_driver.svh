@@ -10,6 +10,7 @@ class src_driver extends uvm_driver #(src_seq_item);
   `uvm_component_utils(src_driver)
 
   virtual src_if vif;
+  src_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

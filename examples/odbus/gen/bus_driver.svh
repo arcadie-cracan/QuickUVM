@@ -10,6 +10,7 @@ class bus_driver extends uvm_driver #(bus_seq_item);
   `uvm_component_utils(bus_driver)
 
   virtual bus_if vif;
+  bus_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

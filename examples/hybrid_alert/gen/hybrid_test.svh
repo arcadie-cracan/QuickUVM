@@ -17,6 +17,10 @@ class hybrid_test extends hybrid_alert_base_test;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
     super.build_phase(phase);
+    // `env_cfg` is filled in and the environment is not built yet: change here what
+    // this test needs, e.g. `env_cfg.<agent>_cfg.<field> = ...;`
+    // pragma quickuvm custom config_additional begin
+    // pragma quickuvm custom config_additional end
   endfunction
 
   task run_phase(uvm_phase phase);

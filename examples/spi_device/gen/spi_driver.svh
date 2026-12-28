@@ -10,6 +10,7 @@ class spi_driver extends uvm_driver #(spi_item);
   `uvm_component_utils(spi_driver)
 
   virtual spi_if vif;
+  spi_cfg cfg;  // the agent's configuration, set by the agent
 
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------
   // A dead responder is UNPROVABLE PER-TRANSACTION: with no response the DUT never

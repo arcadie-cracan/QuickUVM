@@ -10,6 +10,7 @@ class m_monitor #(parameter int W = 16) extends uvm_monitor;
   `uvm_component_param_utils(m_monitor#(W))
 
   virtual m_if#(W) vif;
+  m_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(m_seq_item#(W)) ap;
 

@@ -10,6 +10,7 @@ class irq_monitor extends uvm_monitor;
   `uvm_component_utils(irq_monitor)
 
   virtual irq_if vif;
+  irq_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(irq_seq_item) ap;
 

@@ -10,6 +10,7 @@ class ahb_monitor extends uvm_monitor;
   `uvm_component_utils(ahb_monitor)
 
   virtual ahb_if vif;
+  ahb_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(ahb_seq_item) ap;
 

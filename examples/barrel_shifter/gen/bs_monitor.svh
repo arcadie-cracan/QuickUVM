@@ -10,6 +10,7 @@ class bs_monitor extends uvm_monitor;
   `uvm_component_utils(bs_monitor)
 
   virtual bs_if vif;
+  bs_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(bs_seq_item) ap;
 

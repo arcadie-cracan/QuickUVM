@@ -10,6 +10,7 @@ class pe_driver extends uvm_driver #(pe_seq_item);
   `uvm_component_utils(pe_driver)
 
   virtual pe_if vif;
+  pe_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

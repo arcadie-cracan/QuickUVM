@@ -10,6 +10,7 @@ class m_driver extends uvm_driver #(m_item);
   `uvm_component_utils(m_driver)
 
   virtual m_if vif;
+  m_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

@@ -33,9 +33,12 @@ class hi_c_agent #(parameter int W = 16) extends uvm_agent;
     vif       = cfg.vif;
     if (is_active == UVM_ACTIVE) begin
       drv = hi_c_driver#(W)::type_id::create("drv", this);
+      drv.cfg = cfg;
       sqr = hi_c_sequencer#(W)::type_id::create("sqr", this);
+      sqr.cfg = cfg;
     end
     mon = hi_c_monitor#(W)::type_id::create("mon", this);
+    mon.cfg = cfg;
     ap  = new("ap", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

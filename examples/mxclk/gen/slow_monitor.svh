@@ -10,6 +10,7 @@ class slow_monitor extends uvm_monitor;
   `uvm_component_utils(slow_monitor)
 
   virtual slow_if vif;
+  slow_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(slow_item) ap;
 

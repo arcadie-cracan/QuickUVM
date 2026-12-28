@@ -10,6 +10,7 @@ class rsp_monitor extends uvm_monitor;
   `uvm_component_utils(rsp_monitor)
 
   virtual rsp_if vif;
+  rsp_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(rsp_seq_item) ap;
 

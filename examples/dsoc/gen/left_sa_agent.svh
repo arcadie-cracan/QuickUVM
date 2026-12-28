@@ -33,9 +33,12 @@ class left_sa_agent extends uvm_agent;
     vif       = cfg.vif;
     if (is_active == UVM_ACTIVE) begin
       drv = left_sa_driver::type_id::create("drv", this);
+      drv.cfg = cfg;
       sqr = left_sa_sequencer::type_id::create("sqr", this);
+      sqr.cfg = cfg;
     end
     mon = left_sa_monitor::type_id::create("mon", this);
+    mon.cfg = cfg;
     ap  = new("ap", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

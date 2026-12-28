@@ -10,6 +10,7 @@ class ga0_driver extends uvm_driver #(ga0_item);
   `uvm_component_utils(ga0_driver)
 
   virtual ga0_if vif;
+  ga0_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

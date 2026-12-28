@@ -10,6 +10,7 @@ class wr_driver extends uvm_driver #(wr_item);
   `uvm_component_utils(wr_driver)
 
   virtual wr_if vif;
+  wr_cfg cfg;  // the agent's configuration, set by the agent
 
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------
   // A dead responder is UNPROVABLE PER-TRANSACTION: with no response the DUT never

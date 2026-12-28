@@ -10,6 +10,7 @@ class right_sa_monitor extends uvm_monitor;
   `uvm_component_utils(right_sa_monitor)
 
   virtual right_src_if vif;
+  right_sa_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(right_src_item) ap;
 

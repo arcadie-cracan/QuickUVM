@@ -10,6 +10,7 @@ class x_monitor extends uvm_monitor;
   `uvm_component_utils(x_monitor)
 
   virtual x_if vif;
+  x_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(x_seq_item) ap;
 
