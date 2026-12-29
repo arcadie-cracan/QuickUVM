@@ -213,14 +213,14 @@ def test_an_emptied_section_is_not_clean(tmp_path):
     assert _section(path.read_text(), "class_item_additional") == "  // none\n"
 
 
-@pytest.mark.parametrize("name", ["m", "get", "set"])
+@pytest.mark.parametrize("name", ["m", "get", "set", "m_set_p"])
 def test_a_responder_needs_its_sequencers_name(tmp_path, name):
     extra = f"    mode: responder\n    request_valid: {name}_y\n"
     with pytest.raises(ValidationError, match="needs another name for the agent"):
         _gen(tmp_path, _agent(name, extra, "width: 1"))
 
 
-@pytest.mark.parametrize("name", ["m", "p", "get", "set"])
+@pytest.mark.parametrize("name", ["m", "p", "get", "set", "m_set_p"])
 def test_no_macro_where_uvm_hides_the_sequencers_name(tmp_path, name):
     """`m_sequencer` in a sequence is UVM's member, so for an agent `m` the macro does
     not compile (`examples/csoc` and `examples/psoc` have one)."""
@@ -259,3 +259,18 @@ def test_the_register_tests_can_change_the_configuration(tmp_path):
             "task run_phase",
         ]
         assert [text.index(s) for s in order] == sorted(text.index(s) for s in order)
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("sequence_item: a_item", "sequence_item: env_cfg"),
+        ("sequence_item: a_item", "sequence_item: p_sequencer"),
+        ("    ports:", "    parameters: [{name: p_sequencer, default: 8}]\n    ports:"),
+    ],
+)
+def test_a_name_that_a_generated_member_hides_is_refused(tmp_path, old, new):
+    agent = _agent("a")
+    assert old in agent
+    with pytest.raises(ValidationError, match="choose another name"):
+        _gen(tmp_path, agent.replace(old, new, 1))

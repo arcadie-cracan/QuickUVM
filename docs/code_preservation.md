@@ -225,8 +225,8 @@ A sequence declares its sequencer in the default body of `class_item_additional`
 have your own code in that section, add the line
 `` `uvm_declare_p_sequencer(cmd_sequencer) `` to it. A responder's own sequence
 (`<agent>_responder_seq`) has the line outside the section: do not add it there. A stimulus agent
-called `m`, `p`, `get` or `set` does not get it: inside a sequence, `m_sequencer` is a
-member of UVM's.
+called `m`, `p`, `get`, `set` or `m_set_p` does not get it: inside a sequence,
+`m_sequencer` is a member of UVM's.
 
 An agent must work without its neighbours, so its sequences do not see their
 configuration. When a value of one agent matters to a sequence of another, the test

@@ -1130,10 +1130,10 @@ class AgentConfig(_SchemaModel):
         """True when `<agent>_sequencer` is, inside a sequence class, a member of UVM's.
 
         `uvm_sequence_item` has `m_sequencer`, `get_sequencer()` and `set_sequencer()`,
-        and `uvm_declare_p_sequencer` declares `p_sequencer`: there the name does not
-        reach the agent's class, and the macro does not compile.
+        and `uvm_declare_p_sequencer` declares `p_sequencer` and `m_set_p_sequencer()`:
+        there the name does not reach the agent's class, and the macro does not compile.
         """
-        return self.name in {"m", "p", "get", "set"}
+        return self.name in {"m", "p", "get", "set", "m_set_p"}
 
     @property
     def param_decl(self) -> str:
@@ -1318,6 +1318,17 @@ class AgentConfig(_SchemaModel):
         _check_sv_identifier(
             self.sequence_item, f"agent '{self.name}': sequence_item name"
         )
+        # members of the generated predictor and sequences: they would hide the name
+        if self.sequence_item in {"env_cfg", "p_sequencer"}:
+            raise ValueError(
+                f"agent '{self.name}': sequence_item name '{self.sequence_item}' is a "
+                f"member of a generated class that uses the item — choose another name."
+            )
+        if any(p.name == "p_sequencer" for p in self.parameters):
+            raise ValueError(
+                f"agent '{self.name}': parameter name 'p_sequencer' is a member of the "
+                f"agent's sequences, which have the parameter — choose another name."
+            )
         return self
 
     @model_validator(mode="after")
