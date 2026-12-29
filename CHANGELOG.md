@@ -18,13 +18,15 @@
   filelist is chained by a relative path now, as everywhere else, and a file of the
   bench with the name of one of the VIP's is refused, as on a flat bench.
 - **Two names of a composition that become one in the generated code are refused**, with
-  both owners named. A boundary agent called like a block exited 0 and did not
-  elaborate (`'u0_cfg' is not a type`), and `u0.<port>` in a connection could mean
-  either. The same for names that only meet once they are put together — an agent
-  `u0_ag` next to a block `u0` with an agent `ag`; a block called `<agent>_agnt`,
-  `<agent>_cfg`, `<module>_env`, `vsqr`, `env_cfg` or `phase`; a cross-block scoreboard
-  called like a block; an interface called like the DUT module of a block. None of these
-  benches elaborated.
+  both owners named. They exited 0 and did not elaborate: an agent `u0_ag` next to a
+  block `u0` with an agent `ag`; a block called `<agent>_agnt`, `<agent>_agent`,
+  `<module>_env`, `vsqr`, `env_cfg` or `phase`; a cross-block scoreboard called like a
+  block; an interface called like the DUT module of a block.
+  **Two of them ran with Xcelium 25.09 and need a new name now**: a boundary agent
+  called like a block, and a block called `<agent>_cfg`. The handle of the block's
+  configuration, or of the block, hides the agent's class `<agent>_cfg` there; slang
+  refuses that (`'u0_cfg' is not a type`), Xcelium takes the class. For the first,
+  `u0.<port>` in a connection could also mean either.
 
 ## 1.11.0 — 2026-12-29
 
