@@ -70,7 +70,7 @@ testing nothing.
 Two agents: a register-bus initiator on the core clock, and the SPI device as a **`prefetch`
 responder on the DUT-driven `sck`**, driving **nothing but tri-state lanes**.
 
-    make -C gen run TEST=rand_test     # 2674/2674, 0 UVM_ERROR
+    make -C gen run TEST=rand_test     # 1713/1713, 0 UVM_ERROR
 
 ### THE MUTATION THIS TARGET EXISTS FOR (M3)
 
