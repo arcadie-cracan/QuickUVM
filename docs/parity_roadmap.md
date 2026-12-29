@@ -660,7 +660,8 @@ bridge).
   at different values. QuickUVM detects a shared `config` path (referenced by >=2
   subenvs) and auto-namespaces each instance's classes by its subenv name — it prefixes
   the loaded child's `dut.name` + each agent's `name`/`interface`/`sequence_item`/
-  sequence names, which cascades through existing generation to give fully distinct
+  sequence names (and what the block itself says about them: its scoreboards, coverage,
+  nested and virtual sequences), which cascades through existing generation to give fully distinct
   class/file/package sets (`lo_chan_env`, `lo_c_seq_item#(8)` vs `hi_chan_env`,
   `hi_c_seq_item#(16)`). The reused RTL DUT module stays UNprefixed (both instances
   reuse one `chan` module, instantiated `chan#(8)` / `chan#(16)`).

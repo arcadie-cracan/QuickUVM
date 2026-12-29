@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- **A block composed twice, or with `namespace:`, may have its own scoreboards,
+  coverage, nested sequences and virtual sequences.** The prefix renamed the block's
+  agents and sequences, and nothing inside the block that names them: the environment
+  connected `ag_agnt`, which it had declared as `u0_ag_agnt`, and a nested sequence
+  started `s1`, now `u0_s1` — `generate` exited 0 and the bench did not elaborate. With
+  a two-stream scoreboard, or with several, it stopped with a `KeyError`. A block that
+  declares a virtual sequence was refused when it was composed twice; each use has its
+  own class now, `<block>_<sequence>`. A block that is composed once, without
+  `namespace:`, is generated as before. A name that only the prefix makes illegal is
+  refused (`first` and `match` give the reserved word `first_match`).
+- **An agent taken from a VIP keeps its names in such a block.** Its package was
+  imported as `u0_io_pkg`; the VIP has `io_pkg`. One block with a VIP agent composed
+  twice is refused: a VIP's classes have one name. In any composed block, the VIP's
+  filelist is chained by a relative path now, as everywhere else, and a file of the
+  bench with the name of one of the VIP's is refused, as on a flat bench.
+- **Two names of a composition that become one in the generated code are refused**, with
+  both owners named. A boundary agent called like a block exited 0 and did not
+  elaborate (`'u0_cfg' is not a type`), and `u0.<port>` in a connection could mean
+  either. The same for names that only meet once they are put together — an agent
+  `u0_ag` next to a block `u0` with an agent `ag`; a block called `<agent>_agnt`,
+  `<agent>_cfg`, `<module>_env`, `vsqr`, `env_cfg` or `phase`; a cross-block scoreboard
+  called like a block; an interface called like the DUT module of a block. None of these
+  benches elaborated.
+
 ## 1.11.0 — 2026-12-29
 
 1.10.0 brought a parameter of your own from a test to the driver, the monitor and the

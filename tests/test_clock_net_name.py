@@ -338,6 +338,7 @@ def test_all_combinational_subsystem(tmp_path):
         "bnd_if_inst",
         "u_x_dut",
         "u_y_y_a_if_inst",
+        "ck_u_y_clk",
     ],
 )
 def test_subsystem_names_already_taken(tmp_path, net):
@@ -376,7 +377,9 @@ def test_a_composed_block_is_not_asked(tmp_path):
     (tmp_path / "clu.yaml").write_text(yaml.safe_dump(cluster), "utf-8")
     with pytest.raises(ValueError, match="clock 'u_y_clk'"):
         ProjectConfig.from_yaml(tmp_path / "clu.yaml")
-    leaf = _child("w", True, {"name": "w_a_if_inst"})
+    # (not `w_a_if_inst`: the interface has the parent's prefix too, and tb_top
+    # declared `u_w_w_a_if_inst` twice)
+    leaf = _child("w", True, {"name": "dut_inst"})
     (tmp_path / "w.yaml").write_text(yaml.safe_dump(leaf), "utf-8")
     cfg = _flat("clk", **COMB, layout="packaged", agents=[])
     cfg["subenvs"] = [
@@ -386,7 +389,7 @@ def test_a_composed_block_is_not_asked(tmp_path):
     top = _load(cfg, tmp_path)
     Generator(top).generate_all(tmp_path / "tb", backup=False)
     code = _code(tmp_path / "tb")
-    assert "logic u_clu_u_y_clk;" in code and "logic u_w_w_a_if_inst;" in code
+    assert "logic u_clu_u_y_clk;" in code and "logic u_w_dut_inst;" in code
 
 
 def test_the_shared_clock_written_by_hand_is_refused_by_its_name(tmp_path):

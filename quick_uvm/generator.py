@@ -1289,6 +1289,45 @@ class Generator:
             )
         return specs
 
+    def _of_block(self, cfg: ProjectConfig) -> Generator:
+        """The generator of a composed block's files: they go where this one's go, and
+        a VIP's filelist is chained relative to that folder there too."""
+        gen = Generator(cfg)
+        gen._output_dir = self._output_dir
+        return gen
+
+    def _prefix_note(self, output: str) -> str:
+        """Where a name in a message has a block's prefix, which no file of the user's
+        has: whose it is."""
+        found: list[tuple[str, str]] = []
+        if self.config.subenvs:
+            for level in self.config.composition_levels:
+                for name, prefix in level.subenv_namespaces.items():
+                    if prefix and output.startswith(f"{prefix}_"):
+                        found.append((prefix, name))
+        if not found:
+            return ""
+        prefix, name = max(found, key=lambda f: len(f[0]))
+        return (
+            f" (`{prefix}_` is the prefix of block '{name}': in the block's own "
+            f"configuration the names do not have it.)"
+        )
+
+    def _vip_agents(self) -> list[tuple[AgentConfig, list[str]]]:
+        """Every agent of the bench that is consumed by reference (`from_vip`), a
+        composed block's included, with the names of its files."""
+        cfgs = [self.config]
+        if self.config.subenvs:
+            cfgs += [lv.sv.cfg for lv in self.config.leaf_views]
+        out: list[tuple[AgentConfig, list[str]]] = []
+        for cfg in cfgs:
+            if cfg.referenced_agents:
+                gen = self._of_block(cfg)
+                ctx = gen._flat_base_ctx()
+                for a in cfg.referenced_agents:
+                    out.append((a, gen._vip_agent_files(a, ctx)))
+        return out
+
     def _subenv_composition_files(self) -> list[FileSpec]:
         """H1 — a subsystem (top) bench: every LEAF block's reusable env layer, the
         composition classes for the top AND every nested cluster, plus the top-only
@@ -1309,7 +1348,7 @@ class Generator:
                 if sv.is_subsystem:
                     walk(sv.cfg)  # nested cluster
                 else:
-                    specs.extend(Generator(sv.cfg).files_to_generate(subenv=True))
+                    specs.extend(self._of_block(sv.cfg).files_to_generate(subenv=True))
             specs.extend(self._subenv_env_classes(c))
 
         walk(cfg)
@@ -1466,18 +1505,6 @@ class Generator:
                     f"'{spec.output}' — one file wherever letter case is not told "
                     f"apart (Windows, macOS): {whose}"
                 )
-            hint = "Rename one of the two."
-            if (
-                spec.template == other.template == "env_vseq.svh.j2"
-                and spec.context["vseq"].name == other.context["vseq"].name
-            ):
-                # one block composed twice: its agents' classes are prefixed per
-                # use, its virtual sequences are not — there is nothing to rename
-                hint = (
-                    "Rename one of the two — unless they are ONE block composed "
-                    "twice: its agents' classes are prefixed per use, its virtual "
-                    "sequences are not, so such a block cannot declare one."
-                )
             return (
                 f"{what}. Each definition is written to the file named after it, in "
                 f"the one folder the whole bench is generated into: the second "
@@ -1487,26 +1514,25 @@ class Generator:
                 f"each agent's `interface`, `sequence_item` and `<agent>_*` classes "
                 f"(`_seq`, `_driver`, `_monitor`, `_sequencer`, `_agent`, `_cfg`, "
                 f"`_cov`, `_pkg`), and the bench's own files (`<dut>_*`, the DUT "
-                f"stub, the top, `clkgen`). {hint}"
+                f"stub, the top, `clkgen`). Rename one of the two."
+                f"{self._prefix_note(spec.output)}"
             )
         # A file of a VIP agent consumed by reference (`from_vip`) is not generated
         # here, so no second spec names it — but the bench's folder is first on the
         # include path (`+incdir+.`): a file of that name here is what the VIP's
         # package includes, and an interface of that name is defined twice.
-        if cfg.referenced_agents:
-            base_ctx = self._flat_base_ctx()
-            for agent in cfg.referenced_agents:
-                for name in self._vip_agent_files(agent, base_ctx):
-                    mine = first.get(name.casefold())
-                    if mine is not None:
-                        return (
-                            f"'{mine.output}' ({_spec_text(mine, top)}) is also a "
-                            f"file of agent '{agent.name}', which this bench "
-                            f"consumes by reference (`from_vip`). The VIP's own "
-                            f"`{name}` is compiled from the VIP's folder, and this "
-                            f"bench's folder comes first on the include path: the "
-                            f"two definitions of one name would meet. Rename it."
-                        )
+        for agent, names in self._vip_agents():
+            for name in names:
+                mine = first.get(name.casefold())
+                if mine is not None:
+                    return (
+                        f"'{mine.output}' ({_spec_text(mine, top)}) is also a "
+                        f"file of agent '{agent.name}', which this bench "
+                        f"consumes by reference (`from_vip`). The VIP's own "
+                        f"`{name}` is compiled from the VIP's folder, and this "
+                        f"bench's folder comes first on the include path: the "
+                        f"two definitions of one name would meet. Rename it."
+                    )
         # A class that is NOT named after its file is found by no file name: the
         # register model's basic test is `class reg_test` in `<dut>_reg_test.svh`,
         # and its coverage file holds `<dut>_reg_cg` and `<dut>_reg_cb` too. A test
@@ -1554,16 +1580,13 @@ class Generator:
         came from the VIP, the sequence that ran from the stale copy. Nothing is
         deleted for the user — those files may hold hand-written sections.
         """
-        cfg = self.config
-        if not cfg.referenced_agents or not output_dir.is_dir():
+        if not output_dir.is_dir():
             return
-        base_ctx = self._flat_base_ctx()
-        for agent in cfg.referenced_agents:
+        for agent, names in self._vip_agents():
             if agent.ref_filelist and Path(agent.ref_filelist).parent.resolve() == (
                 output_dir.resolve()
             ):
                 continue  # the VIP was generated into this very folder
-            names = self._vip_agent_files(agent, base_ctx)
             stale = sorted({n for n in names if (output_dir / n).exists()})
             if stale:
                 raise GenerationError(

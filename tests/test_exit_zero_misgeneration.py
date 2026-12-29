@@ -258,8 +258,7 @@ def test_windowed_sole_scoreboard_reads_its_source_agents_ports(tmp_path):
 
 
 def test_a_reused_blocks_scoreboard_is_typed_with_its_renamed_source(tmp_path):
-    # a block composed twice has its agents renamed (`u0_b`), while `source`
-    # still says `b`: the declared name is what is looked up
+    # a block composed twice has its agents renamed (`u0_b`), and `source` with them
     (tmp_path / "p.yaml").write_text(
         """project: {name: p}
 dut: {name: p, clock: clk, reset: '', combinational: true}
@@ -584,9 +583,9 @@ def test_one_item_for_one_package_is_the_class_twice(tmp_path):
     )
 
 
-def test_a_reused_blocks_virtual_sequence_is_refused_with_its_reason(tmp_path):
-    # one block composed twice: its agents' classes are prefixed per use, its
-    # virtual sequences are not — `v.svh` was written twice (a `.bak.0`)
+def test_a_reused_blocks_virtual_sequence_is_one_class_per_use(tmp_path):
+    # its name was the one that got no prefix: `v.svh` was written twice (a
+    # `.bak.0`), then refused
     block = _leaf("producer", "pa") + (
         "virtual_sequences:\n  - name: v\n    body: [{agent: pa, sequence: pa_seq}]\n"
     )
@@ -595,11 +594,17 @@ def test_a_reused_blocks_virtual_sequence_is_refused_with_its_reason(tmp_path):
         _TOP.replace("c1, config: consumer.yaml", "p2, config: producer.yaml"),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError) as exc:
-        ProjectConfig.from_yaml(tmp_path / "soc.yaml")
-    msg = str(exc.value)
-    assert "Two generated files are named 'v.svh': virtual sequence 'v' of block" in msg
-    assert "ONE block composed twice" in msg
+    cfg = ProjectConfig.from_yaml(tmp_path / "soc.yaml")
+    out = tmp_path / "tb"
+    Generator(cfg).generate_all(out)
+    assert not (out / "v.svh").exists()
+    reused = [s.name for s in cfg.subenvs if s.config == "producer.yaml"]
+    assert len(reused) == 2
+    for u in reused:
+        text = (out / f"{u}_v.svh").read_text("utf-8")
+        assert f"class {u}_v extends {u}_producer_base_vseq;" in text
+        assert f"{u}_pa_seq {u}_pa_seq1;" in text
+        assert f"p_sequencer.{u}_pa_sqr" in text
 
 
 _VIP = """project: {name: iovip}
