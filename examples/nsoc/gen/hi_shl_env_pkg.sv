@@ -20,13 +20,15 @@ package hi_shl_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "hi_shl_env_cfg.svh"
+
   // Scoreboard
   `include "hi_shl_predictor.svh"
   `include "hi_shl_comparator.svh"
   `include "hi_shl_scoreboard.svh"
 
   // Environment
-  `include "hi_shl_env_cfg.svh"
   `include "hi_shl_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

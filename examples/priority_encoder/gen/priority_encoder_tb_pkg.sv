@@ -29,13 +29,15 @@ package priority_encoder_tb_pkg;
   `include "pe_monitor.svh"
   `include "pe_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "priority_encoder_env_cfg.svh"
+
   // Scoreboard
   `include "priority_encoder_predictor.svh"
   `include "priority_encoder_comparator.svh"
   `include "priority_encoder_scoreboard.svh"
 
   // Environment
-  `include "priority_encoder_env_cfg.svh"
   `include "priority_encoder_env.svh"
 
   // Sequences (per agent)

@@ -4,6 +4,9 @@
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"
     },
+    "d_seq.svh": {
+      "class_item_additional": "62d2a72663b6f1f2"
+    },
     "d_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },

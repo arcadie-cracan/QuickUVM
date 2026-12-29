@@ -35,6 +35,7 @@ class barrel_shifter_env extends uvm_env;
     uvm_config_db#(bs_cfg)::set(this, "bs_agnt", "cfg", env_cfg.bs_cfg);
     bs_agnt = bs_agent::type_id::create("bs_agnt", this);
     sbd  = barrel_shifter_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = bs_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

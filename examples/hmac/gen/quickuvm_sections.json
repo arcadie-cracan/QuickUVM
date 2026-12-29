@@ -11,7 +11,11 @@
       "prediction_logic": "44afc916d3d4053a"
     },
     "hmac_vector_seq.svh": {
-      "body": "a4b4e928f1fa3939"
+      "body": "a4b4e928f1fa3939",
+      "class_item_additional": "d5eacfc5e8d12cae"
+    },
+    "host_seq.svh": {
+      "class_item_additional": "d5eacfc5e8d12cae"
     },
     "host_seq_item.svh": {
       "convert2string_additional": "354540845be99409"

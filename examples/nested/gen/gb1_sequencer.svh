@@ -10,7 +10,7 @@ class gb1_sequencer extends uvm_sequencer #(gb1_item);
   `uvm_component_utils(gb1_sequencer)
 
   // The agent's configuration, set by the agent. A sequence reads it as
-  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  // `p_sequencer.cfg`.
   gb1_cfg cfg;
 
   function new (string name, uvm_component parent);

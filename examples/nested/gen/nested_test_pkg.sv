@@ -21,22 +21,28 @@ package nested_test_pkg;
   import gb0_pkg::*;
   import gb1_pkg::*;
 
-  // clusterA environment + coordination
+  // clusterA environment configuration
   `include "clusterA_env_cfg.svh"
+
+  // clusterA environment + coordination
   `include "clusterA_virtual_sequencer.svh"
   `include "clusterA_env.svh"
   `include "clusterA_base_vseq.svh"
   `include "clusterA_vseq.svh"
 
-  // clusterB environment + coordination
+  // clusterB environment configuration
   `include "clusterB_env_cfg.svh"
+
+  // clusterB environment + coordination
   `include "clusterB_virtual_sequencer.svh"
   `include "clusterB_env.svh"
   `include "clusterB_base_vseq.svh"
   `include "clusterB_vseq.svh"
 
-  // Top environment + coordination
+  // Top environment configuration
   `include "nested_env_cfg.svh"
+
+  // Top environment + coordination
   `include "nested_virtual_sequencer.svh"
   `include "nested_env.svh"
   `include "nested_base_vseq.svh"

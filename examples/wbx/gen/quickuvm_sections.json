@@ -7,6 +7,9 @@
     "cmd_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "cmd_seq.svh": {
+      "class_item_additional": "5695e786f2fe36de"
+    },
     "tb_top.sv": {
       "dut_connections": "9cb1d0fc36476588",
       "reset_generator": "5b9eb60c4bf58a0e"

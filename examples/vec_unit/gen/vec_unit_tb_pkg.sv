@@ -29,13 +29,15 @@ package vec_unit_tb_pkg;
   `include "vu_monitor.svh"
   `include "vu_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "vec_unit_env_cfg.svh"
+
   // Scoreboard
   `include "vec_unit_predictor.svh"
   `include "vec_unit_comparator.svh"
   `include "vec_unit_scoreboard.svh"
 
   // Environment
-  `include "vec_unit_env_cfg.svh"
   `include "vec_unit_env.svh"
 
   // Sequences (per agent)

@@ -35,6 +35,7 @@ class spi_host_env extends uvm_env;
     uvm_config_db#(spi_cfg)::set(this, "spi_agnt", "cfg", env_cfg.spi_cfg);
     spi_agnt = spi_agent::type_id::create("spi_agnt", this);
     sb = spi_host_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     spi_cov_h = spi_cov::type_id::create("spi_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

@@ -35,6 +35,7 @@ class mul_env extends uvm_env;
     uvm_config_db#(m_cfg)::set(this, "m_agnt", "cfg", env_cfg.m_cfg);
     m_agnt = m_agent::type_id::create("m_agnt", this);
     sbd  = mul_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = m_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

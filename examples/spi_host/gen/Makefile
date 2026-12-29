@@ -52,7 +52,7 @@ SRCS += $(wildcard $(addsuffix /*.svh,$(INCDIRS)))
 # test:seeds — the declared tests[], plus the RAL reg_test and one test per C5
 # csr_tests kind. NB the basic register test's CLASS is the bare `reg_test`; only
 # its FILE carries the spi_host_ot_ prefix.
-JOBS      ?= rand_test:3 
+JOBS      ?= rand_test:3 mode1:1 mode2:1 mode3:1 dual:1 quad:1 
 # Seeds are SEED_BASE .. SEED_BASE+n-1 — explicit and recorded, never `-svseed
 # random`: a regression you cannot replay is not a regression. `make regress
 # SEED_BASE=$(date +%s)` for a fresh sweep.
@@ -62,6 +62,28 @@ SEED_BASE ?= 1
 SEEDS     ?=
 TEST      ?= rand_test
 SEED      ?= 1
+# Extra plusargs, for one run or for all of a regression:
+#   make run TEST=rand_test PLUSARGS="+MY_KNOB=3"
+# The folder of a run does not carry them: the next run of the same name and seed
+# writes over it.
+PLUSARGS  ?=
+
+# `regress.runs`: a test run once more with plusargs of its own. RUN names one of
+# them, or a test. PLUSARGS comes first on the command line, where the first match
+# wins, so it can override a value of the run.
+RUN       ?= $(TEST)
+RUN_TEST_mode1 := rand_test
+RUN_ARGS_mode1 := +SPI_CPHA=1
+RUN_TEST_mode2 := rand_test
+RUN_ARGS_mode2 := +SPI_CPOL=1
+RUN_TEST_mode3 := rand_test
+RUN_ARGS_mode3 := +SPI_CPOL=1 +SPI_CPHA=1
+RUN_TEST_dual := rand_test
+RUN_ARGS_dual := +SPI_SPEED=1
+RUN_TEST_quad := rand_test
+RUN_ARGS_quad := +SPI_SPEED=2
+RUN_TEST   = $(or $(RUN_TEST_$(RUN)),$(RUN))
+RUN_ARGS   = $(RUN_ARGS_$(RUN))
 JOBS_N    ?= 1          # parallel runs; raise once you trust the license count
 
 # Coverage. `make regress COV=0` skips it for a quick pass. Instrumentation
@@ -75,7 +97,7 @@ COVMERGE  := $(ABS_OUT)/cov/merged
 ifeq ($(COV),1)
   COV_ELAB := -coverage all -covworkdir $(COVWORK) -covscope $(COVSCOPE)
   COV_RUN   = -covworkdir $(COVWORK) -covscope $(COVSCOPE) -covoverwrite \
-              -covtest $(TEST).$(SEED)
+              -covtest $(RUN).$(SEED)
 endif
 
 # pragma quickuvm custom extra_make_vars begin
@@ -87,11 +109,14 @@ help:
 	@echo "spi_host_tb — QuickUVM regression"
 	@echo "  make build                     elaborate only"
 	@echo "  make run TEST=<t> SEED=<n>     one run"
+	@echo "  make run RUN=<r> SEED=<n>      one run of the list below"
+	@echo "  ... PLUSARGS=\"+KNOB=3\"        add plusargs"
 	@echo "  make regress                   all tests x seeds + coverage"
 	@echo "  make cov                       re-merge + re-report coverage"
 	@echo "  make clean"
 	@echo ""
 	@echo "  tests: rand_test(3)"
+	@echo "  runs:  mode1(1) mode2(1) mode3(1) dual(1) quad(1)"
 
 build: $(ELAB_OK)
 
@@ -108,30 +133,33 @@ $(ELAB_OK): $(FILELIST) $(SRCS)
 # parsing that marks failing runs PASS. The only sound signal is the severity
 # block, plus $finish to catch a crash that never printed one.
 run1: $(ELAB_OK)
-	@mkdir -p $(OUT)/runs/$(TEST).$(SEED)
-	@echo "$(TEST)" > $(OUT)/runs/$(TEST).$(SEED)/test.txt
-	@echo "$(SEED)" > $(OUT)/runs/$(TEST).$(SEED)/seed.txt
+	@mkdir -p $(OUT)/runs/$(RUN).$(SEED)
+	@echo "$(RUN_TEST)" > $(OUT)/runs/$(RUN).$(SEED)/test.txt
+	@echo "$(SEED)" > $(OUT)/runs/$(RUN).$(SEED)/seed.txt
+	@echo "$(RUN)" > $(OUT)/runs/$(RUN).$(SEED)/run.txt
+	@# line 1: the run's own plusargs; line 2: the ones given to make
+	@printf '%s\n' '$(RUN_ARGS)' '$(PLUSARGS)' > $(OUT)/runs/$(RUN).$(SEED)/plusargs.txt
 	@# Clear last run's artifacts FIRST. If xrun fails to launch (no licence, no
 	@# snapshot, not on PATH) it writes no log, and `|| true` hides that — the verdict
 	@# below would then parse the PREVIOUS run's log and report its stale PASS.
-	@rm -f $(OUT)/runs/$(TEST).$(SEED)/sim.log $(OUT)/runs/$(TEST).$(SEED)/status
-	@cd $(OUT)/runs/$(TEST).$(SEED) && \
-	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(TEST) -svseed $(SEED) \
-	       $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
-	@log=$(OUT)/runs/$(TEST).$(SEED)/sim.log; \
+	@rm -f $(OUT)/runs/$(RUN).$(SEED)/sim.log $(OUT)/runs/$(RUN).$(SEED)/status
+	@cd $(OUT)/runs/$(RUN).$(SEED) && \
+	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(RUN_TEST) -svseed $(SEED) \
+	       $(PLUSARGS) $(RUN_ARGS) $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
+	@log=$(OUT)/runs/$(RUN).$(SEED)/sim.log; \
 	 sev=$$(awk '/Report counts by severity/,/Report counts by id/' "$$log" 2>/dev/null); \
 	 e=$$(printf '%s\n' "$$sev" | awk '/^UVM_ERROR/{print $$3}'); \
 	 f=$$(printf '%s\n' "$$sev" | awk '/^UVM_FATAL/{print $$3}'); \
 	 if grep -qF 'Simulation complete via $$finish' "$$log" 2>/dev/null && \
 	    [ "$$e" = 0 ] && [ "$$f" = 0 ]; then v=PASS; else v=FAIL; fi; \
-	 echo "$$v" > $(OUT)/runs/$(TEST).$(SEED)/status
+	 echo "$$v" > $(OUT)/runs/$(RUN).$(SEED)/status
 
 run: run1
 	@printf "  %-4s  %s seed=%s\n" \
-	  "$$(cat $(OUT)/runs/$(TEST).$(SEED)/status)" "$(TEST)" "$(SEED)"
-	@echo "  log: $(OUT)/runs/$(TEST).$(SEED)/sim.log"
+	  "$$(cat $(OUT)/runs/$(RUN).$(SEED)/status)" "$(RUN)" "$(SEED)"
+	@echo "  log: $(OUT)/runs/$(RUN).$(SEED)/sim.log"
 
-# Expand JOBS (test:seeds) x SEED_BASE.. into `TEST=<t> SEED=<s>` lines, then feed
+# Expand JOBS (test:seeds) x SEED_BASE.. into `RUN=<t> SEED=<s>` lines, then feed
 # them back to make. xargs -L1 appends each line's words as make arguments.
 regress: build
 	@rm -rf $(OUT)/runs && mkdir -p $(OUT)/runs
@@ -144,7 +172,7 @@ regress: build
 	   t=$${spec%%:*}; n=$${spec##*:}; s=$(SEED_BASE); \
 	   if [ -n "$(SEEDS)" ]; then n=$(SEEDS); fi; \
 	   last=$$(( $(SEED_BASE) + n - 1 )); \
-	   while [ $$s -le $$last ]; do echo "TEST=$$t SEED=$$s"; s=$$(( s + 1 )); done; \
+	   while [ $$s -le $$last ]; do echo "RUN=$$t SEED=$$s"; s=$$(( s + 1 )); done; \
 	 done > $(OUT)/joblist
 	@n=$$(wc -l < $(OUT)/joblist); \
 	 if [ "$$n" -eq 0 ]; then echo "  no runs in the testlist — nothing to do"; exit 1; fi; \
@@ -182,12 +210,14 @@ summary:
 	@fail=0; total=0; \
 	 for d in $(OUT)/runs/*/; do \
 	   [ -f "$$d/status" ] || continue; \
-	   st=$$(cat "$$d/status"); t=$$(cat "$$d/test.txt"); s=$$(cat "$$d/seed.txt"); \
+	   st=$$(cat "$$d/status"); t=$$(cat "$$d/run.txt"); s=$$(cat "$$d/seed.txt"); \
+	   p=$$(sed -n 2p "$$d/plusargs.txt" 2>/dev/null); \
 	   total=$$(( total + 1 )); \
 	   printf "  %-4s  %s seed=%s\n" "$$st" "$$t" "$$s"; \
 	   if [ "$$st" != PASS ]; then \
 	     fail=$$(( fail + 1 )); \
-	     printf "        reproduce: make run TEST=%s SEED=%s\n" "$$t" "$$s"; \
+	     printf "        reproduce: make run RUN=%s SEED=%s%s\n" "$$t" "$$s" \
+	       "$${p:+ PLUSARGS='$$p'}"; \
 	     printf "        log:       %ssim.log\n" "$$d"; \
 	   fi; \
 	 done; \

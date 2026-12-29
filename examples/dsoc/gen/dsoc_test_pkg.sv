@@ -21,19 +21,26 @@ package dsoc_test_pkg;
   import right_sa_pkg::*;
   import right_ka_pkg::*;
 
-  // left_lane environment + coordination
+  // left_lane environment configuration
   `include "left_lane_env_cfg.svh"
+
+  // left_lane environment + coordination
   `include "left_lane_virtual_sequencer.svh"
   `include "left_lane_env.svh"
   `include "left_lane_base_vseq.svh"
   `include "left_lane_vseq.svh"
 
-  // right_lane environment + coordination
+  // right_lane environment configuration
   `include "right_lane_env_cfg.svh"
+
+  // right_lane environment + coordination
   `include "right_lane_virtual_sequencer.svh"
   `include "right_lane_env.svh"
   `include "right_lane_base_vseq.svh"
   `include "right_lane_vseq.svh"
+
+  // Top environment configuration
+  `include "dsoc_env_cfg.svh"
 
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "dsoc_l2r_predictor.svh"
@@ -44,7 +51,6 @@ package dsoc_test_pkg;
   `include "dsoc_r2l_scoreboard.svh"
 
   // Top environment + coordination
-  `include "dsoc_env_cfg.svh"
   `include "dsoc_virtual_sequencer.svh"
   `include "dsoc_env.svh"
   `include "dsoc_base_vseq.svh"

@@ -58,6 +58,7 @@ class {{ dut.name }}_env extends uvm_env;
     vsqr = {{ dut.name }}_virtual_sequencer::type_id::create("vsqr", this);
 {% for xsb in subenv_scoreboards %}
     {{ xsb.name }} = {{ xsb.cls }}::type_id::create("{{ xsb.name }}", this);
+    {{ xsb.name }}.env_cfg = env_cfg;
 {% endfor %}
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

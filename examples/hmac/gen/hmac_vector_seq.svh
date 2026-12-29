@@ -10,6 +10,7 @@
 class hmac_vector_seq extends uvm_sequence #(host_seq_item);
   `uvm_object_utils(hmac_vector_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
   // One register-bus transaction.
   task automatic do_reg(bit [11:0] a, bit w, bit [31:0] d);

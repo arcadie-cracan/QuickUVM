@@ -29,13 +29,15 @@ package yapp_router_tb_pkg;
   `include "pkt_monitor.svh"
   `include "pkt_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "yapp_router_env_cfg.svh"
+
   // Scoreboard
   `include "yapp_router_predictor.svh"
   `include "yapp_router_comparator.svh"
   `include "yapp_router_scoreboard.svh"
 
   // Environment
-  `include "yapp_router_env_cfg.svh"
   `include "yapp_router_env.svh"
 
   // Sequences (per agent)

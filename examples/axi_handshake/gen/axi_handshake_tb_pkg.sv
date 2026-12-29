@@ -30,13 +30,15 @@ package axi_handshake_tb_pkg;
   `include "rd_responder_seq.svh"
   `include "rd_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "axi_handshake_env_cfg.svh"
+
   // Scoreboard
   `include "axi_handshake_predictor.svh"
   `include "axi_handshake_comparator.svh"
   `include "axi_handshake_scoreboard.svh"
 
   // Environment
-  `include "axi_handshake_env_cfg.svh"
   `include "axi_handshake_env.svh"
 
   // Sequences (per agent)

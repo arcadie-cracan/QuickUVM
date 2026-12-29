@@ -35,6 +35,7 @@ class hi_shl_env extends uvm_env;
     uvm_config_db#(hi_s_cfg#(16))::set(this, "hi_s_agnt", "cfg", env_cfg.hi_s_cfg);
     hi_s_agnt = hi_s_agent#(16)::type_id::create("hi_s_agnt", this);
     sbd  = hi_shl_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = hi_s_cov#(16)::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

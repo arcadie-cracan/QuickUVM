@@ -26,6 +26,10 @@ class dsoc_test extends dsoc_base_test;
   task run_phase(uvm_phase phase);
     dsoc_vseq seq;
     seq = dsoc_vseq::type_id::create("seq");
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<block>_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("dsoc_test", "about to start dsoc_vseq", UVM_FULL)

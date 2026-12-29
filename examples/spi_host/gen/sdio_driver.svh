@@ -22,11 +22,6 @@ class sdio_driver extends uvm_driver #(sdio_item);
   protected time         m_t0;             // guards an unfilled `drive_transfer` seam
 
   // pragma quickuvm custom class_item_additional begin
-  // The SPI mode, from plusargs — the same knobs the sequence programs into CONFIGOPTS.
-  int unsigned m_cpol  = 0;
-  int unsigned m_cpha  = 0;
-  int unsigned m_speed = 0;   // 0=Standard, 1=Dual, 2=Quad
-
   // FULL DUPLEX MEANS TWO DIRECTIONS, AND BOTH MUST BE CHECKED. Without this the bench
   // verifies only what the host RECEIVED (RXDATA) and never what the device received —
   // so the host's MOSI could be corrupted, or contended, and nothing would notice.
@@ -84,7 +79,7 @@ class sdio_driver extends uvm_driver #(sdio_item);
       //
       // `vif.clk` IS sck (the DUT drives it). cpol=0 => leading is posedge; cpol=1 => negedge.
       @(negedge vif.csb);
-      if (m_speed == 0) begin
+      if (cfg.speed == 0) begin
       m_mosi = '0;
       fork
         // THE OTHER HALF OF THE TRANSFER. Sample the host's MOSI on the edge the host
@@ -92,22 +87,22 @@ class sdio_driver extends uvm_driver #(sdio_item);
         // where a lane-0 contention would show up.
         begin
           for (int i = 7; i >= 0; i--) begin
-            if (m_cpha ^ m_cpol) @(negedge vif.clk); else @(posedge vif.clk);  // SAMPLING
+            if (cfg.cpha ^ cfg.cpol) @(negedge vif.clk); else @(posedge vif.clk);  // SAMPLING
             m_mosi = {m_mosi[6:0], vif.sd[0]};
           end
         end
         begin
-          if (!m_cpha) begin
+          if (!cfg.cpha) begin
             vif.sd_o  = {2'b00, tr.miso_byte[7], 1'b0};   // before ANY sck edge exists
             vif.sd_oe = 4'b0010;                          // LANE 1 ONLY — the host owns lane 0
             for (int i = 6; i >= 0; i--) begin
-              if (m_cpol) @(posedge vif.clk); else @(negedge vif.clk);   // TRAILING
+              if (cfg.cpol) @(posedge vif.clk); else @(negedge vif.clk);   // TRAILING
               vif.sd_o = {2'b00, tr.miso_byte[i], 1'b0};
             end
           end else begin
             vif.sd_oe = 4'b0010;
             for (int i = 7; i >= 0; i--) begin
-              if (m_cpol) @(negedge vif.clk); else @(posedge vif.clk);   // LEADING
+              if (cfg.cpol) @(negedge vif.clk); else @(posedge vif.clk);   // LEADING
               vif.sd_o = {2'b00, tr.miso_byte[i], 1'b0};
             end
           end
@@ -133,7 +128,7 @@ class sdio_driver extends uvm_driver #(sdio_item);
         // so DUAL is where per-lane ownership is load-bearing beyond the standard case.
         // Mode 0 only (the realistic flash-read case): DUT samples on posedge, we change on
         // negedge, first symbol on the wire before the first edge.
-        if (m_speed == 1) begin                     // DUAL
+        if (cfg.speed == 1) begin                     // DUAL
           vif.sd_oe     = 4'b0011;
           vif.sd_o[1:0] = tr.miso_byte[7:6];        // pair 0, before the first edge
           for (int j = 1; j < 4; j++) begin
@@ -185,9 +180,6 @@ class sdio_driver extends uvm_driver #(sdio_item);
     // synchronizers, it answers on the DUT's own clock.
     wait (vif.rst_n === 1'b1);
     // pragma quickuvm custom initialize_additional begin
-    void'($value$plusargs("SPI_CPOL=%d", m_cpol));
-    void'($value$plusargs("SPI_CPHA=%d", m_cpha));
-    void'($value$plusargs("SPI_SPEED=%d", m_speed));
     // pragma quickuvm custom initialize_additional end
   endtask
 

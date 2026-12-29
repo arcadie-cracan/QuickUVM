@@ -17,8 +17,10 @@ package psoc_test_pkg;
   import d_pkg::*;
   import m_pkg::*;
 
-  // Top environment + coordination
+  // Top environment configuration
   `include "psoc_env_cfg.svh"
+
+  // Top environment + coordination
   `include "psoc_virtual_sequencer.svh"
   `include "psoc_env.svh"
   `include "psoc_base_vseq.svh"

@@ -44,6 +44,9 @@ package {{ dut.name }}_tb_pkg;
   `include "{{ agent.name }}_agent.svh"
 {% endfor %}
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "{{ dut.name }}_env_cfg.svh"
+
 {% if has_instances %}
   // Scoreboards (one typed set per instance)
 {% for inst in instances %}
@@ -69,7 +72,6 @@ package {{ dut.name }}_tb_pkg;
 {% endif %}
 
   // Environment
-  `include "{{ dut.name }}_env_cfg.svh"
 {% if register_model %}
   `include "{{ register_model.adapter }}.svh"
 {% if register_model.coverage %}

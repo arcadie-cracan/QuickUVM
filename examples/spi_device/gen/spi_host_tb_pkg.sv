@@ -30,13 +30,15 @@ package spi_host_tb_pkg;
   `include "spi_responder_seq.svh"
   `include "spi_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "spi_host_env_cfg.svh"
+
   // Scoreboard
   `include "spi_host_predictor.svh"
   `include "spi_host_comparator.svh"
   `include "spi_host_scoreboard.svh"
 
   // Environment
-  `include "spi_host_env_cfg.svh"
   `include "spi_host_env.svh"
 
   // Sequences (per agent)

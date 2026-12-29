@@ -36,13 +36,15 @@ package fifo_tb_pkg;
   `include "rd_monitor.svh"
   `include "rd_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "fifo_env_cfg.svh"
+
   // Scoreboard
   `include "fifo_predictor.svh"
   `include "fifo_comparator.svh"
   `include "fifo_scoreboard.svh"
 
   // Environment
-  `include "fifo_env_cfg.svh"
   `include "fifo_virtual_sequencer.svh"
   `include "fifo_base_vseq.svh"
   `include "fifo_env.svh"

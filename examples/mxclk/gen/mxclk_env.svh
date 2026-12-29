@@ -42,7 +42,9 @@ class mxclk_env extends uvm_env;
     slow_agnt = slow_agent::type_id::create("slow_agnt", this);
     vsqr = mxclk_virtual_sequencer::type_id::create("vsqr", this);
     fast_sb = mxclk_fast_sb_scoreboard::type_id::create("fast_sb", this);
+    fast_sb.env_cfg = env_cfg;
     slow_sb = mxclk_slow_sb_scoreboard::type_id::create("slow_sb", this);
+    slow_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

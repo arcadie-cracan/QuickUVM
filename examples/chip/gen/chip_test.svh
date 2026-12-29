@@ -26,6 +26,10 @@ class chip_test extends chip_base_test;
   task run_phase(uvm_phase phase);
     chip_vseq seq;
     seq = chip_vseq::type_id::create("seq");
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<block>_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("chip_test", "about to start chip_vseq", UVM_FULL)

@@ -17,6 +17,9 @@ class cdc_fifo_scoreboard extends uvm_scoreboard;
   cdc_fifo_predictor prd;
   cdc_fifo_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  cdc_fifo_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -29,6 +32,7 @@ class cdc_fifo_scoreboard extends uvm_scoreboard;
     src_axp = new("src_axp", this);
     mon_axp = new("mon_axp", this);
     prd = cdc_fifo_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = cdc_fifo_comparator::type_id::create("cmp", this);
   endfunction
 

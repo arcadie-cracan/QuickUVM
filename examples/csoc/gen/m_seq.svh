@@ -9,6 +9,8 @@
 class m_seq extends uvm_sequence #(m_item);
   `uvm_object_utils(m_seq)
 
+  // no `uvm_declare_p_sequencer here: inside a sequence, `m_sequencer` is a name
+  // of UVM's own (see docs/code_preservation.md)
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

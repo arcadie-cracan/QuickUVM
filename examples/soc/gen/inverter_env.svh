@@ -35,6 +35,7 @@ class inverter_env extends uvm_env;
     uvm_config_db#(b_cfg)::set(this, "b_agnt", "cfg", env_cfg.b_cfg);
     b_agnt = b_agent::type_id::create("b_agnt", this);
     sbd  = inverter_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = b_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

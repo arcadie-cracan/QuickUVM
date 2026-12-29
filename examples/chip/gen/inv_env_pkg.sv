@@ -20,13 +20,15 @@ package inv_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "inv_env_cfg.svh"
+
   // Scoreboard
   `include "inv_predictor.svh"
   `include "inv_comparator.svh"
   `include "inv_scoreboard.svh"
 
   // Environment
-  `include "inv_env_cfg.svh"
   `include "inv_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

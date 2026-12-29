@@ -40,6 +40,7 @@ class regfile_env extends uvm_env;
     uvm_config_db#(host_cfg)::set(this, "host_agnt", "cfg", env_cfg.host_cfg);
     host_agnt = host_agent::type_id::create("host_agnt", this);
     sbd  = regfile_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = host_cov::type_id::create("cov",  this);
     bus_adapter = reg_adapter::type_id::create("bus_adapter");
     reg_predictor = uvm_reg_predictor#(host_seq_item)::type_id::create("reg_predictor", this);

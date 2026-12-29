@@ -37,13 +37,15 @@ package rvtimer_tb_pkg;
   `include "irq_monitor.svh"
   `include "irq_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "rvtimer_env_cfg.svh"
+
   // Scoreboard
   `include "rvtimer_predictor.svh"
   `include "rvtimer_comparator.svh"
   `include "rvtimer_scoreboard.svh"
 
   // Environment
-  `include "rvtimer_env_cfg.svh"
   `include "reg_adapter.svh"
   `include "rvtimer_env.svh"
 

@@ -29,13 +29,15 @@ package odbus_tb_pkg;
   `include "bus_monitor.svh"
   `include "bus_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "odbus_env_cfg.svh"
+
   // Scoreboard
   `include "odbus_predictor.svh"
   `include "odbus_comparator.svh"
   `include "odbus_scoreboard.svh"
 
   // Environment
-  `include "odbus_env_cfg.svh"
   `include "odbus_env.svh"
 
   // Sequences (per agent)

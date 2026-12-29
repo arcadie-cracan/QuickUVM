@@ -19,14 +19,26 @@
     "ga0_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "ga0_seq.svh": {
+      "class_item_additional": "d84f58d09e53beb0"
+    },
     "ga1_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "ga1_seq.svh": {
+      "class_item_additional": "ef1d0fe24b2d1411"
     },
     "gb0_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "gb0_seq.svh": {
+      "class_item_additional": "716d5ef7a6401be8"
+    },
     "gb1_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "gb1_seq.svh": {
+      "class_item_additional": "b460f7c301409726"
     },
     "tb_top.sv": {
       "dut_connections": "35d1409a0ae7e9bd"

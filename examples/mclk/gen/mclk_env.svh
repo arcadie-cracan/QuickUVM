@@ -42,7 +42,9 @@ class mclk_env extends uvm_env;
     io_agnt = io_agent::type_id::create("io_agnt", this);
     vsqr = mclk_virtual_sequencer::type_id::create("vsqr", this);
     sys_sb = mclk_sys_sb_scoreboard::type_id::create("sys_sb", this);
+    sys_sb.env_cfg = env_cfg;
     io_sb = mclk_io_sb_scoreboard::type_id::create("io_sb", this);
+    io_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

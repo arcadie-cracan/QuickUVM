@@ -35,6 +35,7 @@ class priority_encoder_env extends uvm_env;
     uvm_config_db#(pe_cfg)::set(this, "pe_agnt", "cfg", env_cfg.pe_cfg);
     pe_agnt = pe_agent::type_id::create("pe_agnt", this);
     sbd  = priority_encoder_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = pe_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

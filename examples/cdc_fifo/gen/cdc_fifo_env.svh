@@ -41,6 +41,7 @@ class cdc_fifo_env extends uvm_env;
     rd_agnt = rd_agent::type_id::create("rd_agnt", this);
     vsqr = cdc_fifo_virtual_sequencer::type_id::create("vsqr", this);
     cdc = cdc_fifo_scoreboard::type_id::create("cdc", this);
+    cdc.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

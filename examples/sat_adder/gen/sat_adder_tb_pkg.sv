@@ -29,13 +29,15 @@ package sat_adder_tb_pkg;
   `include "add_monitor.svh"
   `include "add_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "sat_adder_env_cfg.svh"
+
   // Scoreboard
   `include "sat_adder_predictor.svh"
   `include "sat_adder_comparator.svh"
   `include "sat_adder_scoreboard.svh"
 
   // Environment
-  `include "sat_adder_env_cfg.svh"
   `include "sat_adder_env.svh"
 
   // Sequences (per agent)

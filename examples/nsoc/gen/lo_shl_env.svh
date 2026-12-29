@@ -35,6 +35,7 @@ class lo_shl_env extends uvm_env;
     uvm_config_db#(lo_s_cfg#(8))::set(this, "lo_s_agnt", "cfg", env_cfg.lo_s_cfg);
     lo_s_agnt = lo_s_agent#(8)::type_id::create("lo_s_agnt", this);
     sbd  = lo_shl_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = lo_s_cov#(8)::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

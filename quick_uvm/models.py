@@ -1126,6 +1126,16 @@ class AgentConfig(_SchemaModel):
         return f"{self.name}_seq"
 
     @property
+    def sequencer_name_hidden(self) -> bool:
+        """True when `<agent>_sequencer` is, inside a sequence class, a member of UVM's.
+
+        `uvm_sequence_item` has `m_sequencer`, `get_sequencer()` and `set_sequencer()`,
+        and `uvm_declare_p_sequencer` declares `p_sequencer`: there the name does not
+        reach the agent's class, and the macro does not compile.
+        """
+        return self.name in {"m", "p", "get", "set"}
+
+    @property
     def param_decl(self) -> str:
         """The `#(...)` formal parameter declaration, e.g. ` #(parameter int W = 8)`;
         empty when the agent has no parameters (byte-identical)."""
@@ -3176,6 +3186,73 @@ class SimConfig(_SchemaModel):
         return self
 
 
+class RegressRun(_SchemaModel):
+    """One more run of a test, with plusargs of its own (`regress.runs`).
+
+    The same compiled bench, another value: no test class per variation. The run has a
+    name because two runs of one test with one seed need two folders and two coverage
+    databases.
+    """
+
+    # names the run's folder, its coverage and two variables of the Makefile
+    name: str
+    # what +UVM_TESTNAME gets: a test of `tests:`, or a generated register test
+    test: str
+    # `KEY: value` is `+KEY=value`; a key with no value is a bare `+KEY`
+    plusargs: dict[str, Any]
+    # None => regress.seeds
+    seeds: int | None = None
+
+    @model_validator(mode="after")
+    def _check_run(self) -> RegressRun:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", self.name):
+            raise ValueError(
+                f"regress.runs: '{self.name}' cannot name a run — use letters, digits "
+                f"and underscores (it is the name of a folder and of a variable of the "
+                f"Makefile)."
+            )
+        where = f"regress.runs '{self.name}'"
+        if self.seeds is not None and self.seeds < 1:
+            raise ValueError(f"{where}: seeds must be >= 1 (got {self.seeds}).")
+        if not self.plusargs:
+            raise ValueError(
+                f"{where}: `plusargs` is empty, so the run would repeat its test "
+                f"'{self.test}'. Give it a value, or raise the test's `seeds`."
+            )
+        for key, value in self.plusargs.items():
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                raise ValueError(
+                    f"{where}: '{key}' cannot name a plusarg — write the name alone, "
+                    f"without `+` or `=`."
+                )
+            if key == "UVM_TESTNAME":
+                raise ValueError(f"{where}: name the test with `test:`.")
+            if isinstance(value, bool) or not isinstance(value, int | str | None):
+                raise ValueError(
+                    f"{where}: the value of '{key}' must be an integer or a text (got "
+                    f"{value!r}). For a flag write 1 or 0, or no value for a bare "
+                    f"+{key}; quote anything else."
+                )
+            # the value crosses make AND the shell, unquoted
+            if isinstance(value, str) and not re.fullmatch(
+                r"[A-Za-z0-9_.,:/@%+=-]+", value
+            ):
+                raise ValueError(
+                    f"{where}: the value of '{key}' ({value!r}) may hold letters, "
+                    f"digits and _ . , : / @ % + = - only: it is written in the "
+                    f"Makefile and read by the shell. `make run PLUSARGS=...` takes "
+                    f"any other."
+                )
+        return self
+
+    @property
+    def plusarg_text(self) -> str:
+        """The run's plusargs as they stand on the simulator's command line."""
+        return " ".join(
+            f"+{k}" if v is None else f"+{k}={v}" for k, v in self.plusargs.items()
+        )
+
+
 class RegressConfig(_SchemaModel):
     """R1 — regression + coverage-closure infrastructure (opt-in).
 
@@ -3197,6 +3274,9 @@ class RegressConfig(_SchemaModel):
     seeds: int = 1
     # Emit the coverage collect/merge/report wiring (xrun -coverage + imc).
     coverage: bool = True
+    # More runs of the same tests, each with plusargs of its own. They ADD to the
+    # testlist: every test still runs without them.
+    runs: list[RegressRun] = Field(default_factory=list)
 
     # NB no `goal:` (fail-the-regression-below-N%) yet. It needs a defensible single
     # number to gate on, and imc's text summary is a per-instance table of several
@@ -3211,6 +3291,11 @@ class RegressConfig(_SchemaModel):
         if not self.filelist.strip():
             raise ValueError("regress.filelist must be a non-empty path.")
         return self
+
+    @property
+    def runs_with_seeds(self) -> list[dict]:
+        """The runs as ``{name, seeds}``, like ``ProjectConfig.regress_jobs``."""
+        return [{"name": r.name, "seeds": r.seeds or self.seeds} for r in self.runs]
 
 
 def _resolve_vip_refs(
@@ -4712,6 +4797,22 @@ class ProjectConfig(_SchemaModel):
                 f"RAL/CSR test (the RAL basic test's class is the bare `reg_test`). "
                 f"Rename it."
             )
+        # a run's folder is `<name>.<seed>`, next to the tests' — and a file system may
+        # not tell `Fast` from `fast`
+        taken = {n.lower(): f"test '{n}'" for n in names}
+        for run in self.regress.runs:
+            if run.test not in names:
+                raise ValueError(
+                    f"regress.runs '{run.name}': there is no test '{run.test}' (the "
+                    f"tests are {', '.join(names)})."
+                )
+            clash = taken.get(run.name.lower())
+            if clash:
+                raise ValueError(
+                    f"regress.runs '{run.name}' has the name of {clash}: their results "
+                    f"would share one folder. Rename the run."
+                )
+            taken[run.name.lower()] = f"run '{run.name}'"
         return self
 
     @model_validator(mode="after")

@@ -17,6 +17,9 @@ class splitter_flag_sb_scoreboard extends uvm_scoreboard;
   splitter_flag_sb_predictor prd;
   splitter_flag_sb_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  splitter_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -29,6 +32,7 @@ class splitter_flag_sb_scoreboard extends uvm_scoreboard;
     src_axp = new("src_axp", this);
     mon_axp = new("mon_axp", this);
     prd = splitter_flag_sb_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = splitter_flag_sb_comparator::type_id::create("cmp", this);
   endfunction
 

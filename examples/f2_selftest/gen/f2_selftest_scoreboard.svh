@@ -15,6 +15,9 @@ class f2_selftest_scoreboard extends uvm_scoreboard;
   f2_selftest_predictor prd;
   f2_selftest_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  f2_selftest_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class f2_selftest_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = f2_selftest_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = f2_selftest_comparator::type_id::create("cmp", this);
   endfunction
 

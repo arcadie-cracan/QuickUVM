@@ -15,6 +15,9 @@ class priority_encoder_scoreboard extends uvm_scoreboard;
   priority_encoder_predictor prd;
   priority_encoder_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  priority_encoder_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class priority_encoder_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = priority_encoder_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = priority_encoder_comparator::type_id::create("cmp", this);
   endfunction
 

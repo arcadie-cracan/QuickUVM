@@ -9,7 +9,9 @@
 class io_seq #(parameter int W = 8) extends uvm_sequence #(io_seq_item#(W));
   `uvm_object_param_utils(io_seq#(W))
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(io_sequencer#(W))
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "io_seq");

@@ -17,6 +17,9 @@ class pipe_chk_scoreboard extends uvm_scoreboard;
   pipe_chk_predictor prd;
   pipe_chk_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  pipe_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -29,6 +32,7 @@ class pipe_chk_scoreboard extends uvm_scoreboard;
     src_axp = new("src_axp", this);
     mon_axp = new("mon_axp", this);
     prd = pipe_chk_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = pipe_chk_comparator::type_id::create("cmp", this);
   endfunction
 

@@ -37,13 +37,15 @@ package spi_host_ot_tb_pkg;
   `include "sdio_responder_seq.svh"
   `include "sdio_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "spi_host_ot_env_cfg.svh"
+
   // Scoreboard
   `include "spi_host_ot_predictor.svh"
   `include "spi_host_ot_comparator.svh"
   `include "spi_host_ot_scoreboard.svh"
 
   // Environment
-  `include "spi_host_ot_env_cfg.svh"
   `include "spi_host_ot_env.svh"
 
   // Sequences (per agent)
@@ -62,6 +64,13 @@ package spi_host_ot_tb_pkg;
     localparam bit [5:0] RRxdata     = 6'h24;
     localparam bit [5:0] RTxdata     = 6'h28;
 
+    // Set by the test before it starts this sequence: the mode is the SPI agent's, and
+    // this is a sequence of the register bus.
+    bit          cpol   = 0;
+    bit          cpha   = 0;
+    int unsigned speed  = 0;   // 0=Std, 1=Dual, 2=Quad
+    int unsigned clkdiv = 4;   // sck = clk / (2*(clkdiv+1))
+
     function new(string name = "regbus_prog_seq");
       super.new(name);
     endfunction
@@ -79,12 +88,6 @@ package spi_host_ot_tb_pkg;
     endtask
 
     task body;
-      int unsigned cpol = 0, cpha = 0, speed = 0, clkdiv = 4;
-      void'($value$plusargs("SPI_CPOL=%d", cpol));
-      void'($value$plusargs("SPI_CPHA=%d", cpha));
-      void'($value$plusargs("SPI_SPEED=%d", speed));    // 0=Std, 1=Dual, 2=Quad
-      void'($value$plusargs("SPI_CLKDIV=%d", clkdiv));  // sck = clk / (2*(clkdiv+1))
-
       // CONTROL.OUTPUT_EN (bit 29) is NOT optional. It resets to 0 and gates sck, csb and
       // every sd lane: without it the DUT drives NOTHING, the pull-ups float the bus high,
       // and the bench passes by doing nothing. That is mutation M1.

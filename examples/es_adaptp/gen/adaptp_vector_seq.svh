@@ -10,6 +10,7 @@
 class adaptp_vector_seq extends uvm_sequence #(es_item);
   `uvm_object_utils(adaptp_vector_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
   localparam int WINDOW = 8;   // must match rtl/es_adaptp.sv
 

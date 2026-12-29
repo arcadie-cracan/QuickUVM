@@ -10,8 +10,14 @@
     "clkgen.sv": {
       "clock_generator": "017240fd35661ade"
     },
+    "rd_drain.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
     "rd_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "rd_seq.svh": {
+      "class_item_additional": "084534918305fdf0"
     },
     "tb_top.sv": {
       "dut_connections": "c7cf5f622575b78c",
@@ -20,6 +26,12 @@
     },
     "wr_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "wr_push.svh": {
+      "class_item_additional": "bbfc9561bae68648"
+    },
+    "wr_seq.svh": {
+      "class_item_additional": "bbfc9561bae68648"
     }
   },
   "version": 1

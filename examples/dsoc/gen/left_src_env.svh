@@ -35,6 +35,7 @@ class left_src_env extends uvm_env;
     uvm_config_db#(left_sa_cfg)::set(this, "left_sa_agnt", "cfg", env_cfg.left_sa_cfg);
     left_sa_agnt = left_sa_agent::type_id::create("left_sa_agnt", this);
     sbd  = left_src_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = left_sa_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

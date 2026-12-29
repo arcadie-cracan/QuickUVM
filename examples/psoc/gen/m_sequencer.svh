@@ -10,7 +10,7 @@ class m_sequencer #(parameter int W = 16) extends uvm_sequencer #(m_seq_item#(W)
   `uvm_component_param_utils(m_sequencer#(W))
 
   // The agent's configuration, set by the agent. A sequence reads it as
-  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  // `p_sequencer.cfg`.
   m_cfg#(W) cfg;
 
   function new (string name, uvm_component parent);

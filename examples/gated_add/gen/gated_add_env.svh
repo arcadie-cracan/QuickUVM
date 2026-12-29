@@ -35,6 +35,7 @@ class gated_add_env extends uvm_env;
     uvm_config_db#(src_cfg)::set(this, "src_agnt", "cfg", env_cfg.src_cfg);
     src_agnt = src_agent::type_id::create("src_agnt", this);
     sbd  = gated_add_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = src_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

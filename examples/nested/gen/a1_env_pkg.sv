@@ -20,13 +20,15 @@ package a1_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "a1_env_cfg.svh"
+
   // Scoreboard
   `include "a1_predictor.svh"
   `include "a1_comparator.svh"
   `include "a1_scoreboard.svh"
 
   // Environment
-  `include "a1_env_cfg.svh"
   `include "a1_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

@@ -1,5 +1,10 @@
 """R1 — the regression + coverage runner (opt-in `regress:` block)."""
 
+import os
+import re
+import shutil
+import subprocess
+
 import pytest
 from pydantic import ValidationError
 
@@ -266,3 +271,115 @@ def test_srcs_drops_whole_option_lines_not_words(tmp_path):
     mk = (_gen(tmp_path, regress={}), (tmp_path / "Makefile").read_text())[1]
     # the source list drops any line STARTING with - or + (the option's args go with it)
     assert "grep -vE '^[[:space:]]*[-+]'" in mk
+
+
+# --- regress.runs: a test again, with plusargs of its own ---------------------
+
+_RUN = {"name": "mode3", "test": "rand_test", "plusargs": {"CPOL": 1, "CPHA": 1}}
+
+
+def test_runs_add_to_the_testlist(tmp_path):
+    _gen(
+        tmp_path,
+        regress={"seeds": 2, "runs": [_RUN, {**_RUN, "name": "fast", "seeds": 5}]},
+    )
+    mk = (tmp_path / "Makefile").read_text()
+    assert "JOBS      ?= rand_test:2 mode3:2 fast:5" in mk
+    assert "RUN_TEST_mode3 := rand_test\nRUN_ARGS_mode3 := +CPOL=1 +CPHA=1\n" in mk
+    # two runs of one test with one seed: nothing they write may share a name
+    assert "$(TEST).$(SEED)" not in mk
+
+
+def test_without_runs_the_makefile_knows_no_run(tmp_path):
+    _gen(tmp_path, regress={})
+    mk = (tmp_path / "Makefile").read_text()
+    assert "RUN" not in re.sub(r"COV_RUN|NO RUNS|a RUN-time", "", mk)
+    assert "$(PLUSARGS) $(COV_RUN)" in mk
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(None, "+K"), (0, "+K=0"), ("a,b", "+K=a,b"), ("0x10", "+K=0x10")],
+)
+def test_a_plusargs_text(tmp_path, value, text):
+    _gen(tmp_path, regress={"runs": [{**_RUN, "plusargs": {"K": value}}]})
+    assert f"RUN_ARGS_mode3 := {text}\n" in (tmp_path / "Makefile").read_text()
+
+
+@pytest.mark.parametrize(
+    "run, message",
+    [
+        ({"name": "rand_test"}, "has the name of test 'rand_test'"),
+        ({"name": "Rand_Test"}, "has the name of test 'rand_test'"),
+        ({"name": "a b"}, "cannot name a run"),
+        ({"test": "nope"}, "there is no test 'nope'"),
+        ({"plusargs": {}}, "`plusargs` is empty"),
+        ({"plusargs": {"+K": 1}}, "cannot name a plusarg"),
+        ({"plusargs": {"UVM_TESTNAME": "x"}}, "name the test with `test:`"),
+        ({"plusargs": {"K": True}}, "must be an integer or a text"),
+        ({"plusargs": {"K": 1.5}}, "must be an integer or a text"),
+        ({"plusargs": {"K": "$(X)"}}, "read by the shell"),
+        ({"plusargs": {"K": "a b"}}, "read by the shell"),
+        ({"plusargs": {"K": "a\n"}}, "read by the shell"),
+        ({"seeds": 0}, "seeds must be >= 1"),
+    ],
+)
+def test_a_run_that_cannot_work_is_refused(run, message):
+    with pytest.raises(ValidationError, match=re.escape(message)):
+        ProjectConfig.model_validate({**_BASE, "regress": {"runs": [{**_RUN, **run}]}})
+
+
+def test_two_runs_of_one_name_are_refused():
+    with pytest.raises(ValidationError, match="has the name of run 'mode3'"):
+        ProjectConfig.model_validate({**_BASE, "regress": {"runs": [_RUN, _RUN]}})
+
+
+_XRUN = """#!/bin/bash
+# stands in for the simulator: writes what it was called with, fails when CPHA is 1
+echo "$*" >> "$CALLS"
+errors=0
+while [ $# -gt 0 ]; do
+  case "$1" in -l) log=$2;; +CPHA=1) errors=1;; esac
+  shift
+done
+printf '%s\\n' 'Report counts by severity' "UVM_ERROR :    $errors" \\
+  'UVM_FATAL :    0' 'Report counts by id' 'Simulation complete via $finish' > "$log"
+"""
+
+
+@pytest.mark.skipif(
+    not (shutil.which("make") and shutil.which("bash")), reason="needs make and bash"
+)
+def test_the_makefile_runs_them(tmp_path, monkeypatch):
+    if " " in str(tmp_path):
+        pytest.skip("make takes no path with a space")
+    _gen(tmp_path / "gen", regress={"coverage": False, "runs": [_RUN]})
+    (tmp_path / "sim").mkdir()
+    (tmp_path / "sim" / "xrun.f").write_text("-timescale 1ns/1ps\n")
+    xrun = tmp_path / "bin" / "xrun"
+    xrun.parent.mkdir()
+    xrun.write_bytes(_XRUN.encode())
+    xrun.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{xrun.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CALLS", (tmp_path / "calls").as_posix())
+
+    done = subprocess.run(
+        ["make", "MAKE=make", "regress", "PLUSARGS=+X=1 +Y=2"],
+        cwd=tmp_path / "gen",
+        capture_output=True,
+        text=True,
+    )
+    calls = (tmp_path / "calls").read_text()
+    assert "+UVM_TESTNAME=rand_test -svseed 1 +X=1 +Y=2 -l" in calls
+    # the first match wins on a command line: what is given by hand comes first
+    assert "+UVM_TESTNAME=rand_test -svseed 1 +X=1 +Y=2 +CPOL=1 +CPHA=1 -l" in calls
+    runs = tmp_path / "gen" / "out" / "runs"
+    assert sorted(p.name for p in runs.iterdir()) == ["mode3.1", "rand_test.1"]
+    one = {p.name: p.read_text() for p in (runs / "mode3.1").iterdir()}
+    assert one["test.txt"] == "rand_test\n" and one["run.txt"] == "mode3\n"
+    assert one["plusargs.txt"] == "+CPOL=1 +CPHA=1\n+X=1 +Y=2\n"
+    assert one["status"] == "FAIL\n"
+    assert (runs / "rand_test.1" / "status").read_text() == "PASS\n"
+    # a red run says how to run it again, with what was given by hand
+    assert done.returncode != 0
+    assert "make run RUN=mode3 SEED=1 PLUSARGS='+X=1 +Y=2'" in done.stdout

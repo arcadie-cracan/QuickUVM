@@ -35,6 +35,7 @@ class right_src_env extends uvm_env;
     uvm_config_db#(right_sa_cfg)::set(this, "right_sa_agnt", "cfg", env_cfg.right_sa_cfg);
     right_sa_agnt = right_sa_agent::type_id::create("right_sa_agnt", this);
     sbd  = right_src_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = right_sa_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

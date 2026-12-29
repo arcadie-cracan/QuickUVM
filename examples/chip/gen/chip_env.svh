@@ -45,6 +45,7 @@ class chip_env extends uvm_env;
     host_agnt = host_agent::type_id::create("host_agnt", this);
     vsqr = chip_virtual_sequencer::type_id::create("vsqr", this);
     e2e = chip_e2e_scoreboard::type_id::create("e2e", this);
+    e2e.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

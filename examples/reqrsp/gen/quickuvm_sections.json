@@ -4,6 +4,9 @@
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"
     },
+    "req_seq.svh": {
+      "class_item_additional": "d70a7fc1ca197803"
+    },
     "req_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
@@ -12,6 +15,9 @@
     },
     "reqrsp_reference_model.svh": {
       "prediction_logic": "e8f415026784b3f9"
+    },
+    "rsp_seq.svh": {
+      "class_item_additional": "223a1583d3e2e87a"
     },
     "rsp_seq_item.svh": {
       "convert2string_additional": "354540845be99409"

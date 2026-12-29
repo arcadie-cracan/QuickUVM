@@ -15,6 +15,9 @@ class gated_add_scoreboard extends uvm_scoreboard;
   gated_add_predictor prd;
   gated_add_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  gated_add_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class gated_add_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = gated_add_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = gated_add_comparator::type_id::create("cmp", this);
   endfunction
 

@@ -35,6 +35,7 @@ class hmac_env extends uvm_env;
     uvm_config_db#(host_cfg)::set(this, "host_agnt", "cfg", env_cfg.host_cfg);
     host_agnt = host_agent::type_id::create("host_agnt", this);
     sb = hmac_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     host_cov_h = host_cov::type_id::create("host_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

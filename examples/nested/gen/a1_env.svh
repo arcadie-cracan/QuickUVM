@@ -35,6 +35,7 @@ class a1_env extends uvm_env;
     uvm_config_db#(ga1_cfg)::set(this, "ga1_agnt", "cfg", env_cfg.ga1_cfg);
     ga1_agnt = ga1_agent::type_id::create("ga1_agnt", this);
     sbd  = a1_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = ga1_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

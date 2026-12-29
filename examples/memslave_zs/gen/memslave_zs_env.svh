@@ -35,6 +35,7 @@ class memslave_zs_env extends uvm_env;
     uvm_config_db#(mem_cfg)::set(this, "mem_agnt", "cfg", env_cfg.mem_cfg);
     mem_agnt = mem_agent::type_id::create("mem_agnt", this);
     sb = memslave_zs_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     mem_cov_h = mem_cov::type_id::create("mem_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

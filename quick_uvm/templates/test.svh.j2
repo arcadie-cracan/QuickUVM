@@ -106,6 +106,10 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
 {% if test.sequence and test.sequence.count %}
     seq.count = {{ test.sequence.count }};   // per-test count override (S2)
 {% endif %}
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("{{ test.name }}", "about to start seq", UVM_FULL)

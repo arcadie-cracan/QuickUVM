@@ -29,13 +29,15 @@ package gated_add_tb_pkg;
   `include "src_monitor.svh"
   `include "src_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "gated_add_env_cfg.svh"
+
   // Scoreboard
   `include "gated_add_predictor.svh"
   `include "gated_add_comparator.svh"
   `include "gated_add_scoreboard.svh"
 
   // Environment
-  `include "gated_add_env_cfg.svh"
   `include "gated_add_env.svh"
 
   // Sequences (per agent)

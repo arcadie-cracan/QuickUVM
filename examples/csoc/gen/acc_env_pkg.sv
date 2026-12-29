@@ -20,13 +20,15 @@ package acc_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "acc_env_cfg.svh"
+
   // Scoreboard
   `include "acc_predictor.svh"
   `include "acc_comparator.svh"
   `include "acc_scoreboard.svh"
 
   // Environment
-  `include "acc_env_cfg.svh"
   `include "acc_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

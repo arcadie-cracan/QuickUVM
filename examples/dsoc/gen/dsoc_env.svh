@@ -41,7 +41,9 @@ class dsoc_env extends uvm_env;
     right = right_lane_env::type_id::create("right", this);
     vsqr = dsoc_virtual_sequencer::type_id::create("vsqr", this);
     l2r = dsoc_l2r_scoreboard::type_id::create("l2r", this);
+    l2r.env_cfg = env_cfg;
     r2l = dsoc_r2l_scoreboard::type_id::create("r2l", this);
+    r2l.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

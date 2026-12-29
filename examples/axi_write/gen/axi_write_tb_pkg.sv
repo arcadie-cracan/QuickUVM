@@ -30,13 +30,15 @@ package axi_write_tb_pkg;
   `include "wr_responder_seq.svh"
   `include "wr_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "axi_write_env_cfg.svh"
+
   // Scoreboard
   `include "axi_write_predictor.svh"
   `include "axi_write_comparator.svh"
   `include "axi_write_scoreboard.svh"
 
   // Environment
-  `include "axi_write_env_cfg.svh"
   `include "axi_write_env.svh"
 
   // Sequences (per agent)

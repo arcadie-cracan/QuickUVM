@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+- **The predictor and the scoreboard have the configuration (changes generated
+  output).** Each has a handle `env_cfg`, set by its parent: `predict()` reads
+  `env_cfg.<agent>_cfg.<field>`. Before, a value that both the agent and the model needed
+  was written twice. **Look at this before you generate an existing bench again**: if you
+  declared a member named `env_cfg` in the `class_item_additional` of a predictor or a
+  scoreboard, it is now declared twice and does not compile; delete yours. The package
+  includes `<dut>_env_cfg.svh` before the scoreboard for this.
+- **An agent's sequences can read `p_sequencer.cfg` (changes generated output).** The
+  line `` `uvm_declare_p_sequencer `` is now the default body of their
+  `class_item_additional`; a section with your own code stays as it is. A sequence you
+  start on a sequencer of another class now stops with `DCLPSQ`: replace the line with a
+  comment there.
+- **`regress.runs`: the same test with other values.** `{name, test, plusargs, seeds}`
+  adds a run to the regression, with its own folder and coverage and no test class of its
+  own. `make run RUN=<name>` runs one.
+- **`PLUSARGS` in the generated Makefile.** `make run TEST=t PLUSARGS="+KNOB=3"`, and the
+  same for `make regress`. `plusargs.txt` in the run's folder keeps them, and the line
+  that says how to reproduce a failure repeats them.
+- **A test has a section between the creation of its sequence and its start.**
+  `sequence_additional`, where the test gives the sequence the values it needs. Benches
+  with several instances start several sequences and do not have it.
+- **The register tests have the `config_additional` section**, like the tests of `tests:`.
+- `examples/spi_host` runs its other three SPI modes and the dual and quad reads in
+  `make regress`; its mode is one setting of the SPI agent's configuration.
+  `examples/memslave` keeps its data key there, for the responder and the model.
+
 ## 1.10.0 — 2026-12-29
 
 A parameter of your own now has a way from a test to the driver, the monitor and the

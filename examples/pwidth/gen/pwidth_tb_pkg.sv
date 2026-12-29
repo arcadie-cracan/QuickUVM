@@ -29,13 +29,15 @@ package pwidth_tb_pkg;
   `include "io_monitor.svh"
   `include "io_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "pwidth_env_cfg.svh"
+
   // Scoreboard
   `include "pwidth_predictor.svh"
   `include "pwidth_comparator.svh"
   `include "pwidth_scoreboard.svh"
 
   // Environment
-  `include "pwidth_env_cfg.svh"
   `include "pwidth_env.svh"
 
   // Sequences (per agent)

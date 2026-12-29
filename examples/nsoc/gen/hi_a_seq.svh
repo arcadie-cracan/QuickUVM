@@ -9,7 +9,9 @@
 class hi_a_seq #(parameter int W = 16) extends uvm_sequence #(hi_a_item#(W));
   `uvm_object_param_utils(hi_a_seq#(W))
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(hi_a_sequencer#(W))
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "hi_a_seq");

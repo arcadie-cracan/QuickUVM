@@ -29,6 +29,9 @@ package nchan_tb_pkg;
   `include "ch_monitor.svh"
   `include "ch_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "nchan_env_cfg.svh"
+
   // Scoreboards (one typed set per instance)
   `include "nchan_ch_0_predictor.svh"
   `include "nchan_ch_0_comparator.svh"
@@ -41,7 +44,6 @@ package nchan_tb_pkg;
   `include "nchan_ch_2_scoreboard.svh"
 
   // Environment
-  `include "nchan_env_cfg.svh"
   `include "nchan_env.svh"
 
   // Sequences (per agent)

@@ -20,13 +20,15 @@ package b0_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "b0_env_cfg.svh"
+
   // Scoreboard
   `include "b0_predictor.svh"
   `include "b0_comparator.svh"
   `include "b0_scoreboard.svh"
 
   // Environment
-  `include "b0_env_cfg.svh"
   `include "b0_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

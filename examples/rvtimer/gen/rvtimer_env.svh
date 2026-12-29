@@ -42,6 +42,7 @@ class rvtimer_env extends uvm_env;
     uvm_config_db#(irq_cfg)::set(this, "irq_agnt", "cfg", env_cfg.irq_cfg);
     irq_agnt = irq_agent::type_id::create("irq_agnt", this);
     reg_sb = rvtimer_scoreboard::type_id::create("reg_sb", this);
+    reg_sb.env_cfg = env_cfg;
     host_cov_h = host_cov::type_id::create("host_cov_h", this);
     bus_adapter = reg_adapter::type_id::create("bus_adapter");
     reg_predictor = uvm_reg_predictor#(host_seq_item)::type_id::create("reg_predictor", this);

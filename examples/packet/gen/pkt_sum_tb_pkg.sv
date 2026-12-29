@@ -29,13 +29,15 @@ package pkt_sum_tb_pkg;
   `include "stream_monitor.svh"
   `include "stream_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "pkt_sum_env_cfg.svh"
+
   // Scoreboard
   `include "pkt_sum_predictor.svh"
   `include "pkt_sum_comparator.svh"
   `include "pkt_sum_scoreboard.svh"
 
   // Environment
-  `include "pkt_sum_env_cfg.svh"
   `include "pkt_sum_env.svh"
 
   // Sequences (per agent)

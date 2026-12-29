@@ -35,6 +35,7 @@ class vec_unit_env extends uvm_env;
     uvm_config_db#(vu_cfg)::set(this, "vu_agnt", "cfg", env_cfg.vu_cfg);
     vu_agnt = vu_agent::type_id::create("vu_agnt", this);
     sbd  = vec_unit_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = vu_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

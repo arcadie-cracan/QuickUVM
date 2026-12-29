@@ -9,7 +9,9 @@
 class x_seq extends uvm_sequence #(x_seq_item);
   `uvm_object_utils(x_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(x_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "x_seq");

@@ -10,7 +10,9 @@
 class bs_amt_walk extends uvm_sequence #(bs_seq_item);
   `uvm_object_utils(bs_amt_walk)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(bs_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "bs_amt_walk");

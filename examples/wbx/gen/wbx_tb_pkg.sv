@@ -29,13 +29,15 @@ package wbx_tb_pkg;
   `include "cmd_monitor.svh"
   `include "cmd_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "wbx_env_cfg.svh"
+
   // Scoreboard
   `include "wbx_predictor.svh"
   `include "wbx_comparator.svh"
   `include "wbx_scoreboard.svh"
 
   // Environment
-  `include "wbx_env_cfg.svh"
   `include "wbx_probe_monitor.svh"
   `include "wbx_env.svh"
 

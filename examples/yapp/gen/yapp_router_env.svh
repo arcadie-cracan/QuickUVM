@@ -35,6 +35,7 @@ class yapp_router_env extends uvm_env;
     uvm_config_db#(pkt_cfg)::set(this, "pkt_agnt", "cfg", env_cfg.pkt_cfg);
     pkt_agnt = pkt_agent::type_id::create("pkt_agnt", this);
     sbd = yapp_router_scoreboard::type_id::create("sbd", this);
+    sbd.env_cfg = env_cfg;
     pkt_cov_h = pkt_cov::type_id::create("pkt_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

@@ -17,6 +17,10 @@ class es_adaptp_predictor extends uvm_subscriber #(es_item);
 
   uvm_analysis_port #(es_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  es_adaptp_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // ---- ADAPTP domain state (the windowing/liveness is carried by the generator) ------
   // The window counter and dual liveness live in the generated scaffold (see the

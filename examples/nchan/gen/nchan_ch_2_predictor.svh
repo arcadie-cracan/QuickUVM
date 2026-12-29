@@ -17,6 +17,10 @@ class nchan_ch_2_predictor extends uvm_subscriber #(ch_item);
 
   uvm_analysis_port #(ch_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  nchan_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   bit m_last;   // the last d captured on v (this channel's latched value)
   // pragma quickuvm custom class_item_additional end

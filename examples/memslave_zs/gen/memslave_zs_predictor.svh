@@ -17,6 +17,10 @@ class memslave_zs_predictor extends uvm_subscriber #(mem_seq_item);
 
   uvm_analysis_port #(mem_seq_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  memslave_zs_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // Expected data is computed from the REQUEST ADDRESS by our own memory model — NOT from
   // the rdata observed on the bus. Deriving it from the observed value would be a

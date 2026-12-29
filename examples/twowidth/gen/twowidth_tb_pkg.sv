@@ -29,6 +29,9 @@ package twowidth_tb_pkg;
   `include "io_monitor.svh"
   `include "io_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "twowidth_env_cfg.svh"
+
   // Scoreboards (one typed set per instance)
   `include "twowidth_io8_predictor.svh"
   `include "twowidth_io8_comparator.svh"
@@ -38,7 +41,6 @@ package twowidth_tb_pkg;
   `include "twowidth_io16_scoreboard.svh"
 
   // Environment
-  `include "twowidth_env_cfg.svh"
   `include "twowidth_env.svh"
 
   // Sequences (per agent)

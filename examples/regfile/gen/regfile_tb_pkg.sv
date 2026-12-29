@@ -30,13 +30,15 @@ package regfile_tb_pkg;
   `include "host_monitor.svh"
   `include "host_agent.svh"
 
+  // Environment configuration (the scoreboard and its predictor have a handle to it)
+  `include "regfile_env_cfg.svh"
+
   // Scoreboard
   `include "regfile_predictor.svh"
   `include "regfile_comparator.svh"
   `include "regfile_scoreboard.svh"
 
   // Environment
-  `include "regfile_env_cfg.svh"
   `include "reg_adapter.svh"
   `include "regfile_reg_cov.svh"
   `include "regfile_env.svh"

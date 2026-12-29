@@ -60,7 +60,7 @@ class mem_responder_seq extends uvm_sequence #(mem_seq_item);
       // The memory model. This is the user seam — no generator emits protocol logic.
       // Answer the DUT's fetch: grant it, and return data derived from the address.
       rsp.gnt   = 1'b1;
-      rsp.rdata = {24'h0, req.addr} ^ 32'hA5A5_A5A5;
+      rsp.rdata = {24'h0, req.addr} ^ p_sequencer.cfg.data_key;
       // pragma quickuvm custom response_logic end
 
       start_item(rsp);

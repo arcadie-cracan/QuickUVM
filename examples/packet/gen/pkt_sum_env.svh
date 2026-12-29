@@ -35,6 +35,7 @@ class pkt_sum_env extends uvm_env;
     uvm_config_db#(stream_cfg)::set(this, "stream_agnt", "cfg", env_cfg.stream_cfg);
     stream_agnt = stream_agent::type_id::create("stream_agnt", this);
     sbd = pkt_sum_scoreboard::type_id::create("sbd", this);
+    sbd.env_cfg = env_cfg;
     stream_cov_h = stream_cov::type_id::create("stream_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

@@ -21,19 +21,26 @@ package xpipe_test_pkg;
   import b_pkg::*;
   import x_pkg::*;
 
-  // stg1 environment + coordination
+  // stg1 environment configuration
   `include "stg1_env_cfg.svh"
+
+  // stg1 environment + coordination
   `include "stg1_virtual_sequencer.svh"
   `include "stg1_env.svh"
   `include "stg1_base_vseq.svh"
   `include "stg1_vseq.svh"
 
-  // stg2 environment + coordination
+  // stg2 environment configuration
   `include "stg2_env_cfg.svh"
+
+  // stg2 environment + coordination
   `include "stg2_virtual_sequencer.svh"
   `include "stg2_env.svh"
   `include "stg2_base_vseq.svh"
   `include "stg2_vseq.svh"
+
+  // Top environment configuration
+  `include "xpipe_env_cfg.svh"
 
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "xpipe_xchk_predictor.svh"
@@ -41,7 +48,6 @@ package xpipe_test_pkg;
   `include "xpipe_xchk_scoreboard.svh"
 
   // Top environment + coordination
-  `include "xpipe_env_cfg.svh"
   `include "xpipe_virtual_sequencer.svh"
   `include "xpipe_env.svh"
   `include "xpipe_base_vseq.svh"

@@ -13,6 +13,9 @@
     "rd_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "rd_seq.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
     "tb_top.sv": {
       "dut_connections": "d46656aeb92ab281",
       "reset_generator": "5b9eb60c4bf58a0e"

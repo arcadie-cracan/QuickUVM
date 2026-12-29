@@ -35,6 +35,7 @@ class alu_env extends uvm_env;
     uvm_config_db#(alu_cfg)::set(this, "alu_agnt", "cfg", env_cfg.alu_cfg);
     alu_agnt = alu_agent::type_id::create("alu_agnt", this);
     sbd = alu_scoreboard::type_id::create("sbd", this);
+    sbd.env_cfg = env_cfg;
     alu_cov_h = alu_cov::type_id::create("alu_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
