@@ -10,6 +10,7 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
   `uvm_component_{{ 'param_' if agent.parameters else '' }}utils({{ agent.name }}_driver{{ agent.param_args }})
 
   virtual {{ agent.interface }}{{ agent.param_args }} vif;
+  {{ agent.name }}_cfg{{ agent.param_args }} cfg;  // the agent's configuration, set by the agent
 
 {% if agent.is_responder %}
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------

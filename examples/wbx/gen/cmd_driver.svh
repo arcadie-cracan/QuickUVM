@@ -10,6 +10,7 @@ class cmd_driver extends uvm_driver #(cmd_item);
   `uvm_component_utils(cmd_driver)
 
   virtual cmd_if vif;
+  cmd_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

@@ -2967,14 +2967,6 @@ def _apply_namespace_prefix(cfg: ProjectConfig, prefix: str) -> None:
         cfg.subenv_namespaces[name] = f"{prefix}_{old}" if old else prefix
 
 
-def _all_configs(cfg: ProjectConfig) -> list[ProjectConfig]:
-    """A configuration and every block composed under it (all depths)."""
-    out = [cfg]
-    for gc in cfg.subenv_configs.values():
-        out.extend(_all_configs(gc))
-    return out
-
-
 def _all_descendant_agents(cfg: ProjectConfig) -> list[AgentConfig]:
     """Every agent in the composed subtree (all depths)."""
     out = list(cfg.agents)
@@ -4354,6 +4346,18 @@ class ProjectConfig(_SchemaModel):
                 raise ValueError(
                     f"subenv '{s.name}': a child block with a register_model is not "
                     f"supported in a subsystem yet."
+                )
+            # A leaf's probes are paths into ITS bench's one DUT instance. The
+            # subsystem top makes no probe interface and sets none in the config DB,
+            # while the block's env still creates the probe monitor.
+            if child.probes:
+                names = ", ".join(f"'{p.name}'" for p in child.probes)
+                raise ValueError(
+                    f"subenv '{s.name}': block '{child.dut.name}' declares whitebox "
+                    f"`probes` ({names}), which a composition does not carry yet — "
+                    f"the subsystem top connects no probe interface, so nothing would "
+                    f"observe those signals. Keep the probes in a configuration of "
+                    f"the block's own bench, and compose one without them."
                 )
             if child.subenvs and child.agents:
                 raise ValueError(
@@ -6281,16 +6285,14 @@ class ProjectConfig(_SchemaModel):
             scopes = [of_agent(a) for a in self.agents]
         else:
             scopes = [[td for a in self.agents for td in of_agent(a)]]
-        # one probe monitor per configuration that has probes: a composed block's
-        # is generated too
-        for cfg in _all_configs(self):
-            scopes.append(
-                [
-                    (f"probe '{p.name}'", f"{p.name}_e", p.enum, "")
-                    for p in cfg.probes
-                    if p.coverage and p.enum
-                ]
-            )
+        # the probe monitor (a composed block has none: its probes are refused)
+        scopes.append(
+            [
+                (f"probe '{p.name}'", f"{p.name}_e", p.enum, "")
+                for p in self.probes
+                if p.coverage and p.enum
+            ]
+        )
         for scope in scopes:
             seen: dict[str, _EnumTypedef] = {}
             for td in scope:

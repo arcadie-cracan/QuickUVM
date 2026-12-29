@@ -10,6 +10,7 @@ class rsp_driver extends uvm_driver #(rsp_seq_item);
   `uvm_component_utils(rsp_driver)
 
   virtual rsp_if vif;
+  rsp_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

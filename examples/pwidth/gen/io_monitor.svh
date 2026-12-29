@@ -10,6 +10,7 @@ class io_monitor #(parameter int W = 8) extends uvm_monitor;
   `uvm_component_param_utils(io_monitor#(W))
 
   virtual io_if#(W) vif;
+  io_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(io_seq_item#(W)) ap;
 

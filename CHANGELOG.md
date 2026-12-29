@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **An agent's configuration reaches its driver, monitor and sequencer (changes generated
+  output).** `<agent>_cfg.svh` invites you to add fields, and only the agent had the
+  object. Now each of the three has a handle `cfg`, set by the agent when it creates them;
+  a sequence reads it as `p_sequencer.cfg`. **Look at this before you generate an existing
+  bench again**: if you declared a member named `cfg` in the `class_item_additional` of a
+  driver or a monitor, it is now declared twice and does not compile. Delete yours, and
+  the assignment you wrote for it in the agent.
+- **A test has a section where it can change the configuration (changes generated
+  output).** `config_additional` comes after `super.build_phase`: `env_cfg` is filled in
+  there and the environment is not built yet. `build_phase_additional` comes before, where
+  `env_cfg` is still null; it stays the place of a factory override. Subsystem tests have
+  the new section too. `docs/code_preservation.md` shows a parameter's way from the test
+  to the driver.
+- **A composed block with `probes:` is refused.** The subsystem top connects no probe
+  interface, so the probes of a block were lost: with `coverage:` its monitor found no
+  `<dut>_probe_vif` in the config DB, and without it nothing was said. Keep the probes in a
+  configuration of the block's own bench, and compose one without them.
+- **A bench with `layout: packaged` includes its probe monitor.** The environment created
+  it and no package held its class, so the bench did not compile (`*E,NOIPRT`).
 - **`UNCHECKED_AGENT` is raised whatever drives the agent (changes generated
   output).** Without `analysis:` the one scoreboard is on the first agent, and the
   environment warns at run time about every other agent that is driven and not checked.

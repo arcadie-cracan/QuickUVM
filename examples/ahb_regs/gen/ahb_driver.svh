@@ -10,6 +10,7 @@ class ahb_driver extends uvm_driver #(ahb_seq_item);
   `uvm_component_utils(ahb_driver)
 
   virtual ahb_if vif;
+  ahb_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

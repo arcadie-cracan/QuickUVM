@@ -10,6 +10,7 @@ class slow_driver extends uvm_driver #(slow_item);
   `uvm_component_utils(slow_driver)
 
   virtual slow_if vif;
+  slow_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

@@ -10,6 +10,7 @@ class pe_monitor extends uvm_monitor;
   `uvm_component_utils(pe_monitor)
 
   virtual pe_if vif;
+  pe_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(pe_seq_item) ap;
 

@@ -10,6 +10,7 @@ class irq_driver extends uvm_driver #(irq_seq_item);
   `uvm_component_utils(irq_driver)
 
   virtual irq_if vif;
+  irq_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

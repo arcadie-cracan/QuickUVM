@@ -10,6 +10,7 @@ class rd_driver extends uvm_driver #(rd_item);
   `uvm_component_utils(rd_driver)
 
   virtual rd_if vif;
+  rd_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

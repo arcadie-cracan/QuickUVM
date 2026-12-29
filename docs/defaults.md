@@ -28,7 +28,7 @@ no-consensus flags below are where the survey explicitly **failed** to find a mo
 | Dimension | Open-source modal default (evidence) | QuickUVM default | Status |
 |---|---|---|---|
 | **Agent structure** | one **active** agent per interface; sequencer+driver+monitor; `is_active` knob (default ACTIVE); single env [EasierUVM, Doulos, gen_uvm] | `active: true`; sqr+drv+mon; one env | **matches** |
-| **Config objects** | one config object per component; **read-own-only** [EasierUVM] | `<dut>_env_cfg` + one `<agent>_cfg` each | **matches** |
+| **Config objects** | one config object per component; **read-own-only** [EasierUVM] | `<dut>_env_cfg` + one `<agent>_cfg` each, which the agent hands to its driver, monitor and sequencer | **matches** |
 | **Clocking** | one clocking block per interface; drive skew ≈ **20%** of the period; monitor samples outputs `input #1step`; DUT inputs sampled raw on the edge [Cummings `uvmtb_template`] | `cb1`/`mon_cb`; `drive_offset_pct: 20`; registered monitor = raw-in + `#1step`-out | **matches** |
 | **Scoreboard** | **predictor + comparator** split; reference model isolated in **one** editable file; TLM analysis FIFOs + `compare()` [Cummings SNUG'13; OpenTitan; CV32E4*] | `<dut>_predictor` + `<dut>_comparator` + `<dut>_scoreboard`; model in `<dut>_reference_model.svh` (`predict()`) | **matches** (the canonical pattern) |
 | **Virtual-seq mechanism** | `vseq_base` with `` `uvm_declare_p_sequencer ``; all vseqs extend it; subsequencer handles via `connect()`/`p_sequencer` **not** config_db [Cummings/Bergeron DVCon'16] | `<dut>_base_vseq` + `<dut>_virtual_sequencer`; `p_sequencer.<agent>_sqr` | **matches** (config_db path was *refuted*) |

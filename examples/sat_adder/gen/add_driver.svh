@@ -10,6 +10,7 @@ class add_driver extends uvm_driver #(add_seq_item);
   `uvm_component_utils(add_driver)
 
   virtual add_if vif;
+  add_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

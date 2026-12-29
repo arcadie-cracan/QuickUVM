@@ -10,6 +10,7 @@ class wr_monitor extends uvm_monitor;
   `uvm_component_utils(wr_monitor)
 
   virtual wr_if vif;
+  wr_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(wr_seq_item) ap;
 

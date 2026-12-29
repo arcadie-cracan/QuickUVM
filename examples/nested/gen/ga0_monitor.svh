@@ -10,6 +10,7 @@ class ga0_monitor extends uvm_monitor;
   `uvm_component_utils(ga0_monitor)
 
   virtual ga0_if vif;
+  ga0_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(ga0_item) ap;
 

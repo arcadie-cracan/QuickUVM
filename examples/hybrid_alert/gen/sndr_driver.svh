@@ -10,6 +10,7 @@ class sndr_driver extends uvm_driver #(sndr_item);
   `uvm_component_utils(sndr_driver)
 
   virtual sndr_if vif;
+  sndr_cfg cfg;  // the agent's configuration, set by the agent
 
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------
   // A dead responder is UNPROVABLE PER-TRANSACTION: with no response the DUT never

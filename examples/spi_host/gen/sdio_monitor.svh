@@ -10,6 +10,7 @@ class sdio_monitor extends uvm_monitor;
   `uvm_component_utils(sdio_monitor)
 
   virtual sdio_if vif;
+  sdio_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(sdio_item) ap;
 

@@ -9,6 +9,10 @@
 class mem_sequencer extends uvm_sequencer #(mem_seq_item);
   `uvm_component_utils(mem_sequencer)
 
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  mem_cfg cfg;
+
   // Reactive agent: the monitor's request port feeds this FIFO, which exists ONLY to give
   // the responder sequence a BLOCKING get. It is a rendezvous, not a backlog buffer.
   uvm_analysis_export #(mem_seq_item) request_export;

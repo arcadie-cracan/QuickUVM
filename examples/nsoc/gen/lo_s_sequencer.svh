@@ -9,6 +9,10 @@
 class lo_s_sequencer #(parameter int W = 8) extends uvm_sequencer #(lo_s_item#(W));
   `uvm_component_param_utils(lo_s_sequencer#(W))
 
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  lo_s_cfg#(W) cfg;
+
   function new (string name, uvm_component parent);
     super.new(name, parent);
   endfunction

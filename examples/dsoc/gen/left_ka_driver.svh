@@ -10,6 +10,7 @@ class left_ka_driver extends uvm_driver #(left_snk_item);
   `uvm_component_utils(left_ka_driver)
 
   virtual left_snk_if vif;
+  left_ka_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

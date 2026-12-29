@@ -10,6 +10,7 @@ class spi_monitor extends uvm_monitor;
   `uvm_component_utils(spi_monitor)
 
   virtual spi_if vif;
+  spi_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(spi_item) ap;
 

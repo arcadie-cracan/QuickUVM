@@ -10,6 +10,7 @@ class lo_a_driver #(parameter int W = 8) extends uvm_driver #(lo_a_item#(W));
   `uvm_component_param_utils(lo_a_driver#(W))
 
   virtual lo_a_if#(W) vif;
+  lo_a_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

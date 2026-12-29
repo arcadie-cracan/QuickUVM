@@ -10,6 +10,7 @@ class gb1_driver extends uvm_driver #(gb1_item);
   `uvm_component_utils(gb1_driver)
 
   virtual gb1_if vif;
+  gb1_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

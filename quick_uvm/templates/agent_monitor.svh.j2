@@ -10,6 +10,7 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
   `uvm_component_{{ 'param_' if agent.parameters else '' }}utils({{ agent.name }}_monitor{{ agent.param_args }})
 
   virtual {{ agent.interface }}{{ agent.param_args }} vif;
+  {{ agent.name }}_cfg{{ agent.param_args }} cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #({{ agent.sequence_item }}{{ agent.param_args }}) ap;
 {% if agent.has_request_fifo %}

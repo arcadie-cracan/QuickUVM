@@ -9,6 +9,10 @@
 class sndr_sequencer extends uvm_sequencer #(sndr_item);
   `uvm_component_utils(sndr_sequencer)
 
+  // The agent's configuration, set by the agent. A sequence reads it as
+  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  sndr_cfg cfg;
+
   // Reactive agent: the monitor's request port feeds this FIFO, which exists ONLY to give
   // the responder sequence a BLOCKING get. It is a rendezvous, not a backlog buffer.
   uvm_analysis_export #(sndr_item) request_export;

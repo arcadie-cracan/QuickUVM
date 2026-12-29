@@ -10,6 +10,7 @@ class hi_c_monitor #(parameter int W = 16) extends uvm_monitor;
   `uvm_component_param_utils(hi_c_monitor#(W))
 
   virtual hi_c_if#(W) vif;
+  hi_c_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(hi_c_seq_item#(W)) ap;
 

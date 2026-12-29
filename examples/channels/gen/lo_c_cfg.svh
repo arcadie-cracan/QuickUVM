@@ -8,6 +8,8 @@
 // Per-agent configuration object. Holds the active/passive setting, the
 // virtual interface handle, and any user-added knobs. Created and populated
 // by lo_chan_base_test, distributed to the agent by the environment via uvm_config_db.
+// The agent hands it to its driver, monitor and sequencer: a field added below is `cfg.<field>`
+// there. A test sets it in its `config_additional` section.
 //----------------------------------------------------------------------
 
 class lo_c_cfg #(parameter int W = 8) extends uvm_object;

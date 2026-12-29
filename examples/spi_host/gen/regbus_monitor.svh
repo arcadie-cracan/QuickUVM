@@ -10,6 +10,7 @@ class regbus_monitor extends uvm_monitor;
   `uvm_component_utils(regbus_monitor)
 
   virtual regbus_if vif;
+  regbus_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(regbus_item) ap;
 

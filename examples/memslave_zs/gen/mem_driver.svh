@@ -10,6 +10,7 @@ class mem_driver extends uvm_driver #(mem_seq_item);
   `uvm_component_utils(mem_driver)
 
   virtual mem_if vif;
+  mem_cfg cfg;  // the agent's configuration, set by the agent
 
   // --- LIVENESS. Generated, and deliberately NOT inside a pragma. ---------------------
   // A dead responder is UNPROVABLE PER-TRANSACTION: with no response the DUT never

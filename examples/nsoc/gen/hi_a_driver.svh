@@ -10,6 +10,7 @@ class hi_a_driver #(parameter int W = 16) extends uvm_driver #(hi_a_item#(W));
   `uvm_component_param_utils(hi_a_driver#(W))
 
   virtual hi_a_if#(W) vif;
+  hi_a_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

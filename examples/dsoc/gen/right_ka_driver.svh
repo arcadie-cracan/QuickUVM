@@ -10,6 +10,7 @@ class right_ka_driver extends uvm_driver #(right_snk_item);
   `uvm_component_utils(right_ka_driver)
 
   virtual right_snk_if vif;
+  right_ka_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

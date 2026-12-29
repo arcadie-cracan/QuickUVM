@@ -10,6 +10,7 @@ class mem_monitor extends uvm_monitor;
   `uvm_component_utils(mem_monitor)
 
   virtual mem_if vif;
+  mem_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(mem_seq_item) ap;
   // Reactive agent: publish the DUT's REQUEST as soon as it is decoded, on a SECOND

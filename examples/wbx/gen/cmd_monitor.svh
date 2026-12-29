@@ -10,6 +10,7 @@ class cmd_monitor extends uvm_monitor;
   `uvm_component_utils(cmd_monitor)
 
   virtual cmd_if vif;
+  cmd_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(cmd_item) ap;
 

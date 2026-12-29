@@ -10,6 +10,7 @@ class wr_driver extends uvm_driver #(wr_item);
   `uvm_component_utils(wr_driver)
 
   virtual wr_if vif;
+  wr_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

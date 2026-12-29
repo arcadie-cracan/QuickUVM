@@ -10,6 +10,7 @@ class lo_c_monitor #(parameter int W = 8) extends uvm_monitor;
   `uvm_component_param_utils(lo_c_monitor#(W))
 
   virtual lo_c_if#(W) vif;
+  lo_c_cfg#(W) cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(lo_c_seq_item#(W)) ap;
 

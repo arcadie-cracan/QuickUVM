@@ -10,6 +10,7 @@ class sys_driver extends uvm_driver #(sys_item);
   `uvm_component_utils(sys_driver)
 
   virtual sys_if vif;
+  sys_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

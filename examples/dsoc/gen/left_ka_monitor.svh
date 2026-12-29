@@ -10,6 +10,7 @@ class left_ka_monitor extends uvm_monitor;
   `uvm_component_utils(left_ka_monitor)
 
   virtual left_snk_if vif;
+  left_ka_cfg cfg;  // the agent's configuration, set by the agent
 
   uvm_analysis_port #(left_snk_item) ap;
 

@@ -10,6 +10,7 @@ class req_driver extends uvm_driver #(req_seq_item);
   `uvm_component_utils(req_driver)
 
   virtual req_if vif;
+  req_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end

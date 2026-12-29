@@ -10,6 +10,7 @@ class cha_driver extends uvm_driver #(cha_seq_item);
   `uvm_component_utils(cha_driver)
 
   virtual cha_if vif;
+  cha_cfg cfg;  // the agent's configuration, set by the agent
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
