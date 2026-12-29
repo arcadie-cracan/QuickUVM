@@ -42,7 +42,9 @@ class dualreg_env extends uvm_env;
     b_agnt = b_agent::type_id::create("b_agnt", this);
     vsqr = dualreg_virtual_sequencer::type_id::create("vsqr", this);
     a_sb = dualreg_a_sb_scoreboard::type_id::create("a_sb", this);
+    a_sb.env_cfg = env_cfg;
     b_sb = dualreg_b_sb_scoreboard::type_id::create("b_sb", this);
+    b_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

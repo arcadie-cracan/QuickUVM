@@ -28,6 +28,9 @@ package {{ dut.name }}_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class {{ dut.name }}_env_cfg;
+
   // Scoreboard{{ 's (one typed set per scoreboard)' if sb_multi else '' }}
 {% if sb_multi %}
 {% for sb in analysis.scoreboards %}

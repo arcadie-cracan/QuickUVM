@@ -35,6 +35,9 @@ package dsoc_test_pkg;
   `include "right_lane_base_vseq.svh"
   `include "right_lane_vseq.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class dsoc_env_cfg;
+
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "dsoc_l2r_predictor.svh"
   `include "dsoc_l2r_comparator.svh"

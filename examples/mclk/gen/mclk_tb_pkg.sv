@@ -36,6 +36,9 @@ package mclk_tb_pkg;
   `include "io_monitor.svh"
   `include "io_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class mclk_env_cfg;
+
   // Scoreboards (one typed set per scoreboard)
   `include "mclk_sys_sb_predictor.svh"
   `include "mclk_sys_sb_comparator.svh"

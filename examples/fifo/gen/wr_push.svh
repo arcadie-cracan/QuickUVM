@@ -10,7 +10,9 @@
 class wr_push extends uvm_sequence #(wr_seq_item);
   `uvm_object_utils(wr_push)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(wr_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "wr_push");

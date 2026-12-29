@@ -2,7 +2,8 @@
   "about": "QuickUVM: fingerprints of the body it generated inside each marked (pragma) section. Keep this file with the generated files: it is what tells a body you edited from one that was generated and is safe to refresh.",
   "files": {
     "bias_on.svh": {
-      "body": "ad47a8548cdac8ed"
+      "body": "ad47a8548cdac8ed",
+      "class_item_additional": "dcf39d1929bea1e8"
     },
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"
@@ -12,6 +13,9 @@
     },
     "gated_add_reference_model.svh": {
       "prediction_logic": "86d84d8fb8e6ab9a"
+    },
+    "src_seq.svh": {
+      "class_item_additional": "dcf39d1929bea1e8"
     },
     "src_seq_item.svh": {
       "convert2string_additional": "354540845be99409"

@@ -20,6 +20,9 @@ package add_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class add_env_cfg;
+
   // Scoreboard
   `include "add_predictor.svh"
   `include "add_comparator.svh"

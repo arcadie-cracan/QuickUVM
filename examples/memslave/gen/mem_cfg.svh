@@ -22,6 +22,9 @@ class mem_cfg extends uvm_object;
   virtual mem_if vif;
 
   // pragma quickuvm custom config_var_additional begin
+  // The memory's contents: the word at address `a` is `a ^ data_key`. The responder
+  // answers with it and the predictor expects it; a test may change it for both.
+  bit [31:0] data_key = 32'hA5A5_A5A5;
   // pragma quickuvm custom config_var_additional end
 
   function new (string name = "mem_cfg");

@@ -7,11 +7,17 @@
     "a_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "a_seq.svh": {
+      "class_item_additional": "52350c811ed940ac"
+    },
     "b_if.sv": {
       "sva_properties": "5bc54b7ff9240af6"
     },
     "b_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "b_seq.svh": {
+      "class_item_additional": "cc4f365b18afc6fb"
     },
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"

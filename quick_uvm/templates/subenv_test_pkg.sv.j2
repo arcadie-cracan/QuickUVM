@@ -24,6 +24,9 @@ package {{ dut.name }}_test_pkg;
 {% for level in composition_levels %}
 {% if level.subenv_scoreboards %}
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class {{ level.dut.name }}_env_cfg;
+
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
 {% for sb in level.subenv_scoreboards %}
   `include "{{ level.dut.name }}_{{ sb.name }}_predictor.svh"

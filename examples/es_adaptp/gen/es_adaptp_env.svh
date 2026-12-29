@@ -35,6 +35,7 @@ class es_adaptp_env extends uvm_env;
     uvm_config_db#(es_cfg)::set(this, "es_agnt", "cfg", env_cfg.es_cfg);
     es_agnt = es_agent::type_id::create("es_agnt", this);
     sb = es_adaptp_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     es_cov_h = es_cov::type_id::create("es_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

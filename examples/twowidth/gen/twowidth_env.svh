@@ -36,7 +36,9 @@ class twowidth_env extends uvm_env;
     uvm_config_db#(io_cfg#(16))::set(this, "io16_agnt", "cfg", env_cfg.io16_cfg);
     io16_agnt = io_agent#(16)::type_id::create("io16_agnt", this);
     io8_sb = twowidth_io8_scoreboard::type_id::create("io8_sb", this);
+    io8_sb.env_cfg = env_cfg;
     io16_sb = twowidth_io16_scoreboard::type_id::create("io16_sb", this);
+    io16_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

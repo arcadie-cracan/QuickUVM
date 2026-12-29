@@ -40,6 +40,7 @@ class xpipe_env extends uvm_env;
     stg2 = stg2_env::type_id::create("stg2", this);
     vsqr = xpipe_virtual_sequencer::type_id::create("vsqr", this);
     xchk = xpipe_xchk_scoreboard::type_id::create("xchk", this);
+    xchk.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

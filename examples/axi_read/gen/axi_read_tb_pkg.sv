@@ -30,6 +30,9 @@ package axi_read_tb_pkg;
   `include "rd_responder_seq.svh"
   `include "rd_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class axi_read_env_cfg;
+
   // Scoreboard
   `include "axi_read_predictor.svh"
   `include "axi_read_comparator.svh"

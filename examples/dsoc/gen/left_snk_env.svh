@@ -35,6 +35,7 @@ class left_snk_env extends uvm_env;
     uvm_config_db#(left_ka_cfg)::set(this, "left_ka_agnt", "cfg", env_cfg.left_ka_cfg);
     left_ka_agnt = left_ka_agent::type_id::create("left_ka_agnt", this);
     sbd  = left_snk_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = left_ka_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

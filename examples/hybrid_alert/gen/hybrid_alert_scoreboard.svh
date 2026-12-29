@@ -15,6 +15,9 @@ class hybrid_alert_scoreboard extends uvm_scoreboard;
   hybrid_alert_predictor prd;
   hybrid_alert_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  hybrid_alert_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class hybrid_alert_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = hybrid_alert_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = hybrid_alert_comparator::type_id::create("cmp", this);
   endfunction
 

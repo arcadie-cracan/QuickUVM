@@ -15,6 +15,9 @@ class dualreg_a_sb_scoreboard extends uvm_scoreboard;
   dualreg_a_sb_predictor prd;
   dualreg_a_sb_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  dualreg_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class dualreg_a_sb_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = dualreg_a_sb_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = dualreg_a_sb_comparator::type_id::create("cmp", this);
   endfunction
 

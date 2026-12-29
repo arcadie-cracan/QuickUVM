@@ -29,6 +29,9 @@ package vec_unit_tb_pkg;
   `include "vu_monitor.svh"
   `include "vu_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class vec_unit_env_cfg;
+
   // Scoreboard
   `include "vec_unit_predictor.svh"
   `include "vec_unit_comparator.svh"

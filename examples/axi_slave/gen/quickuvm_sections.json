@@ -13,12 +13,18 @@
     "rd_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "rd_seq.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
     "tb_top.sv": {
       "dut_connections": "771261e3f2b42606",
       "reset_generator": "5b9eb60c4bf58a0e"
     },
     "wr_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "wr_seq.svh": {
+      "class_item_additional": "bbfc9561bae68648"
     }
   },
   "version": 1

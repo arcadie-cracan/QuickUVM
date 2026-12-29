@@ -40,6 +40,7 @@ class pipe_env extends uvm_env;
     inv = inv_env::type_id::create("inv", this);
     vsqr = pipe_virtual_sequencer::type_id::create("vsqr", this);
     chk = pipe_chk_scoreboard::type_id::create("chk", this);
+    chk.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

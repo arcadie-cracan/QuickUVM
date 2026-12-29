@@ -4,11 +4,17 @@
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"
     },
+    "hi_c_seq.svh": {
+      "class_item_additional": "0ec8789fd61d51f7"
+    },
     "hi_c_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
     "hi_chan_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"
+    },
+    "lo_c_seq.svh": {
+      "class_item_additional": "a371f1ce879c96ff"
     },
     "lo_c_seq_item.svh": {
       "convert2string_additional": "354540845be99409"

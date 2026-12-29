@@ -36,6 +36,9 @@ package reqrsp_tb_pkg;
   `include "rsp_monitor.svh"
   `include "rsp_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class reqrsp_env_cfg;
+
   // Scoreboard
   `include "reqrsp_predictor.svh"
   `include "reqrsp_comparator.svh"

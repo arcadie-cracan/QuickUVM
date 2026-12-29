@@ -9,7 +9,9 @@
 class vu_seq extends uvm_sequence #(vu_seq_item);
   `uvm_object_utils(vu_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(vu_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "vu_seq");

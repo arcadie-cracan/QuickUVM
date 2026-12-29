@@ -18,6 +18,9 @@ package chip_test_pkg;
   import b_pkg::*;
   import host_pkg::*;
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class chip_env_cfg;
+
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "chip_e2e_predictor.svh"
   `include "chip_e2e_comparator.svh"

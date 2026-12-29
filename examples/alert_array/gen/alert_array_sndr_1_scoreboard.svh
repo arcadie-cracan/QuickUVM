@@ -15,6 +15,9 @@ class alert_array_sndr_1_scoreboard extends uvm_scoreboard;
   alert_array_sndr_1_predictor prd;
   alert_array_sndr_1_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  alert_array_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class alert_array_sndr_1_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = alert_array_sndr_1_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = alert_array_sndr_1_comparator::type_id::create("cmp", this);
   endfunction
 

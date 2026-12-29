@@ -15,6 +15,9 @@ class acc_scoreboard extends uvm_scoreboard;
   acc_predictor prd;
   acc_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  acc_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class acc_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = acc_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = acc_comparator::type_id::create("cmp", this);
   endfunction
 

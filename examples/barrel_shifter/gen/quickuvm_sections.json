@@ -7,8 +7,20 @@
     "barrel_shifter_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"
     },
+    "bs_amt_walk.svh": {
+      "class_item_additional": "a6287085e4a21eb4"
+    },
+    "bs_rand.svh": {
+      "class_item_additional": "a6287085e4a21eb4"
+    },
+    "bs_seq.svh": {
+      "class_item_additional": "a6287085e4a21eb4"
+    },
     "bs_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "bs_smoke.svh": {
+      "class_item_additional": "a6287085e4a21eb4"
     },
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"

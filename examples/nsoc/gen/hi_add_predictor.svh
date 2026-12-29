@@ -17,6 +17,10 @@ class hi_add_predictor extends uvm_subscriber #(hi_a_item#(16));
 
   uvm_analysis_port #(hi_a_item#(16)) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  hi_add_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

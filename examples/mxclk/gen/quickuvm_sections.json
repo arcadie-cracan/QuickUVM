@@ -7,6 +7,9 @@
     "fast_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "fast_seq.svh": {
+      "class_item_additional": "a7c842f82b013c9f"
+    },
     "mxclk.sv": {
       "dut_logic": "4c1995c0d0a00a89"
     },
@@ -18,6 +21,9 @@
     },
     "slow_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "slow_seq.svh": {
+      "class_item_additional": "e99403d628127670"
     },
     "tb_top.sv": {
       "dut_connections": "1b5b36bbe6fd3596",

@@ -101,12 +101,14 @@ def test_a_deleted_line_is_an_edit_not_a_stale_default(tmp_path):
 
 @pytest.mark.parametrize("before", [None, {}, {"other": "abc"}])
 def test_without_a_record_the_body_is_kept_as_before(tmp_path, before):
-    """An output folder of an older QuickUVM: nothing is known, nothing is taken."""
+    """An output folder of an older QuickUVM: nothing is known, nothing is taken. A
+    record that does not name the section says it was generated empty: the body is kept
+    then too, and named, because QuickUVM has one of its own for it now."""
     dest = _on_disk(tmp_path, OLD)
     result = merge(dest, _fenced("x", NEW), generated_before=before)
     assert OLD in result.text
-    assert result.preserved == ["x"]
-    assert result.refreshed == [] and result.stale == []
+    assert result.preserved == ["x"] and result.refreshed == []
+    assert result.stale == ([] if before is None else ["x"])
 
 
 def test_an_empty_recorded_default_never_makes_user_code_untouched(tmp_path):

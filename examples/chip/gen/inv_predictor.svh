@@ -17,6 +17,10 @@ class inv_predictor extends uvm_subscriber #(b_seq_item);
 
   uvm_analysis_port #(b_seq_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  inv_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

@@ -38,6 +38,9 @@ package axi_slave_tb_pkg;
   `include "wr_responder_seq.svh"
   `include "wr_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class axi_slave_env_cfg;
+
   // Scoreboard
   `include "axi_slave_predictor.svh"
   `include "axi_slave_comparator.svh"

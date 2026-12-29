@@ -15,6 +15,9 @@ class regfile_scoreboard extends uvm_scoreboard;
   regfile_predictor prd;
   regfile_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  regfile_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class regfile_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = regfile_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = regfile_comparator::type_id::create("cmp", this);
   endfunction
 

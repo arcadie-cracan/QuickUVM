@@ -20,6 +20,9 @@ package lo_chan_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class lo_chan_env_cfg;
+
   // Scoreboard
   `include "lo_chan_predictor.svh"
   `include "lo_chan_comparator.svh"

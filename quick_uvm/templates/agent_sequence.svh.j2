@@ -16,7 +16,15 @@ class {{ agent.default_seq_name }}{{ agent.param_decl }} extends uvm_sequence #(
   int unsigned count = {{ test.num_items }};
 {% endif %}
 
+{% if agent.no_p_sequencer %}
+  // no `uvm_declare_p_sequencer here: a name of this agent and a member that every
+  // sequence has, or the macro adds, are the same (see docs/code_preservation.md)
   // pragma quickuvm custom class_item_additional begin
+{% else %}
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
+  // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer({{ agent.name }}_sequencer{{ agent.param_args }})
+{% endif %}
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "{{ agent.default_seq_name }}");

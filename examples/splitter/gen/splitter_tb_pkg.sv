@@ -43,6 +43,9 @@ package splitter_tb_pkg;
   `include "chb_monitor.svh"
   `include "chb_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class splitter_env_cfg;
+
   // Scoreboards (one typed set per scoreboard)
   `include "splitter_sum_sb_predictor.svh"
   `include "splitter_sum_sb_comparator.svh"

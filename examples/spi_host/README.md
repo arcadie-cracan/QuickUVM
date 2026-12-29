@@ -70,7 +70,7 @@ testing nothing.
 Two agents: a register-bus initiator on the core clock, and the SPI device as a **`prefetch`
 responder on the DUT-driven `sck`**, driving **nothing but tri-state lanes**.
 
-    make -C gen regress          # rand_test -> 2674/2674, 0 UVM_ERROR
+    make -C gen run TEST=rand_test     # 2674/2674, 0 UVM_ERROR
 
 ### THE MUTATION THIS TARGET EXISTS FOR (M3)
 
@@ -106,11 +106,9 @@ edges while the driver had driven 26 items.
 
 **Slices 2 & 3 — done. All four SPI modes, across seeds.**
 
-    make -C gen regress                                        # rand_test x 3 seeds -> 3/3
-    for m in 0 1 2 3; do                                       # all four CPOL/CPHA modes
-      xrun -f xrun.f +UVM_TESTNAME=rand_test \
-           +SPI_CPOL=$((m/2)) +SPI_CPHA=$((m%2))
-    done                                                       # -> 0 UVM_ERROR in every mode
+    make -C gen regress                # rand_test x 3 seeds (mode 0), then regress.runs:
+                                       # mode1, mode2, mode3, dual, quad
+    make -C gen run RUN=mode3          # one of them
 
 | | CPHA=0 | CPHA=1 |
 |---|---|---|

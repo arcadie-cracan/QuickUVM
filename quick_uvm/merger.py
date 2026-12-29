@@ -242,6 +242,15 @@ def _untouched(name: str, body: str, generated_before: Mapping[str, str]) -> boo
     return bool(before) and fingerprint(body) == before
 
 
+def _default_changed(
+    name: str, default: str, generated_before: Mapping[str, str] | None
+) -> bool:
+    """Is *default* another body than the one generated for *name* last time?"""
+    if generated_before is None:
+        return False
+    return generated_before.get(name, "") != fingerprint(default)
+
+
 def extract_user_sections(content: str) -> dict[str, str]:
     """Return {section_name: body} for pragma blocks whose body is non-empty.
 
@@ -285,9 +294,10 @@ def merge(
     never edited: the new default replaces it (``refreshed``), or it goes with a
     section that no longer exists (``dropped``) instead of being reported as
     orphaned user code. A body that does NOT match is the user's and is kept as
-    before — reported ``stale`` when the generated default has changed since.
-    Without a record (``None``, or no entry for a section) the behaviour is the
-    historical one: any body that differs from the new default is kept.
+    before — reported ``stale`` when the generated default has changed since. The
+    record leaves out the sections that were generated empty.
+    Without a record (``None``) the behaviour is the historical one: any body that
+    differs from the new default is kept.
 
     Raises :class:`MergeError` if the existing file has malformed markers, or if
     it holds hand-written code in a section the new template no longer emits and
@@ -334,7 +344,7 @@ def merge(
                 continue
             inject[name] = body
             preserved.append(name)
-            if name in known and known[name] != fingerprint(new_sections[name]):
+            if _default_changed(name, new_sections[name], generated_before):
                 stale.append(name)
         elif untouched:
             dropped.append(name)  # generated, never edited: nothing of the user's
@@ -390,6 +400,7 @@ class FileStatus:
     # With the record of what was generated last time:
     refreshable: list[str] = field(default_factory=list)  # generated body, new default
     stale: list[str] = field(default_factory=list)  # edited, and the default changed
+    emptied: list[str] = field(default_factory=list)  # empty here, a body is generated
 
     @property
     def clean(self) -> bool:
@@ -399,6 +410,7 @@ class FileStatus:
             or self.orphaned
             or self.structure_changed
             or self.refreshable
+            or self.emptied
         )
 
 
@@ -450,12 +462,17 @@ def analyze(
     stale = [
         n
         for n in user_modified
-        if n in known and known[n] != fingerprint(new_sections[n])
+        if _default_changed(n, new_sections[n], generated_before)
     ]
     orphaned = [
         n
         for n, b in existing_sections.items()
         if b.strip() and n not in new_sections and not _untouched(n, b, known)
+    ]
+    emptied = [
+        n
+        for n, b in existing_sections.items()
+        if not b.strip() and new_sections.get(n, "").strip()
     ]
     structure_changed = _skeleton(existing) != _skeleton(generated_content)
 
@@ -465,4 +482,5 @@ def analyze(
         structure_changed=structure_changed,
         refreshable=refreshable,
         stale=stale,
+        emptied=emptied,
     )

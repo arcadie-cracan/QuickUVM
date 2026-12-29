@@ -29,6 +29,9 @@ package sat_adder_tb_pkg;
   `include "add_monitor.svh"
   `include "add_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class sat_adder_env_cfg;
+
   // Scoreboard
   `include "sat_adder_predictor.svh"
   `include "sat_adder_comparator.svh"

@@ -35,6 +35,7 @@ class odbus_env extends uvm_env;
     uvm_config_db#(bus_cfg)::set(this, "bus_agnt", "cfg", env_cfg.bus_cfg);
     bus_agnt = bus_agent::type_id::create("bus_agnt", this);
     sb = odbus_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     bus_cov_h = bus_cov::type_id::create("bus_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

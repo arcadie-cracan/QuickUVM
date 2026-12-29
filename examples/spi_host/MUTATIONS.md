@@ -12,12 +12,8 @@ exit code — `xrun` exits 0 even with UVM_ERRORs.
 
 ## Baseline
 
-    make -C ../gen regress                     # rand_test x 3 seeds -> 3/3
-
-    for m in 0 1 2 3; do                       # all four CPOL/CPHA modes
-      xrun -f xrun.f +UVM_TESTNAME=rand_test \
-           +SPI_CPOL=$((m/2)) +SPI_CPHA=$((m%2)) -svseed 1
-    done                                       # -> 0 UVM_ERROR in each
+    make -C ../gen regress                     # rand_test x 3 seeds, then the other three
+                                               # CPOL/CPHA modes, dual and quad: 8 runs
 
 Baseline: **2674 vectors, 0 UVM_ERROR.**
 

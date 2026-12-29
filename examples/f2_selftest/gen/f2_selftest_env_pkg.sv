@@ -20,6 +20,9 @@ package f2_selftest_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class f2_selftest_env_cfg;
+
   // Scoreboard
   `include "f2_selftest_predictor.svh"
   `include "f2_selftest_comparator.svh"

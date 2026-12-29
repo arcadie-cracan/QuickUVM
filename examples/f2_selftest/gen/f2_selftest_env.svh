@@ -35,6 +35,7 @@ class f2_selftest_env extends uvm_env;
     uvm_config_db#(io_cfg)::set(this, "io_agnt", "cfg", env_cfg.io_cfg);
     io_agnt = io_agent::type_id::create("io_agnt", this);
     sb = f2_selftest_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     io_cov_h = io_cov::type_id::create("io_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

@@ -17,6 +17,10 @@ class right_src_predictor extends uvm_subscriber #(right_src_item);
 
   uvm_analysis_port #(right_src_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  right_src_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

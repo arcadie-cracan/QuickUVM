@@ -37,6 +37,7 @@ class reqrsp_env extends uvm_env;
     uvm_config_db#(rsp_cfg)::set(this, "rsp_agnt", "cfg", env_cfg.rsp_cfg);
     rsp_agnt = rsp_agent::type_id::create("rsp_agnt", this);
     sbd = reqrsp_scoreboard::type_id::create("sbd", this);
+    sbd.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

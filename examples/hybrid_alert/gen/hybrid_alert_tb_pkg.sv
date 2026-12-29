@@ -30,6 +30,9 @@ package hybrid_alert_tb_pkg;
   `include "sndr_responder_seq.svh"
   `include "sndr_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class hybrid_alert_env_cfg;
+
   // Scoreboard
   `include "hybrid_alert_predictor.svh"
   `include "hybrid_alert_comparator.svh"

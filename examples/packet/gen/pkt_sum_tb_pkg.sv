@@ -29,6 +29,9 @@ package pkt_sum_tb_pkg;
   `include "stream_monitor.svh"
   `include "stream_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class pkt_sum_env_cfg;
+
   // Scoreboard
   `include "pkt_sum_predictor.svh"
   `include "pkt_sum_comparator.svh"

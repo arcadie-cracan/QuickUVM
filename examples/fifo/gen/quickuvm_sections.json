@@ -10,12 +10,30 @@
     "fifo_reference_model.svh": {
       "prediction_logic": "1f3f7b3df50b4bec"
     },
+    "rd_pop.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
+    "rd_rand.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
+    "rd_seq.svh": {
+      "class_item_additional": "084534918305fdf0"
+    },
     "rd_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
     "tb_top.sv": {
       "dut_connections": "7251ce238f859572",
       "reset_generator": "5b9eb60c4bf58a0e"
+    },
+    "wr_push.svh": {
+      "class_item_additional": "bbfc9561bae68648"
+    },
+    "wr_rand.svh": {
+      "class_item_additional": "bbfc9561bae68648"
+    },
+    "wr_seq.svh": {
+      "class_item_additional": "bbfc9561bae68648"
     },
     "wr_seq_item.svh": {
       "convert2string_additional": "354540845be99409"

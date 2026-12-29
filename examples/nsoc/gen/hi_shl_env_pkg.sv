@@ -20,6 +20,9 @@ package hi_shl_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class hi_shl_env_cfg;
+
   // Scoreboard
   `include "hi_shl_predictor.svh"
   `include "hi_shl_comparator.svh"

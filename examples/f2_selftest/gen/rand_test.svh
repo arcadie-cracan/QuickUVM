@@ -30,6 +30,10 @@ class rand_test extends f2_selftest_base_test;
   task run_phase(uvm_phase phase);
     io_seq seq;
     seq = io_seq::type_id::create("seq");
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("rand_test", "about to start seq", UVM_FULL)

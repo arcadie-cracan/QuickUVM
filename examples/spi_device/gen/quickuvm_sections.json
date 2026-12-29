@@ -13,6 +13,9 @@
     "spi_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "spi_seq.svh": {
+      "class_item_additional": "c959bd2ba99f0526"
+    },
     "tb_top.sv": {
       "dut_connections": "7ebb29299ea15856",
       "reset_generator_rst_n": "5b9eb60c4bf58a0e"

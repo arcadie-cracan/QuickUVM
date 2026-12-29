@@ -9,7 +9,9 @@
 class gb0_seq extends uvm_sequence #(gb0_item);
   `uvm_object_utils(gb0_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(gb0_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "gb0_seq");

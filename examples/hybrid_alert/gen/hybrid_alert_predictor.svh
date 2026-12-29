@@ -17,6 +17,10 @@ class hybrid_alert_predictor extends uvm_subscriber #(sndr_item);
 
   uvm_analysis_port #(sndr_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  hybrid_alert_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   bit [7:0] m_last;   // payload of the most recent alert (mirrors the DUT's last_adata)
   // pragma quickuvm custom class_item_additional end

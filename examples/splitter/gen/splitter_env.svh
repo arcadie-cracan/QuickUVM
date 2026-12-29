@@ -41,7 +41,9 @@ class splitter_env extends uvm_env;
     uvm_config_db#(chb_cfg)::set(this, "chb_agnt", "cfg", env_cfg.chb_cfg);
     chb_agnt = chb_agent::type_id::create("chb_agnt", this);
     sum_sb = splitter_sum_sb_scoreboard::type_id::create("sum_sb", this);
+    sum_sb.env_cfg = env_cfg;
     flag_sb = splitter_flag_sb_scoreboard::type_id::create("flag_sb", this);
+    flag_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

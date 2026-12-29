@@ -17,6 +17,10 @@ class dp_predictor extends uvm_subscriber #(d_seq_item#(8));
 
   uvm_analysis_port #(d_seq_item#(8)) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  dp_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

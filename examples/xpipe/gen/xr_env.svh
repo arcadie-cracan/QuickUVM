@@ -35,6 +35,7 @@ class xr_env extends uvm_env;
     uvm_config_db#(x_cfg)::set(this, "x_agnt", "cfg", env_cfg.x_cfg);
     x_agnt = x_agent::type_id::create("x_agnt", this);
     sbd  = xr_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = x_cov::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

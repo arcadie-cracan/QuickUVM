@@ -29,6 +29,9 @@ package pwidth_tb_pkg;
   `include "io_monitor.svh"
   `include "io_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class pwidth_env_cfg;
+
   // Scoreboard
   `include "pwidth_predictor.svh"
   `include "pwidth_comparator.svh"

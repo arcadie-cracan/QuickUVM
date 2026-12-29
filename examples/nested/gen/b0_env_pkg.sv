@@ -20,6 +20,9 @@ package b0_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class b0_env_cfg;
+
   // Scoreboard
   `include "b0_predictor.svh"
   `include "b0_comparator.svh"

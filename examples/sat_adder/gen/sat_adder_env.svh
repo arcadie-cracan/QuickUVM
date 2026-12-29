@@ -35,6 +35,7 @@ class sat_adder_env extends uvm_env;
     uvm_config_db#(add_cfg)::set(this, "add_agnt", "cfg", env_cfg.add_cfg);
     add_agnt = add_agent::type_id::create("add_agnt", this);
     sbd = sat_adder_scoreboard::type_id::create("sbd", this);
+    sbd.env_cfg = env_cfg;
     add_cov_h = add_cov::type_id::create("add_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

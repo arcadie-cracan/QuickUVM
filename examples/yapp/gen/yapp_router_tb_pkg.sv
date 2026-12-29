@@ -29,6 +29,9 @@ package yapp_router_tb_pkg;
   `include "pkt_monitor.svh"
   `include "pkt_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class yapp_router_env_cfg;
+
   // Scoreboard
   `include "yapp_router_predictor.svh"
   `include "yapp_router_comparator.svh"

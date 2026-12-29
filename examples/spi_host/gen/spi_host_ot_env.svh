@@ -38,6 +38,7 @@ class spi_host_ot_env extends uvm_env;
     uvm_config_db#(sdio_cfg)::set(this, "sdio_agnt", "cfg", env_cfg.sdio_cfg);
     sdio_agnt = sdio_agent::type_id::create("sdio_agnt", this);
     sb = spi_host_ot_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     sdio_cov_h = sdio_cov::type_id::create("sdio_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

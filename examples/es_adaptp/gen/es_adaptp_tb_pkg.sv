@@ -29,6 +29,9 @@ package es_adaptp_tb_pkg;
   `include "es_monitor.svh"
   `include "es_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class es_adaptp_env_cfg;
+
   // Scoreboard
   `include "es_adaptp_predictor.svh"
   `include "es_adaptp_comparator.svh"

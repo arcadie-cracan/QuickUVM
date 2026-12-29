@@ -20,12 +20,19 @@ class rand_test extends spi_host_ot_base_test;
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.<agent>_cfg.<field> = ...;`
     // pragma quickuvm custom config_additional begin
+    void'($value$plusargs("SPI_CPOL=%d",  env_cfg.sdio_cfg.cpol));
+    void'($value$plusargs("SPI_CPHA=%d",  env_cfg.sdio_cfg.cpha));
+    void'($value$plusargs("SPI_SPEED=%d", env_cfg.sdio_cfg.speed));
     // pragma quickuvm custom config_additional end
   endfunction
 
   task run_phase(uvm_phase phase);
     regbus_seq seq;
     seq = regbus_seq::type_id::create("seq");
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("rand_test", "about to start seq", UVM_FULL)
@@ -34,6 +41,10 @@ class rand_test extends spi_host_ot_base_test;
     begin
       regbus_prog_seq prog;
       prog = regbus_prog_seq::type_id::create("prog");
+      prog.cpol  = env_cfg.sdio_cfg.cpol;
+      prog.cpha  = env_cfg.sdio_cfg.cpha;
+      prog.speed = env_cfg.sdio_cfg.speed;
+      void'($value$plusargs("SPI_CLKDIV=%d", prog.clkdiv));
       prog.start(e.regbus_agnt.sqr);
     end
     // pragma quickuvm custom run_phase_additional end

@@ -35,6 +35,7 @@ class pwidth_env extends uvm_env;
     uvm_config_db#(io_cfg#(8))::set(this, "io_agnt", "cfg", env_cfg.io_cfg);
     io_agnt = io_agent#(8)::type_id::create("io_agnt", this);
     sbd  = pwidth_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = io_cov#(8)::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

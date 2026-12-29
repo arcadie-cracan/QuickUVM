@@ -37,6 +37,9 @@ package rvtimer_tb_pkg;
   `include "irq_monitor.svh"
   `include "irq_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class rvtimer_env_cfg;
+
   // Scoreboard
   `include "rvtimer_predictor.svh"
   `include "rvtimer_comparator.svh"

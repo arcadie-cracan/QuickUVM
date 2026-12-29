@@ -81,12 +81,21 @@ endif
 # pragma quickuvm custom extra_make_vars begin
 # pragma quickuvm custom extra_make_vars end
 
+# Extra plusargs, for one run or for all of a regression:
+#   make run TEST=rand_test PLUSARGS="+MY_KNOB=3"
+# The folder of a run does not carry them: the next run of the same test and seed
+# writes over it. A default of your own goes in the section above.
+PLUSARGS  ?=
+# a text as ONE word of the shell, whatever quotes it has
+sq = '$(subst ','\'',$(1))'
+
 .PHONY: help build run run1 regress cov summary clean
 
 help:
 	@echo "axi_slave_tb — QuickUVM regression"
 	@echo "  make build                     elaborate only"
 	@echo "  make run TEST=<t> SEED=<n>     one run"
+	@echo "  ... PLUSARGS=\"+KNOB=3\"        add plusargs"
 	@echo "  make regress                   all tests x seeds + coverage"
 	@echo "  make cov                       re-merge + re-report coverage"
 	@echo "  make clean"
@@ -115,9 +124,11 @@ run1: $(ELAB_OK)
 	@# snapshot, not on PATH) it writes no log, and `|| true` hides that — the verdict
 	@# below would then parse the PREVIOUS run's log and report its stale PASS.
 	@rm -f $(OUT)/runs/$(TEST).$(SEED)/sim.log $(OUT)/runs/$(TEST).$(SEED)/status
+	@# line 1: the run's own plusargs; line 2: the ones given to make
+	@printf '%s\n' '' $(call sq,$(PLUSARGS)) > $(OUT)/runs/$(TEST).$(SEED)/plusargs.txt
 	@cd $(OUT)/runs/$(TEST).$(SEED) && \
 	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(TEST) -svseed $(SEED) \
-	       $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
+	       $(PLUSARGS) $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
 	@log=$(OUT)/runs/$(TEST).$(SEED)/sim.log; \
 	 sev=$$(awk '/Report counts by severity/,/Report counts by id/' "$$log" 2>/dev/null); \
 	 e=$$(printf '%s\n' "$$sev" | awk '/^UVM_ERROR/{print $$3}'); \
@@ -179,15 +190,21 @@ cov:
 
 summary:
 	@echo "== results =="
-	@fail=0; total=0; \
+	@# q: a quote inside a quoted word; `$` is doubled for make. The line printed for a
+	@# failure can then be pasted as it is.
+	@fail=0; total=0; q="'\''"; \
 	 for d in $(OUT)/runs/*/; do \
 	   [ -f "$$d/status" ] || continue; \
-	   st=$$(cat "$$d/status"); t=$$(cat "$$d/test.txt"); s=$$(cat "$$d/seed.txt"); \
+	   st=$$(cat "$$d/status"); s=$$(cat "$$d/seed.txt"); \
+	   t=$$(cat "$$d/test.txt"); \
+	   p=$$(sed -n 2p "$$d/plusargs.txt" 2>/dev/null); \
+	   p=$${p//\'/"$$q"}; p=$${p//\$$/\$$\$$}; \
 	   total=$$(( total + 1 )); \
 	   printf "  %-4s  %s seed=%s\n" "$$st" "$$t" "$$s"; \
 	   if [ "$$st" != PASS ]; then \
 	     fail=$$(( fail + 1 )); \
-	     printf "        reproduce: make run TEST=%s SEED=%s\n" "$$t" "$$s"; \
+	     printf "        reproduce: make run TEST=%s SEED=%s%s\n" "$$t" "$$s" \
+	       "$${p:+ PLUSARGS='$$p'}"; \
 	     printf "        log:       %ssim.log\n" "$$d"; \
 	   fi; \
 	 done; \

@@ -15,6 +15,9 @@ class b1_scoreboard extends uvm_scoreboard;
   b1_predictor prd;
   b1_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  b1_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class b1_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = b1_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = b1_comparator::type_id::create("cmp", this);
   endfunction
 

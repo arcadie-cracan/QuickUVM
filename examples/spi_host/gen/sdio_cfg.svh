@@ -22,6 +22,11 @@ class sdio_cfg extends uvm_object;
   virtual sdio_if vif;
 
   // pragma quickuvm custom config_var_additional begin
+  // The SPI mode. The device's driver works in it, and the register program writes cpol
+  // and cpha to CONFIGOPTS and speed to COMMAND. The test sets it once, from the plusargs.
+  bit          cpol  = 0;
+  bit          cpha  = 0;
+  int unsigned speed = 0;   // 0=Standard, 1=Dual, 2=Quad
   // pragma quickuvm custom config_var_additional end
 
   function new (string name = "sdio_cfg");

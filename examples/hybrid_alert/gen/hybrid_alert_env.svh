@@ -35,6 +35,7 @@ class hybrid_alert_env extends uvm_env;
     uvm_config_db#(sndr_cfg)::set(this, "sndr_agnt", "cfg", env_cfg.sndr_cfg);
     sndr_agnt = sndr_agent::type_id::create("sndr_agnt", this);
     sb = hybrid_alert_scoreboard::type_id::create("sb", this);
+    sb.env_cfg = env_cfg;
     sndr_cov_h = sndr_cov::type_id::create("sndr_cov_h", this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

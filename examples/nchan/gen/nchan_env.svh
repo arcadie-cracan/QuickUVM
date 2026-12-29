@@ -40,8 +40,11 @@ class nchan_env extends uvm_env;
     uvm_config_db#(ch_cfg)::set(this, "ch_2_agnt", "cfg", env_cfg.ch_2_cfg);
     ch_2_agnt = ch_agent::type_id::create("ch_2_agnt", this);
     ch_0_sb = nchan_ch_0_scoreboard::type_id::create("ch_0_sb", this);
+    ch_0_sb.env_cfg = env_cfg;
     ch_1_sb = nchan_ch_1_scoreboard::type_id::create("ch_1_sb", this);
+    ch_1_sb.env_cfg = env_cfg;
     ch_2_sb = nchan_ch_2_scoreboard::type_id::create("ch_2_sb", this);
+    ch_2_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

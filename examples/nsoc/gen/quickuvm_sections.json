@@ -7,11 +7,17 @@
     "hi_a_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "hi_a_seq.svh": {
+      "class_item_additional": "dff66f70a11ea75d"
+    },
     "hi_add_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"
     },
     "hi_s_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "hi_s_seq.svh": {
+      "class_item_additional": "57e6ae65e313dd40"
     },
     "hi_shl_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"
@@ -19,11 +25,17 @@
     "lo_a_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "lo_a_seq.svh": {
+      "class_item_additional": "d74aa7211b2470eb"
+    },
     "lo_add_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"
     },
     "lo_s_item.svh": {
       "convert2string_additional": "354540845be99409"
+    },
+    "lo_s_seq.svh": {
+      "class_item_additional": "f066840013ad29a3"
     },
     "lo_shl_reference_model.svh": {
       "prediction_logic": "279545ff83a63286"

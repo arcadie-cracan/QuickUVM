@@ -35,6 +35,7 @@ class hi_chan_env extends uvm_env;
     uvm_config_db#(hi_c_cfg#(16))::set(this, "hi_c_agnt", "cfg", env_cfg.hi_c_cfg);
     hi_c_agnt = hi_c_agent#(16)::type_id::create("hi_c_agnt", this);
     sbd  = hi_chan_scoreboard::type_id::create("sbd",  this);
+    sbd.env_cfg = env_cfg;
     cov  = hi_c_cov#(16)::type_id::create("cov",  this);
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end

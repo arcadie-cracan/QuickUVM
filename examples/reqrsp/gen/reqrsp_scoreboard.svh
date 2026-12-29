@@ -17,6 +17,9 @@ class reqrsp_scoreboard extends uvm_scoreboard;
   reqrsp_predictor prd;
   reqrsp_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  reqrsp_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -29,6 +32,7 @@ class reqrsp_scoreboard extends uvm_scoreboard;
     src_axp = new("src_axp", this);
     mon_axp = new("mon_axp", this);
     prd = reqrsp_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = reqrsp_comparator::type_id::create("cmp", this);
   endfunction
 

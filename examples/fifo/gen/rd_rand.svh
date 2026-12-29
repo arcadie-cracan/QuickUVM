@@ -10,7 +10,9 @@
 class rd_rand extends uvm_sequence #(rd_seq_item);
   `uvm_object_utils(rd_rand)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(rd_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "rd_rand");

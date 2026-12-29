@@ -29,6 +29,9 @@ package nchan_tb_pkg;
   `include "ch_monitor.svh"
   `include "ch_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class nchan_env_cfg;
+
   // Scoreboards (one typed set per instance)
   `include "nchan_ch_0_predictor.svh"
   `include "nchan_ch_0_comparator.svh"

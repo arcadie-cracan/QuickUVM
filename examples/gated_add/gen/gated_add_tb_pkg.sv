@@ -29,6 +29,9 @@ package gated_add_tb_pkg;
   `include "src_monitor.svh"
   `include "src_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class gated_add_env_cfg;
+
   // Scoreboard
   `include "gated_add_predictor.svh"
   `include "gated_add_comparator.svh"

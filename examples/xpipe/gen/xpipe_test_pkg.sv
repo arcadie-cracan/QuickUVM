@@ -35,6 +35,9 @@ package xpipe_test_pkg;
   `include "stg2_base_vseq.svh"
   `include "stg2_vseq.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class xpipe_env_cfg;
+
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "xpipe_xchk_predictor.svh"
   `include "xpipe_xchk_comparator.svh"

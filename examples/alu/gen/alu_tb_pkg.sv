@@ -30,6 +30,9 @@ package alu_tb_pkg;
   `include "alu_monitor.svh"
   `include "alu_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class alu_env_cfg;
+
   // Scoreboard
   `include "alu_predictor.svh"
   `include "alu_comparator.svh"

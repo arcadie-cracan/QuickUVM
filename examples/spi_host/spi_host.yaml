@@ -84,3 +84,12 @@ tests:
 regress:
   seeds: 3
   filelist: ../sim/xrun.f
+  # The other SPI modes, and the reads on two and four lanes: the same test, other values
+  # (`rand_test` alone is mode 0, one lane). The register program is directed, so a seed
+  # each is enough.
+  runs:
+    - {name: mode1, test: rand_test, plusargs: {SPI_CPHA: 1}, seeds: 1}
+    - {name: mode2, test: rand_test, plusargs: {SPI_CPOL: 1}, seeds: 1}
+    - {name: mode3, test: rand_test, plusargs: {SPI_CPOL: 1, SPI_CPHA: 1}, seeds: 1}
+    - {name: dual,  test: rand_test, plusargs: {SPI_SPEED: 1}, seeds: 1}
+    - {name: quad,  test: rand_test, plusargs: {SPI_SPEED: 2}, seeds: 1}

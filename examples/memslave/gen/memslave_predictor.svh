@@ -17,6 +17,10 @@ class memslave_predictor extends uvm_subscriber #(mem_seq_item);
 
   uvm_analysis_port #(mem_seq_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  memslave_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // The expected data is computed from the REQUEST ADDRESS by our own memory model —
   // NOT from the rdata we observed on the bus. Deriving it from the observed value would
@@ -26,7 +30,7 @@ class memslave_predictor extends uvm_subscriber #(mem_seq_item);
   int        m_fetched;     // the DUT's completed-transfer count (liveness)
 
   function bit [31:0] mem_model(bit [7:0] a);
-    return {24'h0, a} ^ 32'hA5A5_A5A5;
+    return {24'h0, a} ^ env_cfg.mem_cfg.data_key;
   endfunction
 
   // LIVENESS. A dead responder (never grants) leaves the DUT wedged with last_data at 0 —

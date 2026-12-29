@@ -15,6 +15,9 @@ class right_snk_scoreboard extends uvm_scoreboard;
   right_snk_predictor prd;
   right_snk_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  right_snk_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class right_snk_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = right_snk_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = right_snk_comparator::type_id::create("cmp", this);
   endfunction
 

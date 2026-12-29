@@ -141,16 +141,16 @@ Empty fences (write custom code here):
 | `<trans>.svh` | `class_item_additional`, `do_copy_additional`, `do_compare_additional`, `convert2string_additional` |
 | `<agent>_cfg.svh` / `<dut>_env_cfg.svh` | `config_var_additional` |
 | `<adapter>.svh` (register_model) | `class_item_additional`, `new_additional`, `reg2bus`, `bus2reg` |
-| `reg_test.svh` (register_model) | `reg_test_pre`, `reg_test_post` |
+| `<dut>_reg_test.svh`, `<dut>_csr_<kind>_test.svh` (register_model) | `config_additional`, `reg_test_pre` / `csr_test_pre`, `reg_test_post` / `csr_test_post` |
 | `<if>.sv` | `signals_additional`, `clocking_block_additional` |
 | `<agent>_driver.svh` | `class_item_additional`, `initialize_additional`, `drive_item_additional` |
 | `<agent>_monitor.svh` | `class_item_additional`, `sample_dut_additional` |
 | `<agent>_agent.svh` | `class_item_additional`, `build_phase_additional`, `connect_phase_additional` |
 | `<agent>_cov.svh` | `class_item_additional`, `coverpoints_additional` |
-| `<agent>_seq.svh` | `class_item_additional`, `do_item_constraints` |
+| `<agent>_seq.svh` | `do_item_constraints` |
 | `<dut>_env.svh` | `class_item_additional`, `build_phase_additional`, `connect_phase_additional` |
 | `<dut>_base_test.svh` | `class_item_additional`, `build_phase_additional` |
-| `<test>.svh` | `build_phase_additional` (before the configuration exists), `config_additional` (after), `run_phase_additional` |
+| `<test>.svh` | `build_phase_additional` (before the configuration exists), `config_additional` (after), `sequence_additional` (the sequence exists and has not started; only where the test starts one sequence: not with several instances, nor where no agent sends stimulus), `run_phase_additional` |
 | `<dut>_comparator.svh` / `<dut>_predictor.svh` | `class_item_additional` |
 | `<dut>_tb_pkg.sv` | `imports`, `sequences_additional` |
 | `pkg.f` / `run.f` | `extra_pkg_files`, `extra_run_args` |
@@ -165,11 +165,13 @@ them:
 | `<dut>_reference_model.svh` | `prediction_logic` |
 | `tb_top.sv` | `dut_connections` (the DUT instance), `reset_generator` |
 | `clkgen.sv` | `clock_generator` |
+| `<agent>_seq.svh`, each library sequence | `class_item_additional` (`` `uvm_declare_p_sequencer ``) |
 | `<trans>.svh` | `convert2string_additional` |
 
-`quickuvm_sections.json` lists exactly the ones of your bench.
+`quickuvm_sections.json` lists exactly the ones of your bench. A section you empty gets
+its generated body back; to keep it without one, leave a comment in it.
 
-### A parameter of your own, from the test to the driver
+### A parameter of your own, from the test to the driver and the model
 
 Three sections are enough:
 
@@ -184,13 +186,89 @@ repeat ($urandom_range(cfg.max_hold)) @vif.cb1;
 env_cfg.cmd_cfg.max_hold = 20;
 ```
 
-The agent hands `cfg` to its driver, monitor and sequencer when it creates them, so
-the field is there from their `build_phase` on. A sequence reaches it through its
-sequencer: declare `` `uvm_declare_p_sequencer(cmd_sequencer) `` in its
-`class_item_additional` and read `p_sequencer.cfg.max_hold`. On a subsystem bench a
-block's agent is `env_cfg.<block>_cfg.<agent>_cfg`.
+These have a way to the field already:
+
+| Where | How it reads the field |
+|---|---|
+| the agent's driver, monitor | `cfg.max_hold` |
+| the agent's sequences | `p_sequencer.cfg.max_hold` |
+| the predictor, the scoreboard, the environment, a test | `env_cfg.cmd_cfg.max_hold` |
+| a virtual sequence | `p_sequencer.cmd_sqr.cfg.max_hold` (an active agent) |
+| a sequence of ANOTHER agent | the test gives it the value, see below |
+
+Some benches have other names for the same things; `<dut>_env_cfg.svh` and
+`<dut>_virtual_sequencer.svh` list them:
+
+- on a subsystem, a block's agent is `env_cfg.<block>_cfg.cmd_cfg` in the tests and in a
+  cross-block scoreboard, and `p_sequencer.<block>_cmd_sqr` in a virtual sequence. One
+  level further down: `env_cfg.<subsystem>_cfg.<block>_cfg.cmd_cfg` and
+  `p_sequencer.<subsystem>_vsqr.<block>_cmd_sqr`;
+- the configuration of a subsystem's boundary agent is `env_cfg.<agent>_cfg_h`;
+- in a block composed twice, or with `namespace: true`, the agent's name begins with the
+  block's in every one of these: `env_cfg.u_a_cfg.u_a_cmd_cfg`,
+  `p_sequencer.u_a_u_a_cmd_sqr`;
+- with `replicas` there is one per instance, `env_cfg.cmd_0_cfg`, and with `instances`
+  one per name, `env_cfg.<instance>_cfg`.
+
+The comparator and the coverage collector have no handle. Declare a field in their
+`class_item_additional` and set it in the environment's `connect_phase_additional`, e.g.
+`<scoreboard>.cmp.<field> = env_cfg.cmd_cfg.max_hold;`.
+
+So write a value that both the agent and the model need once, in the configuration
+(`examples/memslave` does: `data_key`). A reference model in C is the exception: its
+bridge is generated and passes the transaction's fields only.
+
+The handles are set by the parent right after it creates the component, so they are
+there from its `build_phase` on.
+
+A sequence declares its sequencer in the default body of `class_item_additional`. If you
+have your own code in that section, add the line
+`` `uvm_declare_p_sequencer(cmd_sequencer) `` to it. A responder's own sequence
+(`<agent>_responder_seq`) has the line outside the section: do not add it there. The
+line is left out, and cannot be added, for an agent called `m`, `p`, `get`, `set` or
+`m_set_p` (inside a sequence `m_sequencer` is a member of UVM's), and for one whose item,
+parameter or library sequence is called `p_sequencer`.
+
+An agent must work without its neighbours, so its sequences do not see their
+configuration. When a value of one agent matters to a sequence of another, the test
+passes the value on, between the sequence's creation and its start:
+
+```systemverilog
+// mode_test.svh, sequence_additional (the test's `sequence:` is a sequence of `bus`)
+seq.cpol = env_cfg.spi_cfg.cpol;
+```
 
 A test has two sections around `super.build_phase`. In `build_phase_additional`,
 before it, `env_cfg` is still null: that is the place of a factory override or a
 `uvm_config_db::set`. In `config_additional`, after it, the configuration is complete
 and the environment is not built yet.
+
+### The same test with other values
+
+A value can also come from the command line. Read it once, in `config_additional`:
+
+```systemverilog
+void'($value$plusargs("MAX_HOLD=%d", env_cfg.cmd_cfg.max_hold));
+```
+
+`make run TEST=slow_test PLUSARGS="+MAX_HOLD=20"` then runs it with that value, and
+`regress.runs` puts such runs in the regression, without a test class for each:
+
+```yaml
+regress:
+  seeds: 5
+  runs:
+    - {name: hold20, test: slow_test, plusargs: {MAX_HOLD: 20}, seeds: 2}
+```
+
+`make regress` runs `slow_test` as before and `hold20` next to it, each in its own
+folder (`out/runs/hold20.1`) with its own coverage; `make run RUN=hold20` runs it alone.
+In the Makefile `TEST` is the test that runs and `RUN` the name of the run.
+`plusargs.txt` in the folder says what the run was given. `KEY:` with no value is a bare
+`+KEY`. YAML reads `0x10` as 16 and `010` as 8: quote a value that must stay as written.
+
+`sb_enable` is there for a test that must not be checked: `uvm_config_db#(bit)::set(this,
+"*", "sb_enable", 0)` in `build_phase_additional` stops the comparators. The predictor
+still runs.
+
+If a value does not arrive, add `+UVM_CONFIG_DB_TRACE`: it lists every `set` and `get`.

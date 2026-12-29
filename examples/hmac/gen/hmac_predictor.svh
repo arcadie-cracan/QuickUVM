@@ -17,6 +17,10 @@ class hmac_predictor extends uvm_subscriber #(host_seq_item);
 
   uvm_analysis_port #(host_seq_item) results_ap;
 
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+  hmac_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // ---- streaming golden-model state -------------------------------------
   // THE POINT OF THIS BENCH. K0's predict() is `one item in -> one expected item out`,

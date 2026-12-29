@@ -29,6 +29,9 @@ package barrel_shifter_tb_pkg;
   `include "bs_monitor.svh"
   `include "bs_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class barrel_shifter_env_cfg;
+
   // Scoreboard
   `include "barrel_shifter_predictor.svh"
   `include "barrel_shifter_comparator.svh"

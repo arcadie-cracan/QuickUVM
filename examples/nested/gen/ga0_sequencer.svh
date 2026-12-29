@@ -10,7 +10,7 @@ class ga0_sequencer extends uvm_sequencer #(ga0_item);
   `uvm_component_utils(ga0_sequencer)
 
   // The agent's configuration, set by the agent. A sequence reads it as
-  // `p_sequencer.cfg` (`uvm_declare_p_sequencer).
+  // `p_sequencer.cfg`.
   ga0_cfg cfg;
 
   function new (string name, uvm_component parent);

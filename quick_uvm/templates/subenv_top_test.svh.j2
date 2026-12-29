@@ -24,6 +24,9 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
     super.build_phase(phase);
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.<block>_cfg.<agent>_cfg.<field> = ...;`
+{% if boundary_agents %}
+    // (an agent of this level: `env_cfg.<agent>_cfg_h`)
+{% endif %}
     // pragma quickuvm custom config_additional begin
     // pragma quickuvm custom config_additional end
   endfunction
@@ -34,6 +37,10 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
 {% if test.sequence and test.sequence.count %}
     seq.count = {{ test.sequence.count }};   // per-test count override (S2)
 {% endif %}
+    // the sequence exists and has not started: give it the values it needs, e.g.
+    // `seq.<field> = env_cfg.<block>_cfg.<agent>_cfg.<field>;`
+    // pragma quickuvm custom sequence_additional begin
+    // pragma quickuvm custom sequence_additional end
     //----------------------------------------------------
     phase.raise_objection(this);
     `uvm_info("{{ test.name }}", "about to start {{ seq_type }}", UVM_FULL)

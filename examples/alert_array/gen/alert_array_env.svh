@@ -40,8 +40,11 @@ class alert_array_env extends uvm_env;
     uvm_config_db#(sndr_cfg)::set(this, "sndr_2_agnt", "cfg", env_cfg.sndr_2_cfg);
     sndr_2_agnt = sndr_agent::type_id::create("sndr_2_agnt", this);
     sndr_0_sb = alert_array_sndr_0_scoreboard::type_id::create("sndr_0_sb", this);
+    sndr_0_sb.env_cfg = env_cfg;
     sndr_1_sb = alert_array_sndr_1_scoreboard::type_id::create("sndr_1_sb", this);
+    sndr_1_sb.env_cfg = env_cfg;
     sndr_2_sb = alert_array_sndr_2_scoreboard::type_id::create("sndr_2_sb", this);
+    sndr_2_sb.env_cfg = env_cfg;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
   endfunction

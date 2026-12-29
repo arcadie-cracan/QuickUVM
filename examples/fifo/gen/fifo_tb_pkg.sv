@@ -36,6 +36,9 @@ package fifo_tb_pkg;
   `include "rd_monitor.svh"
   `include "rd_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class fifo_env_cfg;
+
   // Scoreboard
   `include "fifo_predictor.svh"
   `include "fifo_comparator.svh"

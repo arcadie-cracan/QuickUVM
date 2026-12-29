@@ -30,6 +30,9 @@ package regfile_tb_pkg;
   `include "host_monitor.svh"
   `include "host_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class regfile_env_cfg;
+
   // Scoreboard
   `include "regfile_predictor.svh"
   `include "regfile_comparator.svh"

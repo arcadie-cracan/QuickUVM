@@ -18,8 +18,8 @@ class hi_shl_comparator extends uvm_component;
   uvm_tlm_analysis_fifo #(hi_s_item#(16)) outfifo;
 
   // Data-path scoreboard enable. A register test (RAL is the checker) clears this
-  // via uvm_config_db "sb_enable" so the protocol predictor isn't run on
-  // register-access traffic it doesn't model.
+  // via uvm_config_db "sb_enable" so what the protocol predictor makes
+  // of register-access traffic, which it doesn't model, is not compared.
   bit enabled = 1;
 
   // Number of leading transactions to flush (DUT startup: pipeline fill + sync/

@@ -9,7 +9,9 @@
 class left_sa_seq extends uvm_sequence #(left_src_item);
   `uvm_object_utils(left_sa_seq)
 
+  // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
+  `uvm_declare_p_sequencer(left_sa_sequencer)
   // pragma quickuvm custom class_item_additional end
 
   function new (string name = "left_sa_seq");

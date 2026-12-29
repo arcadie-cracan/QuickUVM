@@ -29,6 +29,9 @@ package priority_encoder_tb_pkg;
   `include "pe_monitor.svh"
   `include "pe_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class priority_encoder_env_cfg;
+
   // Scoreboard
   `include "priority_encoder_predictor.svh"
   `include "priority_encoder_comparator.svh"

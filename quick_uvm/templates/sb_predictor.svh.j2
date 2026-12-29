@@ -17,6 +17,15 @@ class {{ sb_prefix }}_predictor extends uvm_subscriber #({{ sb_in_item }});
 
   uvm_analysis_port #({{ sb_out_item }}) results_ap;
 
+{% if reference_model is defined and reference_model.language == 'c' %}
+  // The environment's configuration, set by the scoreboard. The model in C does not get
+  // it: its generated bridge passes the transaction's fields only.
+{% else %}
+  // The environment's configuration, set by the scoreboard. predict() can read it:
+  // what a test changes for an agent, the model then knows too.
+{% endif %}
+  {{ dut.name }}_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 {% if sb_window %}

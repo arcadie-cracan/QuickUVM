@@ -29,6 +29,9 @@ package odbus_tb_pkg;
   `include "bus_monitor.svh"
   `include "bus_agent.svh"
 
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class odbus_env_cfg;
+
   // Scoreboard
   `include "odbus_predictor.svh"
   `include "odbus_comparator.svh"

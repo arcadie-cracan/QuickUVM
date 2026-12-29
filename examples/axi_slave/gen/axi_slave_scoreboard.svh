@@ -15,6 +15,9 @@ class axi_slave_scoreboard extends uvm_scoreboard;
   axi_slave_predictor prd;
   axi_slave_comparator cmp;
 
+  // The environment's configuration, set by the environment and handed to the predictor
+  axi_slave_env_cfg env_cfg;
+
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
@@ -26,6 +29,7 @@ class axi_slave_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     axp = new("axp", this);
     prd = axi_slave_predictor::type_id::create("prd", this);
+    prd.env_cfg = env_cfg;
     cmp = axi_slave_comparator::type_id::create("cmp", this);
   endfunction
 
