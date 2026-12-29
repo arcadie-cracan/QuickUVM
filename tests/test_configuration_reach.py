@@ -264,13 +264,20 @@ def test_the_register_tests_can_change_the_configuration(tmp_path):
 @pytest.mark.parametrize(
     "old, new",
     [
-        ("sequence_item: a_item", "sequence_item: env_cfg"),
         ("sequence_item: a_item", "sequence_item: p_sequencer"),
+        ("    ports:", "    sequences: [{name: p_sequencer}]\n    ports:"),
         ("    ports:", "    parameters: [{name: p_sequencer, default: 8}]\n    ports:"),
     ],
 )
-def test_a_name_that_a_generated_member_hides_is_refused(tmp_path, old, new):
+def test_no_macro_where_its_member_hides_a_name(tmp_path, old, new):
     agent = _agent("a")
     assert old in agent
+    out = _gen(tmp_path, agent.replace(old, new, 1))
+    text = (out / "a_seq.svh").read_text()
+    assert _section(text, "class_item_additional") == ""
+
+
+def test_an_item_named_like_the_handle_is_refused(tmp_path):
+    agent = _agent("a").replace("a_item", "env_cfg")
     with pytest.raises(ValidationError, match="choose another name"):
-        _gen(tmp_path, agent.replace(old, new, 1))
+        _gen(tmp_path, agent)

@@ -19,6 +19,7 @@ class chip_test extends chip_base_test;
     super.build_phase(phase);
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.<block>_cfg.<agent>_cfg.<field> = ...;`
+    // (an agent of this level: `env_cfg.<agent>_cfg_h`)
     // pragma quickuvm custom config_additional begin
     // pragma quickuvm custom config_additional end
   endfunction

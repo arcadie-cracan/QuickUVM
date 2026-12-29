@@ -9,8 +9,8 @@
 class m_seq #(parameter int W = 16) extends uvm_sequence #(m_seq_item#(W));
   `uvm_object_param_utils(m_seq#(W))
 
-  // no `uvm_declare_p_sequencer here: inside a sequence, `m_sequencer` is a name
-  // of UVM's own (see docs/code_preservation.md)
+  // no `uvm_declare_p_sequencer here: a name of this agent and a member that every
+  // sequence has, or the macro adds, are the same (see docs/code_preservation.md)
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 

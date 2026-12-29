@@ -24,6 +24,9 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
     super.build_phase(phase);
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.<block>_cfg.<agent>_cfg.<field> = ...;`
+{% if boundary_agents %}
+    // (an agent of this level: `env_cfg.<agent>_cfg_h`)
+{% endif %}
     // pragma quickuvm custom config_additional begin
     // pragma quickuvm custom config_additional end
   endfunction

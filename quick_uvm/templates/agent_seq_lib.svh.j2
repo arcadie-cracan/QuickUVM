@@ -10,9 +10,9 @@
 class {{ sequence.name }}{{ agent.param_decl }} extends uvm_sequence #({{ agent.sequence_item }}{{ agent.param_args }});
   `uvm_object_{{ 'param_' if agent.parameters else '' }}utils({{ sequence.name }}{{ agent.param_args }})
 
-{% if agent.sequencer_name_hidden %}
-  // no `uvm_declare_p_sequencer here: inside a sequence, `{{ agent.name }}_sequencer` is a name
-  // of UVM's own (see docs/code_preservation.md)
+{% if agent.no_p_sequencer %}
+  // no `uvm_declare_p_sequencer here: a name of this agent and a member that every
+  // sequence has, or the macro adds, are the same (see docs/code_preservation.md)
   // pragma quickuvm custom class_item_additional begin
 {% else %}
   // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration

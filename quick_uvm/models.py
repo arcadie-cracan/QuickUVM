@@ -1126,14 +1126,21 @@ class AgentConfig(_SchemaModel):
         return f"{self.name}_seq"
 
     @property
-    def sequencer_name_hidden(self) -> bool:
-        """True when `<agent>_sequencer` is, inside a sequence class, a member of UVM's.
+    def no_p_sequencer(self) -> bool:
+        """True when `uvm_declare_p_sequencer` cannot be in the agent's sequences.
 
         `uvm_sequence_item` has `m_sequencer`, `get_sequencer()` and `set_sequencer()`,
-        and `uvm_declare_p_sequencer` declares `p_sequencer` and `m_set_p_sequencer()`:
-        there the name does not reach the agent's class, and the macro does not compile.
+        and the macro declares `p_sequencer` and `m_set_p_sequencer()`: of an agent
+        whose sequencer class has such a name, the class is not what the name means
+        there. And the member `p_sequencer` hides an item, a parameter or a library
+        sequence of that name.
         """
-        return self.name in {"m", "p", "get", "set", "m_set_p"}
+        return (
+            self.name in {"m", "p", "get", "set", "m_set_p"}
+            or self.sequence_item == "p_sequencer"
+            or any(p.name == "p_sequencer" for p in self.parameters)
+            or any(s.name == "p_sequencer" for s in self.sequences)
+        )
 
     @property
     def param_decl(self) -> str:
@@ -1318,16 +1325,11 @@ class AgentConfig(_SchemaModel):
         _check_sv_identifier(
             self.sequence_item, f"agent '{self.name}': sequence_item name"
         )
-        # members of the generated predictor and sequences: they would hide the name
-        if self.sequence_item in {"env_cfg", "p_sequencer"}:
+        if self.sequence_item == "env_cfg":
             raise ValueError(
-                f"agent '{self.name}': sequence_item name '{self.sequence_item}' is a "
-                f"member of a generated class that uses the item — choose another name."
-            )
-        if any(p.name == "p_sequencer" for p in self.parameters):
-            raise ValueError(
-                f"agent '{self.name}': parameter name 'p_sequencer' is a member of the "
-                f"agent's sequences, which have the parameter — choose another name."
+                f"agent '{self.name}': sequence_item name 'env_cfg' is a member of the "
+                f"generated scoreboard and predictor, which use the item — choose "
+                f"another name."
             )
         return self
 
@@ -1525,7 +1527,7 @@ class AgentConfig(_SchemaModel):
                 f"BLOCKING on_request driver (its responder sequence parks on the "
                 f"request FIFO, so a proactive sequence gets the sequencer when idle)."
             )
-        if self.sequencer_name_hidden and self.name != "p":  # that one compiles
+        if self.name in {"m", "get", "set", "m_set_p"}:
             raise ValueError(
                 f"agent '{self.name}': `mode: responder` needs another name for the "
                 f"agent. Its sequence waits for requests on its sequencer, and inside "

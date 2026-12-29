@@ -29,8 +29,7 @@
 - **`status` reports a section you emptied where QuickUVM generates a body.** It said
   "Clean", and the next generation wrote the body back. An edited section that used to be
   generated empty and now has a body is reported too, by `status` and once by `generate`.
-- **`sequence_item: env_cfg`, `sequence_item: p_sequencer` and an agent parameter called
-  `p_sequencer` are refused**: they are members of the generated classes now.
+- **`sequence_item: env_cfg` is refused**: that is the name of the new handle.
 - **A responder agent called `m`, `get`, `set` or `m_set_p` is refused.** Its
   sequence needs its sequencer, whose name inside a sequence is UVM's: it was generated and
   did not compile.
