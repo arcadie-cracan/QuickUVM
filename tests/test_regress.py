@@ -363,12 +363,17 @@ def test_the_makefile_runs_them(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{xrun.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CALLS", (tmp_path / "calls").as_posix())
 
-    done = subprocess.run(
-        ["make", "MAKE=make", "regress", "PLUSARGS=+X=1 +Y=2"],
-        cwd=tmp_path / "gen",
-        capture_output=True,
-        text=True,
-    )
+    def make(*args, **env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        return subprocess.run(
+            ["make", "MAKE=make", *args],
+            cwd=tmp_path / "gen",
+            capture_output=True,
+            text=True,
+        )
+
+    done = make("regress", "PLUSARGS=+X=1 +Y=2")
     calls = (tmp_path / "calls").read_text()
     assert "+UVM_TESTNAME=rand_test -svseed 1 +X=1 +Y=2 -l" in calls
     # the first match wins on a command line: what is given by hand comes first
@@ -383,3 +388,32 @@ def test_the_makefile_runs_them(tmp_path, monkeypatch):
     # a red run says how to run it again, with what was given by hand
     assert done.returncode != 0
     assert "make run RUN=mode3 SEED=1 PLUSARGS='+X=1 +Y=2'" in done.stdout
+
+    # quotes, a dollar and a semicolon are the value's, and come back as they were given
+    odd = "+M='a b;c' +D=\\$$HOME"
+    done = make("run", "RUN=mode3", f"PLUSARGS={odd}")
+    assert "+M=a b;c +D=$HOME +CPOL=1" in (tmp_path / "calls").read_text()
+    one = (runs / "mode3.1" / "plusargs.txt").read_text()
+    assert one == "+CPOL=1 +CPHA=1\n+M='a b;c' +D=\\$HOME\n"
+    again = "PLUSARGS='" + odd.replace("'", "'\\''") + "'"
+    assert again in make("summary").stdout
+    # a run of a bench that had no `runs` yet has no run.txt
+    (runs / "rand_test.1" / "run.txt").unlink()
+    assert "  PASS  rand_test seed=1\n" in make("summary").stdout
+    # RUN next to TEST is a contradiction, but for a regression with a default TEST; a
+    # RUN in the environment is used, as TEST and SEED are, unless TEST is given
+    both = make("regress", "TEST=rand_test")
+    assert "running 2 runs" in both.stdout and "mode3 seed=1" in both.stdout
+    assert "  mode3 seed=1" in make("run", RUN="mode3").stdout
+    assert "  rand_test seed=1" in make("run", "TEST=rand_test").stdout
+    assert "give RUN or TEST" in make("run", "RUN=mode3", "TEST=rand_test").stderr
+
+
+def test_the_users_variables_see_the_test_that_runs(tmp_path):
+    """`$(TEST)` in `extra_make_vars` named the default test for every run."""
+    _gen(tmp_path, regress={"runs": [_RUN]})
+    mk = (tmp_path / "Makefile").read_text()
+    section = mk.index("custom extra_make_vars begin")
+    assert mk.index("override TEST := $(or $(RUN_TEST_$(RUN)),$(RUN))") < section
+    # a default of the user's for PLUSARGS comes first, so it holds
+    assert section < mk.index("PLUSARGS  ?=")

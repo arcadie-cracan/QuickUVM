@@ -62,11 +62,6 @@ SEED_BASE ?= 1
 SEEDS     ?=
 TEST      ?= hybrid_test
 SEED      ?= 1
-# Extra plusargs, for one run or for all of a regression:
-#   make run TEST=hybrid_test PLUSARGS="+MY_KNOB=3"
-# The folder of a run does not carry them: the next run of the same test and seed
-# writes over it.
-PLUSARGS  ?=
 JOBS_N    ?= 1          # parallel runs; raise once you trust the license count
 
 # Coverage. `make regress COV=0` skips it for a quick pass. Instrumentation
@@ -85,6 +80,14 @@ endif
 
 # pragma quickuvm custom extra_make_vars begin
 # pragma quickuvm custom extra_make_vars end
+
+# Extra plusargs, for one run or for all of a regression:
+#   make run TEST=hybrid_test PLUSARGS="+MY_KNOB=3"
+# The folder of a run does not carry them: the next run of the same test and seed
+# writes over it. A default of your own goes in the section above.
+PLUSARGS  ?=
+# a text as ONE word of the shell, whatever quotes it has
+sq = '$(subst ','\'',$(1))'
 
 .PHONY: help build run run1 regress cov summary clean
 
@@ -117,12 +120,12 @@ run1: $(ELAB_OK)
 	@mkdir -p $(OUT)/runs/$(TEST).$(SEED)
 	@echo "$(TEST)" > $(OUT)/runs/$(TEST).$(SEED)/test.txt
 	@echo "$(SEED)" > $(OUT)/runs/$(TEST).$(SEED)/seed.txt
-	@# line 1: the run's own plusargs; line 2: the ones given to make
-	@printf '%s\n' '' '$(PLUSARGS)' > $(OUT)/runs/$(TEST).$(SEED)/plusargs.txt
 	@# Clear last run's artifacts FIRST. If xrun fails to launch (no licence, no
 	@# snapshot, not on PATH) it writes no log, and `|| true` hides that — the verdict
 	@# below would then parse the PREVIOUS run's log and report its stale PASS.
 	@rm -f $(OUT)/runs/$(TEST).$(SEED)/sim.log $(OUT)/runs/$(TEST).$(SEED)/status
+	@# line 1: the run's own plusargs; line 2: the ones given to make
+	@printf '%s\n' '' $(call sq,$(PLUSARGS)) > $(OUT)/runs/$(TEST).$(SEED)/plusargs.txt
 	@cd $(OUT)/runs/$(TEST).$(SEED) && \
 	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(TEST) -svseed $(SEED) \
 	       $(PLUSARGS) $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
@@ -187,11 +190,15 @@ cov:
 
 summary:
 	@echo "== results =="
-	@fail=0; total=0; \
+	@# q: a quote inside a quoted word; `$` is doubled for make. The line printed for a
+	@# failure can then be pasted as it is.
+	@fail=0; total=0; q="'\''"; \
 	 for d in $(OUT)/runs/*/; do \
 	   [ -f "$$d/status" ] || continue; \
-	   st=$$(cat "$$d/status"); t=$$(cat "$$d/test.txt"); s=$$(cat "$$d/seed.txt"); \
+	   st=$$(cat "$$d/status"); s=$$(cat "$$d/seed.txt"); \
+	   t=$$(cat "$$d/test.txt"); \
 	   p=$$(sed -n 2p "$$d/plusargs.txt" 2>/dev/null); \
+	   p=$${p//\'/"$$q"}; p=$${p//\$$/\$$\$$}; \
 	   total=$$(( total + 1 )); \
 	   printf "  %-4s  %s seed=%s\n" "$$st" "$$t" "$$s"; \
 	   if [ "$$st" != PASS ]; then \

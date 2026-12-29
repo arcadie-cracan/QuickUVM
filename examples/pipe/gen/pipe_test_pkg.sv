@@ -17,8 +17,8 @@ package pipe_test_pkg;
   import a_pkg::*;
   import b_pkg::*;
 
-  // Top environment configuration
-  `include "pipe_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class pipe_env_cfg;
 
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "pipe_chk_predictor.svh"
@@ -26,6 +26,7 @@ package pipe_test_pkg;
   `include "pipe_chk_scoreboard.svh"
 
   // Top environment + coordination
+  `include "pipe_env_cfg.svh"
   `include "pipe_virtual_sequencer.svh"
   `include "pipe_env.svh"
   `include "pipe_base_vseq.svh"

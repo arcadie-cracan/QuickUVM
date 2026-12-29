@@ -29,8 +29,8 @@ package es_adaptp_tb_pkg;
   `include "es_monitor.svh"
   `include "es_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "es_adaptp_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class es_adaptp_env_cfg;
 
   // Scoreboard
   `include "es_adaptp_predictor.svh"
@@ -38,6 +38,7 @@ package es_adaptp_tb_pkg;
   `include "es_adaptp_scoreboard.svh"
 
   // Environment
+  `include "es_adaptp_env_cfg.svh"
   `include "es_adaptp_env.svh"
 
   // Sequences (per agent)

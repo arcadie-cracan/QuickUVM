@@ -29,8 +29,8 @@ package barrel_shifter_tb_pkg;
   `include "bs_monitor.svh"
   `include "bs_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "barrel_shifter_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class barrel_shifter_env_cfg;
 
   // Scoreboard
   `include "barrel_shifter_predictor.svh"
@@ -38,6 +38,7 @@ package barrel_shifter_tb_pkg;
   `include "barrel_shifter_scoreboard.svh"
 
   // Environment
+  `include "barrel_shifter_env_cfg.svh"
   `include "barrel_shifter_env.svh"
 
   // Sequences (per agent)

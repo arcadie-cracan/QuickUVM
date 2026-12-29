@@ -17,10 +17,8 @@ package soc_test_pkg;
   import a_pkg::*;
   import b_pkg::*;
 
-  // Top environment configuration
-  `include "soc_env_cfg.svh"
-
   // Top environment + coordination
+  `include "soc_env_cfg.svh"
   `include "soc_virtual_sequencer.svh"
   `include "soc_env.svh"
   `include "soc_base_vseq.svh"

@@ -20,8 +20,8 @@ package vip_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "vip_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class vip_env_cfg;
 
   // Scoreboard
   `include "vip_predictor.svh"
@@ -29,6 +29,7 @@ package vip_env_pkg;
   `include "vip_scoreboard.svh"
 
   // Environment
+  `include "vip_env_cfg.svh"
   `include "vip_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

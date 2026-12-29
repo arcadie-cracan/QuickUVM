@@ -21,28 +21,22 @@ package nsoc_test_pkg;
   import hi_a_pkg::*;
   import hi_s_pkg::*;
 
-  // lo_chan environment configuration
-  `include "lo_chan_env_cfg.svh"
-
   // lo_chan environment + coordination
+  `include "lo_chan_env_cfg.svh"
   `include "lo_chan_virtual_sequencer.svh"
   `include "lo_chan_env.svh"
   `include "lo_chan_base_vseq.svh"
   `include "lo_chan_vseq.svh"
 
-  // hi_chan environment configuration
-  `include "hi_chan_env_cfg.svh"
-
   // hi_chan environment + coordination
+  `include "hi_chan_env_cfg.svh"
   `include "hi_chan_virtual_sequencer.svh"
   `include "hi_chan_env.svh"
   `include "hi_chan_base_vseq.svh"
   `include "hi_chan_vseq.svh"
 
-  // Top environment configuration
-  `include "nsoc_env_cfg.svh"
-
   // Top environment + coordination
+  `include "nsoc_env_cfg.svh"
   `include "nsoc_virtual_sequencer.svh"
   `include "nsoc_env.svh"
   `include "nsoc_base_vseq.svh"

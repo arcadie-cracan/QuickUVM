@@ -29,8 +29,8 @@ package wbx_tb_pkg;
   `include "cmd_monitor.svh"
   `include "cmd_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "wbx_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class wbx_env_cfg;
 
   // Scoreboard
   `include "wbx_predictor.svh"
@@ -38,6 +38,7 @@ package wbx_tb_pkg;
   `include "wbx_scoreboard.svh"
 
   // Environment
+  `include "wbx_env_cfg.svh"
   `include "wbx_probe_monitor.svh"
   `include "wbx_env.svh"
 

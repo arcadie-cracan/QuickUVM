@@ -7,23 +7,31 @@
   `env_cfg.<agent>_cfg.<field>`. Before, a value that both the agent and the model needed
   was written twice. **Look at this before you generate an existing bench again**: if you
   declared a member named `env_cfg` in the `class_item_additional` of a predictor or a
-  scoreboard, it is now declared twice and does not compile; delete yours. The package
-  includes `<dut>_env_cfg.svh` before the scoreboard for this.
+  scoreboard, it is now declared twice and does not compile; delete yours.
 - **An agent's sequences can read `p_sequencer.cfg` (changes generated output).** The
   line `` `uvm_declare_p_sequencer `` is now the default body of their
-  `class_item_additional`; a section with your own code stays as it is. A sequence you
+  `class_item_additional`; a section with your own code stays as it is, and is named when
+  you generate. A sequence you
   start on a sequencer of another class now stops with `DCLPSQ`: replace the line with a
   comment there.
 - **`regress.runs`: the same test with other values.** `{name, test, plusargs, seeds}`
   adds a run to the regression, with its own folder and coverage and no test class of its
-  own. `make run RUN=<name>` runs one.
+  own. `make run RUN=<name>` runs one; `$(TEST)` is the test that runs.
 - **`PLUSARGS` in the generated Makefile.** `make run TEST=t PLUSARGS="+KNOB=3"`, and the
   same for `make regress`. `plusargs.txt` in the run's folder keeps them, and the line
-  that says how to reproduce a failure repeats them.
+  that says how to reproduce a failure repeats them. **Look at this before you generate an
+  existing bench again**: if your `extra_make_vars` already passes a variable called
+  `PLUSARGS` to the simulator, it is now passed twice; delete yours and keep the default.
 - **A test has a section between the creation of its sequence and its start.**
-  `sequence_additional`, where the test gives the sequence the values it needs. Benches
-  with several instances start several sequences and do not have it.
+  `sequence_additional`, where the test gives the sequence the values it needs. A bench
+  with several instances starts several sequences, and one where no agent sends stimulus
+  starts none: neither has it.
 - **The register tests have the `config_additional` section**, like the tests of `tests:`.
+- **`status` reports a section you emptied where QuickUVM generates a body.** It said
+  "Clean", and the next generation wrote the body back. An edited section that used to be
+  generated empty and now has a body is reported too, by `status` and once by `generate`.
+- **A responder agent called `m`, `get` or `set` is refused.** Its sequence needs its
+  sequencer, whose name inside a sequence is UVM's: it was generated and did not compile.
 - `examples/spi_host` runs its other three SPI modes and the dual and quad reads in
   `make regress`; its mode is one setting of the SPI agent's configuration.
   `examples/memslave` keeps its data key there, for the responder and the model.

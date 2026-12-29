@@ -38,8 +38,8 @@ package axi_slave_tb_pkg;
   `include "wr_responder_seq.svh"
   `include "wr_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "axi_slave_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class axi_slave_env_cfg;
 
   // Scoreboard
   `include "axi_slave_predictor.svh"
@@ -47,6 +47,7 @@ package axi_slave_tb_pkg;
   `include "axi_slave_scoreboard.svh"
 
   // Environment
+  `include "axi_slave_env_cfg.svh"
   `include "axi_slave_env.svh"
 
   // Sequences (per agent)

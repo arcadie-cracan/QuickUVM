@@ -29,8 +29,8 @@ package yapp_router_tb_pkg;
   `include "pkt_monitor.svh"
   `include "pkt_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "yapp_router_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class yapp_router_env_cfg;
 
   // Scoreboard
   `include "yapp_router_predictor.svh"
@@ -38,6 +38,7 @@ package yapp_router_tb_pkg;
   `include "yapp_router_scoreboard.svh"
 
   // Environment
+  `include "yapp_router_env_cfg.svh"
   `include "yapp_router_env.svh"
 
   // Sequences (per agent)

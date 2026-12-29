@@ -37,8 +37,8 @@ package spi_host_ot_tb_pkg;
   `include "sdio_responder_seq.svh"
   `include "sdio_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "spi_host_ot_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class spi_host_ot_env_cfg;
 
   // Scoreboard
   `include "spi_host_ot_predictor.svh"
@@ -46,6 +46,7 @@ package spi_host_ot_tb_pkg;
   `include "spi_host_ot_scoreboard.svh"
 
   // Environment
+  `include "spi_host_ot_env_cfg.svh"
   `include "spi_host_ot_env.svh"
 
   // Sequences (per agent)

@@ -17,8 +17,8 @@ class sat_adder_predictor extends uvm_subscriber #(add_seq_item);
 
   uvm_analysis_port #(add_seq_item) results_ap;
 
-  // The environment's configuration, set by the scoreboard. predict() can read it:
-  // what a test changes for an agent, the model then knows too.
+  // The environment's configuration, set by the scoreboard. The model in C does not get
+  // it: its generated bridge passes the transaction's fields only.
   sat_adder_env_cfg env_cfg;
 
   // pragma quickuvm custom class_item_additional begin

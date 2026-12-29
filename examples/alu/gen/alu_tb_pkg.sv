@@ -30,8 +30,8 @@ package alu_tb_pkg;
   `include "alu_monitor.svh"
   `include "alu_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "alu_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class alu_env_cfg;
 
   // Scoreboard
   `include "alu_predictor.svh"
@@ -39,6 +39,7 @@ package alu_tb_pkg;
   `include "alu_scoreboard.svh"
 
   // Environment
+  `include "alu_env_cfg.svh"
   `include "alu_env.svh"
 
   // Sequences (per agent)

@@ -20,8 +20,8 @@ package inverter_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "inverter_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class inverter_env_cfg;
 
   // Scoreboard
   `include "inverter_predictor.svh"
@@ -29,6 +29,7 @@ package inverter_env_pkg;
   `include "inverter_scoreboard.svh"
 
   // Environment
+  `include "inverter_env_cfg.svh"
   `include "inverter_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

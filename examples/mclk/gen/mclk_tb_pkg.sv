@@ -36,8 +36,8 @@ package mclk_tb_pkg;
   `include "io_monitor.svh"
   `include "io_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "mclk_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class mclk_env_cfg;
 
   // Scoreboards (one typed set per scoreboard)
   `include "mclk_sys_sb_predictor.svh"
@@ -48,6 +48,7 @@ package mclk_tb_pkg;
   `include "mclk_io_sb_scoreboard.svh"
 
   // Environment
+  `include "mclk_env_cfg.svh"
   `include "mclk_virtual_sequencer.svh"
   `include "mclk_base_vseq.svh"
   `include "mclk_env.svh"

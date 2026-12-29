@@ -20,8 +20,8 @@ package right_src_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "right_src_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class right_src_env_cfg;
 
   // Scoreboard
   `include "right_src_predictor.svh"
@@ -29,6 +29,7 @@ package right_src_env_pkg;
   `include "right_src_scoreboard.svh"
 
   // Environment
+  `include "right_src_env_cfg.svh"
   `include "right_src_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

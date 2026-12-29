@@ -43,8 +43,8 @@ package splitter_tb_pkg;
   `include "chb_monitor.svh"
   `include "chb_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "splitter_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class splitter_env_cfg;
 
   // Scoreboards (one typed set per scoreboard)
   `include "splitter_sum_sb_predictor.svh"
@@ -55,6 +55,7 @@ package splitter_tb_pkg;
   `include "splitter_flag_sb_scoreboard.svh"
 
   // Environment
+  `include "splitter_env_cfg.svh"
   `include "splitter_env.svh"
 
   // Sequences (per agent)

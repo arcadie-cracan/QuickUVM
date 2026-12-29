@@ -28,8 +28,8 @@ package {{ dut.name }}_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "{{ dut.name }}_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class {{ dut.name }}_env_cfg;
 
   // Scoreboard{{ 's (one typed set per scoreboard)' if sb_multi else '' }}
 {% if sb_multi %}
@@ -46,6 +46,7 @@ package {{ dut.name }}_env_pkg;
 {% endif %}
 
   // Environment
+  `include "{{ dut.name }}_env_cfg.svh"
 {% if register_model %}
   `include "{{ register_model.adapter }}.svh"
 {% if register_model.frontdoor %}

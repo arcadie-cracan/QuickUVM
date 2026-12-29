@@ -12,14 +12,13 @@
 #   make            # help
 #   make build      # elaborate only (the cheapest simulator gate)
 #   make run TEST={{ regress_default_test }} SEED=1
-#   make regress    # every test x its seeds, + coverage merge/report
+#   make regress    # every test {{ 'and run ' if regress.runs }}x its seeds, + coverage merge/report
 #   make cov        # re-merge + re-report without re-running
 #   make clean
 #
 SHELL := /bin/bash
 {# what names a run (its folder, its coverage): the entry of `regress.runs`, or the test #}
 {% set rid = 'RUN' if regress.runs else 'TEST' %}
-{% set rtest = '$(RUN_TEST)' if regress.runs else '$(TEST)' %}
 
 # The bench's REAL-RTL filelist. The generated run.f compiles the DUT *stub*, so a
 # regression driven from it would verify nothing — this points at the real bench.
@@ -55,6 +54,9 @@ SRCS += $(wildcard $(addsuffix /*.svh,$(INCDIRS)))
 # test:seeds — the declared tests[], plus the RAL reg_test and one test per C5
 # csr_tests kind. NB the basic register test's CLASS is the bare `reg_test`; only
 # its FILE carries the {{ dut.name }}_ prefix.
+{% if regress.runs %}
+# Then the entries of `regress.runs`, by their own names.
+{% endif %}
 JOBS      ?= {% for j in regress_jobs + regress.runs_with_seeds %}{{ j.name }}:{{ j.seeds }} {% endfor %}
 
 # Seeds are SEED_BASE .. SEED_BASE+n-1 — explicit and recorded, never `-svseed
@@ -62,26 +64,28 @@ JOBS      ?= {% for j in regress_jobs + regress.runs_with_seeds %}{{ j.name }}:{
 # SEED_BASE=$(date +%s)` for a fresh sweep.
 SEED_BASE ?= 1
 # Override every test's seed count: `make regress SEEDS=10` runs the whole testlist
-# at 10 seeds, ignoring the per-test counts baked into JOBS. Empty => use JOBS.
+# at 10 seeds, {{ "the runs too, " if regress.runs }}ignoring the per-test counts baked into JOBS. Empty => use JOBS.
 SEEDS     ?=
 TEST      ?= {{ regress_default_test }}
 SEED      ?= 1
-# Extra plusargs, for one run or for all of a regression:
-#   make run TEST={{ regress_default_test }} PLUSARGS="+MY_KNOB=3"
-# The folder of a run does not carry them: the next run of the same {{ 'name' if regress.runs else 'test' }} and seed
-# writes over it.
-PLUSARGS  ?=
 {% if regress.runs %}
 
 # `regress.runs`: a test run once more with plusargs of its own. RUN names one of
-# them, or a test. PLUSARGS comes first on the command line, where the first match
-# wins, so it can override a value of the run.
-RUN       ?= $(TEST)
+# them, or a test, and TEST is then the class that runs. A TEST given to make goes
+# before a RUN that is in the environment.
 {% for r in regress.runs %}
 RUN_TEST_{{ r.name }} := {{ r.test }}
 RUN_ARGS_{{ r.name }} := {{ r.plusarg_text }}
 {% endfor %}
-RUN_TEST   = $(or $(RUN_TEST_$(RUN)),$(RUN))
+ifeq ($(origin TEST),command line)
+  ifneq ($(origin RUN),command line)
+    RUN := $(TEST)
+  else ifeq ($(MAKELEVEL),0)
+    $(error give RUN or TEST, not both: a run has its own test)
+  endif
+endif
+RUN := $(or $(RUN),$(TEST))
+override TEST := $(or $(RUN_TEST_$(RUN)),$(RUN))
 RUN_ARGS   = $(RUN_ARGS_$(RUN))
 {% endif %}
 JOBS_N    ?= 1          # parallel runs; raise once you trust the license count
@@ -105,6 +109,14 @@ endif
 # pragma quickuvm custom extra_make_vars begin
 # pragma quickuvm custom extra_make_vars end
 
+# Extra plusargs, for one run or for all of a regression:
+#   make run TEST={{ regress_default_test }} PLUSARGS="+MY_KNOB=3"
+# The folder of a run does not carry them: the next run of the same {{ 'name' if regress.runs else 'test' }} and seed
+# writes over it. A default of your own goes in the section above.
+PLUSARGS  ?=
+# a text as ONE word of the shell, whatever quotes it has
+sq = '$(subst ','\'',$(1))'
+
 .PHONY: help build run run1 regress cov summary clean
 
 help:
@@ -115,7 +127,7 @@ help:
 	@echo "  make run RUN=<r> SEED=<n>      one run of the list below"
 {% endif %}
 	@echo "  ... PLUSARGS=\"+KNOB=3\"        add plusargs"
-	@echo "  make regress                   all tests x seeds{{ ' + coverage' if regress.coverage else '' }}"
+	@echo "  make regress                   all tests {{ 'and runs ' if regress.runs }}x seeds{{ ' + coverage' if regress.coverage else '' }}"
 {% if regress.coverage %}
 	@echo "  make cov                       re-merge + re-report coverage"
 {% endif %}
@@ -142,19 +154,19 @@ $(ELAB_OK): $(FILELIST) $(SRCS)
 # block, plus $finish to catch a crash that never printed one.
 run1: $(ELAB_OK)
 	@mkdir -p $(OUT)/runs/$({{ rid }}).$(SEED)
-	@echo "{{ rtest }}" > $(OUT)/runs/$({{ rid }}).$(SEED)/test.txt
+	@echo "$(TEST)" > $(OUT)/runs/$({{ rid }}).$(SEED)/test.txt
 	@echo "$(SEED)" > $(OUT)/runs/$({{ rid }}).$(SEED)/seed.txt
 {% if regress.runs %}
 	@echo "$(RUN)" > $(OUT)/runs/$(RUN).$(SEED)/run.txt
 {% endif %}
-	@# line 1: the run's own plusargs; line 2: the ones given to make
-	@printf '%s\n' '{{ '$(RUN_ARGS)' if regress.runs }}' '$(PLUSARGS)' > $(OUT)/runs/$({{ rid }}).$(SEED)/plusargs.txt
 	@# Clear last run's artifacts FIRST. If xrun fails to launch (no licence, no
 	@# snapshot, not on PATH) it writes no log, and `|| true` hides that — the verdict
 	@# below would then parse the PREVIOUS run's log and report its stale PASS.
 	@rm -f $(OUT)/runs/$({{ rid }}).$(SEED)/sim.log $(OUT)/runs/$({{ rid }}).$(SEED)/status
+	@# line 1: the run's own plusargs; line 2: the ones given to make
+	@printf '%s\n' '{{ '$(RUN_ARGS)' if regress.runs }}' $(call sq,$(PLUSARGS)) > $(OUT)/runs/$({{ rid }}).$(SEED)/plusargs.txt
 	@cd $(OUT)/runs/$({{ rid }}).$(SEED) && \
-	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME={{ rtest }} -svseed $(SEED) \
+	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(TEST) -svseed $(SEED) \
 	       $(PLUSARGS) {{ '$(RUN_ARGS) ' if regress.runs }}$(COV_RUN) -l sim.log > /dev/null 2>&1 || true
 	@log=$(OUT)/runs/$({{ rid }}).$(SEED)/sim.log; \
 	 sev=$$(awk '/Report counts by severity/,/Report counts by id/' "$$log" 2>/dev/null); \
@@ -223,11 +235,15 @@ cov:
 
 summary:
 	@echo "== results =="
-	@fail=0; total=0; \
+	@# q: a quote inside a quoted word; `$` is doubled for make. The line printed for a
+	@# failure can then be pasted as it is.
+	@fail=0; total=0; q="'\''"; \
 	 for d in $(OUT)/runs/*/; do \
 	   [ -f "$$d/status" ] || continue; \
-	   st=$$(cat "$$d/status"); t=$$(cat "$$d/{{ 'run' if regress.runs else 'test' }}.txt"); s=$$(cat "$$d/seed.txt"); \
+	   st=$$(cat "$$d/status"); s=$$(cat "$$d/seed.txt"); \
+	   t=$$(cat {{ '"$$d/run.txt" 2>/dev/null || cat ' if regress.runs }}"$$d/test.txt"); \
 	   p=$$(sed -n 2p "$$d/plusargs.txt" 2>/dev/null); \
+	   p=$${p//\'/"$$q"}; p=$${p//\$$/\$$\$$}; \
 	   total=$$(( total + 1 )); \
 	   printf "  %-4s  %s seed=%s\n" "$$st" "$$t" "$$s"; \
 	   if [ "$$st" != PASS ]; then \

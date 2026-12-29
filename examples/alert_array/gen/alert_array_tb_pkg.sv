@@ -30,8 +30,8 @@ package alert_array_tb_pkg;
   `include "sndr_responder_seq.svh"
   `include "sndr_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "alert_array_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class alert_array_env_cfg;
 
   // Scoreboards (one typed set per instance)
   `include "alert_array_sndr_0_predictor.svh"
@@ -45,6 +45,7 @@ package alert_array_tb_pkg;
   `include "alert_array_sndr_2_scoreboard.svh"
 
   // Environment
+  `include "alert_array_env_cfg.svh"
   `include "alert_array_env.svh"
 
   // Sequences (per agent)

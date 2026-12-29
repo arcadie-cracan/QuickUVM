@@ -36,8 +36,8 @@ package reqrsp_tb_pkg;
   `include "rsp_monitor.svh"
   `include "rsp_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "reqrsp_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class reqrsp_env_cfg;
 
   // Scoreboard
   `include "reqrsp_predictor.svh"
@@ -45,6 +45,7 @@ package reqrsp_tb_pkg;
   `include "reqrsp_scoreboard.svh"
 
   // Environment
+  `include "reqrsp_env_cfg.svh"
   `include "reqrsp_env.svh"
 
   // Sequences (per agent)

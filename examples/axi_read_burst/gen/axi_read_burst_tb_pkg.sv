@@ -30,8 +30,8 @@ package axi_read_burst_tb_pkg;
   `include "rd_responder_seq.svh"
   `include "rd_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "axi_read_burst_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class axi_read_burst_env_cfg;
 
   // Scoreboard
   `include "axi_read_burst_predictor.svh"
@@ -39,6 +39,7 @@ package axi_read_burst_tb_pkg;
   `include "axi_read_burst_scoreboard.svh"
 
   // Environment
+  `include "axi_read_burst_env_cfg.svh"
   `include "axi_read_burst_env.svh"
 
   // Sequences (per agent)

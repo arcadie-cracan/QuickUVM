@@ -29,8 +29,8 @@ package odbus_tb_pkg;
   `include "bus_monitor.svh"
   `include "bus_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "odbus_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class odbus_env_cfg;
 
   // Scoreboard
   `include "odbus_predictor.svh"
@@ -38,6 +38,7 @@ package odbus_tb_pkg;
   `include "odbus_scoreboard.svh"
 
   // Environment
+  `include "odbus_env_cfg.svh"
   `include "odbus_env.svh"
 
   // Sequences (per agent)

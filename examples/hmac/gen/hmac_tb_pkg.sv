@@ -30,8 +30,8 @@ package hmac_tb_pkg;
   `include "host_monitor.svh"
   `include "host_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "hmac_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class hmac_env_cfg;
 
   // Scoreboard
   `include "hmac_predictor.svh"
@@ -39,6 +39,7 @@ package hmac_tb_pkg;
   `include "hmac_scoreboard.svh"
 
   // Environment
+  `include "hmac_env_cfg.svh"
   `include "hmac_env.svh"
 
   // Sequences (per agent)

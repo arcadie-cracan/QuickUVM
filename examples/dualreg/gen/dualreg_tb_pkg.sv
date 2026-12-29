@@ -36,8 +36,8 @@ package dualreg_tb_pkg;
   `include "b_monitor.svh"
   `include "b_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "dualreg_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class dualreg_env_cfg;
 
   // Scoreboards (one typed set per scoreboard)
   `include "dualreg_a_sb_predictor.svh"
@@ -48,6 +48,7 @@ package dualreg_tb_pkg;
   `include "dualreg_b_sb_scoreboard.svh"
 
   // Environment
+  `include "dualreg_env_cfg.svh"
   `include "dualreg_virtual_sequencer.svh"
   `include "dualreg_base_vseq.svh"
   `include "dualreg_env.svh"

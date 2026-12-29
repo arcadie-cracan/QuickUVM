@@ -22,10 +22,10 @@ package {{ dut.name }}_test_pkg;
   import {{ agent.name }}_pkg::*;
 {% endfor %}
 {% for level in composition_levels %}
-
-  // {% if loop.last %}Top{% else %}{{ level.dut.name }}{% endif %} environment configuration
-  `include "{{ level.dut.name }}_env_cfg.svh"
 {% if level.subenv_scoreboards %}
+
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class {{ level.dut.name }}_env_cfg;
 
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
 {% for sb in level.subenv_scoreboards %}
@@ -36,6 +36,7 @@ package {{ dut.name }}_test_pkg;
 {% endif %}
 
   // {% if loop.last %}Top{% else %}{{ level.dut.name }}{% endif %} environment + coordination
+  `include "{{ level.dut.name }}_env_cfg.svh"
   `include "{{ level.dut.name }}_virtual_sequencer.svh"
   `include "{{ level.dut.name }}_env.svh"
   `include "{{ level.dut.name }}_base_vseq.svh"

@@ -150,7 +150,7 @@ Empty fences (write custom code here):
 | `<agent>_seq.svh` | `do_item_constraints` |
 | `<dut>_env.svh` | `class_item_additional`, `build_phase_additional`, `connect_phase_additional` |
 | `<dut>_base_test.svh` | `class_item_additional`, `build_phase_additional` |
-| `<test>.svh` | `build_phase_additional` (before the configuration exists), `config_additional` (after), `sequence_additional` (the sequence exists and has not started), `run_phase_additional` |
+| `<test>.svh` | `build_phase_additional` (before the configuration exists), `config_additional` (after), `sequence_additional` (the sequence exists and has not started; only where the test starts one sequence: not with several instances, nor where no agent sends stimulus), `run_phase_additional` |
 | `<dut>_comparator.svh` / `<dut>_predictor.svh` | `class_item_additional` |
 | `<dut>_tb_pkg.sv` | `imports`, `sequences_additional` |
 | `pkg.f` / `run.f` | `extra_pkg_files`, `extra_run_args` |
@@ -186,16 +186,33 @@ repeat ($urandom_range(cfg.max_hold)) @vif.cb1;
 env_cfg.cmd_cfg.max_hold = 20;
 ```
 
-Everything else that may need the field already has a way to it:
+These have a way to the field already:
 
 | Where | How it reads the field |
 |---|---|
 | the agent's driver, monitor | `cfg.max_hold` |
 | the agent's sequences | `p_sequencer.cfg.max_hold` |
 | the predictor, the scoreboard, the environment, a test | `env_cfg.cmd_cfg.max_hold` |
-| the same in a cross-block scoreboard or a test of a subsystem | `env_cfg.<block>_cfg.cmd_cfg.max_hold` |
 | a virtual sequence | `p_sequencer.cmd_sqr.cfg.max_hold` (an active agent) |
 | a sequence of ANOTHER agent | the test gives it the value, see below |
+
+Some benches have other names for the same things; `<dut>_env_cfg.svh` and
+`<dut>_virtual_sequencer.svh` list them:
+
+- on a subsystem, a block's agent is `env_cfg.<block>_cfg.cmd_cfg` in the tests and in a
+  cross-block scoreboard, and `p_sequencer.<block>_cmd_sqr` in a virtual sequence. One
+  level further down: `env_cfg.<subsystem>_cfg.<block>_cfg.cmd_cfg` and
+  `p_sequencer.<subsystem>_vsqr.<block>_cmd_sqr`;
+- the configuration of a subsystem's boundary agent is `env_cfg.<agent>_cfg_h`;
+- in a block composed twice, or with `namespace: true`, the agent's name begins with the
+  block's in every one of these: `env_cfg.u_a_cfg.u_a_cmd_cfg`,
+  `p_sequencer.u_a_u_a_cmd_sqr`;
+- with `replicas` there is one per instance, `env_cfg.cmd_0_cfg`, and with `instances`
+  one per name, `env_cfg.<instance>_cfg`.
+
+The comparator and the coverage collector have no handle. Declare a field in their
+`class_item_additional` and set it in the environment's `connect_phase_additional`, e.g.
+`<scoreboard>.cmp.<field> = env_cfg.cmd_cfg.max_hold;`.
 
 So write a value that both the agent and the model need once, in the configuration
 (`examples/memslave` does: `data_key`). A reference model in C is the exception: its
@@ -206,8 +223,10 @@ there from its `build_phase` on.
 
 A sequence declares its sequencer in the default body of `class_item_additional`. If you
 have your own code in that section, add the line
-`` `uvm_declare_p_sequencer(cmd_sequencer) `` to it. An agent called `m`, `p`, `get` or
-`set` does not get it: inside a sequence, `m_sequencer` is a member of UVM's.
+`` `uvm_declare_p_sequencer(cmd_sequencer) `` to it. A responder's own sequence
+(`<agent>_responder_seq`) has the line outside the section: do not add it there. A stimulus agent
+called `m`, `p`, `get` or `set` does not get it: inside a sequence, `m_sequencer` is a
+member of UVM's.
 
 An agent must work without its neighbours, so its sequences do not see their
 configuration. When a value of one agent matters to a sequence of another, the test
@@ -243,6 +262,7 @@ regress:
 
 `make regress` runs `slow_test` as before and `hold20` next to it, each in its own
 folder (`out/runs/hold20.1`) with its own coverage; `make run RUN=hold20` runs it alone.
+In the Makefile `TEST` is the test that runs and `RUN` the name of the run.
 `plusargs.txt` in the folder says what the run was given. `KEY:` with no value is a bare
 `+KEY`. YAML reads `0x10` as 16 and `010` as 8: quote a value that must stay as written.
 

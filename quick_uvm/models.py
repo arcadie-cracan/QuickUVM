@@ -1514,6 +1514,12 @@ class AgentConfig(_SchemaModel):
                 f"BLOCKING on_request driver (its responder sequence parks on the "
                 f"request FIFO, so a proactive sequence gets the sequencer when idle)."
             )
+        if self.sequencer_name_hidden and self.name != "p":  # that one compiles
+            raise ValueError(
+                f"agent '{self.name}': `mode: responder` needs another name for the "
+                f"agent. Its sequence waits for requests on its sequencer, and inside "
+                f"a sequence '{self.name}_sequencer' is a member of UVM's."
+            )
         if self.request_valid is None:
             raise ValueError(
                 f"agent '{self.name}': `mode: responder` requires `request_valid`: the "
@@ -3240,8 +3246,8 @@ class RegressRun(_SchemaModel):
                 raise ValueError(
                     f"{where}: the value of '{key}' ({value!r}) may hold letters, "
                     f"digits and _ . , : / @ % + = - only: it is written in the "
-                    f"Makefile and read by the shell. `make run PLUSARGS=...` takes "
-                    f"any other."
+                    f"Makefile and read by the shell. Give another one to make, in "
+                    f"quotes: make run PLUSARGS='+{key}=\"a value\"'."
                 )
         return self
 

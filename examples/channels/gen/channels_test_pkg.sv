@@ -17,10 +17,8 @@ package channels_test_pkg;
   import lo_c_pkg::*;
   import hi_c_pkg::*;
 
-  // Top environment configuration
-  `include "channels_env_cfg.svh"
-
   // Top environment + coordination
+  `include "channels_env_cfg.svh"
   `include "channels_virtual_sequencer.svh"
   `include "channels_env.svh"
   `include "channels_base_vseq.svh"

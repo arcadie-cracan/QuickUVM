@@ -20,8 +20,8 @@ package mac_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "mac_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class mac_env_cfg;
 
   // Scoreboard
   `include "mac_predictor.svh"
@@ -29,6 +29,7 @@ package mac_env_pkg;
   `include "mac_scoreboard.svh"
 
   // Environment
+  `include "mac_env_cfg.svh"
   `include "mac_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

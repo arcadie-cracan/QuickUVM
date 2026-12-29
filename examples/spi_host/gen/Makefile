@@ -12,7 +12,7 @@
 #   make            # help
 #   make build      # elaborate only (the cheapest simulator gate)
 #   make run TEST=rand_test SEED=1
-#   make regress    # every test x its seeds, + coverage merge/report
+#   make regress    # every test and run x its seeds, + coverage merge/report
 #   make cov        # re-merge + re-report without re-running
 #   make clean
 #
@@ -52,26 +52,21 @@ SRCS += $(wildcard $(addsuffix /*.svh,$(INCDIRS)))
 # test:seeds — the declared tests[], plus the RAL reg_test and one test per C5
 # csr_tests kind. NB the basic register test's CLASS is the bare `reg_test`; only
 # its FILE carries the spi_host_ot_ prefix.
+# Then the entries of `regress.runs`, by their own names.
 JOBS      ?= rand_test:3 mode1:1 mode2:1 mode3:1 dual:1 quad:1 
 # Seeds are SEED_BASE .. SEED_BASE+n-1 — explicit and recorded, never `-svseed
 # random`: a regression you cannot replay is not a regression. `make regress
 # SEED_BASE=$(date +%s)` for a fresh sweep.
 SEED_BASE ?= 1
 # Override every test's seed count: `make regress SEEDS=10` runs the whole testlist
-# at 10 seeds, ignoring the per-test counts baked into JOBS. Empty => use JOBS.
+# at 10 seeds, the runs too, ignoring the per-test counts baked into JOBS. Empty => use JOBS.
 SEEDS     ?=
 TEST      ?= rand_test
 SEED      ?= 1
-# Extra plusargs, for one run or for all of a regression:
-#   make run TEST=rand_test PLUSARGS="+MY_KNOB=3"
-# The folder of a run does not carry them: the next run of the same name and seed
-# writes over it.
-PLUSARGS  ?=
 
 # `regress.runs`: a test run once more with plusargs of its own. RUN names one of
-# them, or a test. PLUSARGS comes first on the command line, where the first match
-# wins, so it can override a value of the run.
-RUN       ?= $(TEST)
+# them, or a test, and TEST is then the class that runs. A TEST given to make goes
+# before a RUN that is in the environment.
 RUN_TEST_mode1 := rand_test
 RUN_ARGS_mode1 := +SPI_CPHA=1
 RUN_TEST_mode2 := rand_test
@@ -82,7 +77,15 @@ RUN_TEST_dual := rand_test
 RUN_ARGS_dual := +SPI_SPEED=1
 RUN_TEST_quad := rand_test
 RUN_ARGS_quad := +SPI_SPEED=2
-RUN_TEST   = $(or $(RUN_TEST_$(RUN)),$(RUN))
+ifeq ($(origin TEST),command line)
+  ifneq ($(origin RUN),command line)
+    RUN := $(TEST)
+  else ifeq ($(MAKELEVEL),0)
+    $(error give RUN or TEST, not both: a run has its own test)
+  endif
+endif
+RUN := $(or $(RUN),$(TEST))
+override TEST := $(or $(RUN_TEST_$(RUN)),$(RUN))
 RUN_ARGS   = $(RUN_ARGS_$(RUN))
 JOBS_N    ?= 1          # parallel runs; raise once you trust the license count
 
@@ -103,6 +106,14 @@ endif
 # pragma quickuvm custom extra_make_vars begin
 # pragma quickuvm custom extra_make_vars end
 
+# Extra plusargs, for one run or for all of a regression:
+#   make run TEST=rand_test PLUSARGS="+MY_KNOB=3"
+# The folder of a run does not carry them: the next run of the same name and seed
+# writes over it. A default of your own goes in the section above.
+PLUSARGS  ?=
+# a text as ONE word of the shell, whatever quotes it has
+sq = '$(subst ','\'',$(1))'
+
 .PHONY: help build run run1 regress cov summary clean
 
 help:
@@ -111,7 +122,7 @@ help:
 	@echo "  make run TEST=<t> SEED=<n>     one run"
 	@echo "  make run RUN=<r> SEED=<n>      one run of the list below"
 	@echo "  ... PLUSARGS=\"+KNOB=3\"        add plusargs"
-	@echo "  make regress                   all tests x seeds + coverage"
+	@echo "  make regress                   all tests and runs x seeds + coverage"
 	@echo "  make cov                       re-merge + re-report coverage"
 	@echo "  make clean"
 	@echo ""
@@ -134,17 +145,17 @@ $(ELAB_OK): $(FILELIST) $(SRCS)
 # block, plus $finish to catch a crash that never printed one.
 run1: $(ELAB_OK)
 	@mkdir -p $(OUT)/runs/$(RUN).$(SEED)
-	@echo "$(RUN_TEST)" > $(OUT)/runs/$(RUN).$(SEED)/test.txt
+	@echo "$(TEST)" > $(OUT)/runs/$(RUN).$(SEED)/test.txt
 	@echo "$(SEED)" > $(OUT)/runs/$(RUN).$(SEED)/seed.txt
 	@echo "$(RUN)" > $(OUT)/runs/$(RUN).$(SEED)/run.txt
-	@# line 1: the run's own plusargs; line 2: the ones given to make
-	@printf '%s\n' '$(RUN_ARGS)' '$(PLUSARGS)' > $(OUT)/runs/$(RUN).$(SEED)/plusargs.txt
 	@# Clear last run's artifacts FIRST. If xrun fails to launch (no licence, no
 	@# snapshot, not on PATH) it writes no log, and `|| true` hides that — the verdict
 	@# below would then parse the PREVIOUS run's log and report its stale PASS.
 	@rm -f $(OUT)/runs/$(RUN).$(SEED)/sim.log $(OUT)/runs/$(RUN).$(SEED)/status
+	@# line 1: the run's own plusargs; line 2: the ones given to make
+	@printf '%s\n' '$(RUN_ARGS)' $(call sq,$(PLUSARGS)) > $(OUT)/runs/$(RUN).$(SEED)/plusargs.txt
 	@cd $(OUT)/runs/$(RUN).$(SEED) && \
-	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(RUN_TEST) -svseed $(SEED) \
+	  xrun -R -xmlibdirname $(SNAPSHOT) +UVM_TESTNAME=$(TEST) -svseed $(SEED) \
 	       $(PLUSARGS) $(RUN_ARGS) $(COV_RUN) -l sim.log > /dev/null 2>&1 || true
 	@log=$(OUT)/runs/$(RUN).$(SEED)/sim.log; \
 	 sev=$$(awk '/Report counts by severity/,/Report counts by id/' "$$log" 2>/dev/null); \
@@ -207,11 +218,15 @@ cov:
 
 summary:
 	@echo "== results =="
-	@fail=0; total=0; \
+	@# q: a quote inside a quoted word; `$` is doubled for make. The line printed for a
+	@# failure can then be pasted as it is.
+	@fail=0; total=0; q="'\''"; \
 	 for d in $(OUT)/runs/*/; do \
 	   [ -f "$$d/status" ] || continue; \
-	   st=$$(cat "$$d/status"); t=$$(cat "$$d/run.txt"); s=$$(cat "$$d/seed.txt"); \
+	   st=$$(cat "$$d/status"); s=$$(cat "$$d/seed.txt"); \
+	   t=$$(cat "$$d/run.txt" 2>/dev/null || cat "$$d/test.txt"); \
 	   p=$$(sed -n 2p "$$d/plusargs.txt" 2>/dev/null); \
+	   p=$${p//\'/"$$q"}; p=$${p//\$$/\$$\$$}; \
 	   total=$$(( total + 1 )); \
 	   printf "  %-4s  %s seed=%s\n" "$$st" "$$t" "$$s"; \
 	   if [ "$$st" != PASS ]; then \

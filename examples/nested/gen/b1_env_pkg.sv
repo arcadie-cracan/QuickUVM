@@ -20,8 +20,8 @@ package b1_env_pkg;
   // pragma quickuvm custom imports begin
   // pragma quickuvm custom imports end
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "b1_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class b1_env_cfg;
 
   // Scoreboard
   `include "b1_predictor.svh"
@@ -29,6 +29,7 @@ package b1_env_pkg;
   `include "b1_scoreboard.svh"
 
   // Environment
+  `include "b1_env_cfg.svh"
   `include "b1_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

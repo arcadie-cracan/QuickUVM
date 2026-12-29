@@ -36,8 +36,8 @@ package mxclk_tb_pkg;
   `include "slow_monitor.svh"
   `include "slow_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "mxclk_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class mxclk_env_cfg;
 
   // Scoreboards (one typed set per scoreboard)
   `include "mxclk_fast_sb_predictor.svh"
@@ -48,6 +48,7 @@ package mxclk_tb_pkg;
   `include "mxclk_slow_sb_scoreboard.svh"
 
   // Environment
+  `include "mxclk_env_cfg.svh"
   `include "mxclk_virtual_sequencer.svh"
   `include "mxclk_base_vseq.svh"
   `include "mxclk_env.svh"

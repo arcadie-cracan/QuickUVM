@@ -36,8 +36,8 @@ package cdc_fifo_tb_pkg;
   `include "rd_monitor.svh"
   `include "rd_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "cdc_fifo_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class cdc_fifo_env_cfg;
 
   // Scoreboard
   `include "cdc_fifo_predictor.svh"
@@ -45,6 +45,7 @@ package cdc_fifo_tb_pkg;
   `include "cdc_fifo_scoreboard.svh"
 
   // Environment
+  `include "cdc_fifo_env_cfg.svh"
   `include "cdc_fifo_virtual_sequencer.svh"
   `include "cdc_fifo_base_vseq.svh"
   `include "cdc_fifo_env.svh"

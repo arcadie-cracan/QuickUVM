@@ -30,8 +30,8 @@ package memslave_tb_pkg;
   `include "mem_responder_seq.svh"
   `include "mem_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "memslave_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class memslave_env_cfg;
 
   // Scoreboard
   `include "memslave_predictor.svh"
@@ -39,6 +39,7 @@ package memslave_tb_pkg;
   `include "memslave_scoreboard.svh"
 
   // Environment
+  `include "memslave_env_cfg.svh"
   `include "memslave_env.svh"
 
   // Sequences (per agent)

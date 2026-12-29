@@ -622,6 +622,11 @@ def status(config: str, output: str | None) -> None:
                 "generated content, never edited (regen will refresh): "
                 f"{', '.join(st.refreshable)}"
             )
+        if st.emptied:
+            notes.append(
+                "empty (regen will refresh it with the generated content; a comment "
+                f"in it keeps it without): {', '.join(st.emptied)}"
+            )
         if st.structure_changed:
             notes.append("out-of-band edits to generated region (regen will overwrite)")
         click.echo(f"  {spec.output}")

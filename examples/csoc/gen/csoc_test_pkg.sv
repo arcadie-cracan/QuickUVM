@@ -17,10 +17,8 @@ package csoc_test_pkg;
   import a_pkg::*;
   import m_pkg::*;
 
-  // Top environment configuration
-  `include "csoc_env_cfg.svh"
-
   // Top environment + coordination
+  `include "csoc_env_cfg.svh"
   `include "csoc_virtual_sequencer.svh"
   `include "csoc_env.svh"
   `include "csoc_base_vseq.svh"

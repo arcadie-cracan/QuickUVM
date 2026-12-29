@@ -18,8 +18,8 @@ package chip_test_pkg;
   import b_pkg::*;
   import host_pkg::*;
 
-  // Top environment configuration
-  `include "chip_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class chip_env_cfg;
 
   // Cross-block scoreboards (typed on the source/monitor blocks' transactions)
   `include "chip_e2e_predictor.svh"
@@ -27,6 +27,7 @@ package chip_test_pkg;
   `include "chip_e2e_scoreboard.svh"
 
   // Top environment + coordination
+  `include "chip_env_cfg.svh"
   `include "chip_virtual_sequencer.svh"
   `include "chip_env.svh"
   `include "chip_base_vseq.svh"

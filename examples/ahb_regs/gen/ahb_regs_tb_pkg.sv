@@ -30,8 +30,8 @@ package ahb_regs_tb_pkg;
   `include "ahb_monitor.svh"
   `include "ahb_agent.svh"
 
-  // Environment configuration (the scoreboard and its predictor have a handle to it)
-  `include "ahb_regs_env_cfg.svh"
+  // the scoreboard and its predictor have a handle to it; the class is further down
+  typedef class ahb_regs_env_cfg;
 
   // Scoreboard
   `include "ahb_regs_predictor.svh"
@@ -39,6 +39,7 @@ package ahb_regs_tb_pkg;
   `include "ahb_regs_scoreboard.svh"
 
   // Environment
+  `include "ahb_regs_env_cfg.svh"
   `include "reg_adapter.svh"
   `include "ahb_regs_env.svh"
 
