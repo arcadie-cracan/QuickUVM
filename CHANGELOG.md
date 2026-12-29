@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — 2026-12-29
+
+1.10.0 brought a parameter of your own from a test to the driver, the monitor and the
+sequencer of an agent. Now the model reads the same value, an agent's sequences reach it
+without a line of yours, and a regression can run one test with several values.
+
+**Look at these before you generate an existing bench again**; the entries below say
+what to do:
+
+- a member named `env_cfg` that you declared in a predictor or a scoreboard is now
+  declared twice;
+- a sequence that you start on a sequencer of another class stops with `DCLPSQ`;
+- a `PLUSARGS` variable of your own in the Makefile is passed to the simulator twice;
+- `sequence_item: env_cfg` is refused, and so is a responder agent called `m`, `get`,
+  `set` or `m_set_p`.
+
+Every bench gets new lines: the `env_cfg` handles, the macro in the sequences and the new
+sections of the tests. Your code in the marked sections stays as it is.
+
+Before the release the candidate was simulated (Xcelium 25.09): the 48 examples with a
+simulation recipe, 64 tests; `make regress` of `spi_host`, all eight runs, and of
+`memslave`; QuickUVM Architect's "Candy Lovers" benches, twelve runs; and small benches
+for the entries below that change generated code. All passed. Some of the small benches
+were run again with a mistake put in on purpose, and failed, as they should.
 
 - **The predictor and the scoreboard have the configuration (changes generated
   output).** Each has a handle `env_cfg`, set by its parent: `predict()` reads
