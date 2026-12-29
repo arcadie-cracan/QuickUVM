@@ -10,6 +10,8 @@ The two shapes exist because of the protocol, not taste:
 Declaring `idle:` selects the continuous shape — the data IS the knob.
 """
 
+import re
+
 import pytest
 from pydantic import ValidationError
 
@@ -549,6 +551,31 @@ def test_zero_slack_still_gets_the_liveness_check(tmp_path):
     _gen(tmp_path, agents=_zero_slack())
     drv = (tmp_path / "mem_driver.svh").read_text()
     assert "DEAD_RESPONDER" in drv and "SILENT_RESPONDER" in drv
+
+
+@pytest.mark.parametrize("respond", ["on_request", "combinational", "prefetch"])
+def test_a_responder_monitor_does_not_wait_past_the_first_transfer(tmp_path, respond):
+    """The DUT starts the first transfer on the first clock out of reset, so a monitor
+    that waits one more clock never sees it: examples/memslave_zs, simulated, had four
+    errors with the wait and none without it."""
+    agent = {**_BASE["agents"][0], "respond": respond}
+    if respond != "prefetch":
+        agent["idle"] = {"gnt": 0, "rdata": 0}
+    _gen(tmp_path, agents=[agent])
+    start = _before_the_sampling_loop((tmp_path / "mem_monitor.svh").read_text())
+    assert start.count("@vif.") == 1, "the resync after reset, and nothing else"
+
+
+def test_an_initiator_monitor_still_waits_for_the_first_output(tmp_path):
+    """The control: the wait is for an agent that sends stimulus (Questa, VCS)."""
+    _gen(tmp_path, agents=_initiator())
+    start = _before_the_sampling_loop((tmp_path / "mem_monitor.svh").read_text())
+    assert start.count("@vif.") == 2
+
+
+def _before_the_sampling_loop(monitor: str) -> str:
+    code = re.sub(r"//.*", "", monitor)
+    return code[code.index("task run_phase") : code.index("forever begin")]
 
 
 # --- F1c: `respond: prefetch` — the full-duplex shape ---

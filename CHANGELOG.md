@@ -21,6 +21,13 @@
   configuration of the block's own bench, and compose one without them.
 - **A bench with `layout: packaged` includes its probe monitor.** The environment created
   it and no package held its class, so the bench did not compile (`*E,NOIPRT`).
+- **The monitor of a responder sees the DUT's first transfer (changes generated
+  output).** With `respond: combinational` or `respond: prefetch` it waited one clock
+  before its first sample, and the DUT starts its first transfer on that clock. With
+  `combinational` the scoreboard of a correct DUT could report errors
+  (`examples/memslave_zs` had four, since 1.2.0); with `prefetch`
+  the first sample was missing and nothing said so. The wait is for an agent that sends
+  stimulus, and only such a monitor has it now.
 - **`UNCHECKED_AGENT` is raised whatever drives the agent (changes generated
   output).** Without `analysis:` the one scoreboard is on the first agent, and the
   environment warns at run time about every other agent that is driven and not checked.
