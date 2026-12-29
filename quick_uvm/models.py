@@ -2972,24 +2972,74 @@ class LeafView:
         return r.name if r else self.sv.cfg.dut.reset
 
 
+# whose the handles are that every generated environment declares (`_composed_handles`)
+_ENV_ITSELF = "the environment itself"
+
+
 def _apply_namespace_prefix(cfg: ProjectConfig, prefix: str) -> None:
     """H1 nested reuse — recursively prefix a composed subtree's class names by
     `prefix` (stacking on any inner prefix), so the SAME subsystem config reused
     twice yields collision-free class sets. `original_dut_name` / `original_name` are
     captured once (idempotent) so `SubenvView.dut_module` recovers the true RTL module
     name and a cross-level endpoint can name a reused leaf agent as originally declared,
-    regardless of how many prefixes stack."""
+    regardless of how many prefixes stack.
+
+    Everything INSIDE the block that refers to one of those names is prefixed with it:
+    the steps of a nested sequence and of a virtual sequence, a scoreboard's `source` /
+    `monitor`, the coverage list. They kept the declared names once: the env connected
+    `ag_agnt`, which it had declared as `u0_ag_agnt` (exit 0, not elaborating), or the
+    generator stopped with a KeyError. What refers to the block from OUTSIDE — a
+    connection, a cross-block scoreboard — still says the declared name
+    (`_leaf_agent`).
+
+    An agent taken from a VIP (`from_vip`) keeps its names: its classes are the VIP's
+    own source, one set wherever it is used."""
     if not cfg.original_dut_name:
         cfg.original_dut_name = cfg.dut.name
     cfg.dut.name = f"{prefix}_{cfg.dut.name}"
-    for a in cfg.agents:
+    of_vip = {a.name for a in cfg.referenced_agents}
+
+    def new(name: str, agent: str = "") -> str:
+        """`name` with the prefix — unless it, or the agent it is of, is a VIP's."""
+        return name if (agent or name) in of_vip else f"{prefix}_{name}"
+
+    def whole(name: str) -> str:
+        """The same for a name that is written as it is, not only the start of one:
+        the declared one was asked, and `match` under `first` is a reserved word."""
+        what = f"block '{cfg.original_dut_name}': '{name}' with the prefix '{prefix}':"
+        _check_sv_identifier(f"{prefix}_{name}", what)
+        return f"{prefix}_{name}"
+
+    for a in cfg.generated_agents:
         if not a.original_name:
             a.original_name = a.name
         a.name = f"{prefix}_{a.name}"
-        a.interface = f"{prefix}_{a.interface}"
-        a.sequence_item = f"{prefix}_{a.sequence_item}"
+        a.interface = whole(a.interface)
+        a.sequence_item = whole(a.sequence_item)
         for seq in a.sequences:
-            seq.name = f"{prefix}_{seq.name}"
+            seq.name = whole(seq.name)
+            seq.steps = [f"{prefix}_{step}" for step in seq.steps]
+    for vseq in cfg.virtual_sequences:
+        vseq.name = whole(vseq.name)
+        for vstep in vseq.body:
+            # a default sequence too: `<agent>_seq` follows the agent's name
+            vstep.sequence = new(vstep.sequence, vstep.agent)
+            vstep.agent = new(vstep.agent)
+    # not generated for a block, but read: they say which of its agents are driven
+    for test in cfg.tests:
+        if test.vseq is not None:
+            test.vseq = f"{prefix}_{test.vseq}"
+        if test.sequence is not None:
+            test.sequence.name = new(test.sequence.name, test.sequence.agent)
+            test.sequence.agent = new(test.sequence.agent)
+    if cfg.analysis is not None:
+        cfg.analysis.coverage = [new(n) for n in cfg.analysis.coverage]
+        for cm in cfg.analysis.coverage_models:
+            cm.agent = new(cm.agent)
+        for sb in cfg.analysis.scoreboards:
+            sb.source = new(sb.source)
+            if sb.monitor is not None:
+                sb.monitor = new(sb.monitor)
     for name, gc in cfg.subenv_configs.items():
         _apply_namespace_prefix(gc, prefix)
         old = cfg.subenv_namespaces.get(name, "")
@@ -4419,6 +4469,135 @@ class ProjectConfig(_SchemaModel):
         mhandle, magent = one(sb.monitor)
         return shandle, sagent, mhandle, magent
 
+    def _class_handles(
+        self,
+    ) -> list[tuple[str, list[tuple[str, str]], list[tuple[str, str]]]]:
+        """The names this level's generated classes declare for the blocks, the boundary
+        agents and the cross-block scoreboards: per class, (where, what it DECLARES,
+        the CLASSES it uses) — each a (name, whose it is). It follows the
+        `subenv_top_*` templates; a handle added there is added here."""
+        top = self.dut.name
+        views, agents = self.subenv_views, self.agents
+
+        def block(sv: SubenvView) -> str:
+            return f"block '{sv.name}'"
+
+        def bound(a: AgentConfig) -> str:
+            return f"boundary agent '{a.name}'"
+
+        env = [(sv.inst, block(sv)) for sv in views]
+        env += [(f"{a.name}_agnt", bound(a)) for a in agents]
+        # (`phase`: the argument of the phase methods that build and connect them)
+        env += [(n, _ENV_ITSELF) for n in ("vsqr", "env_cfg", "phase")]
+        env_types = [(sv.env_class, block(sv)) for sv in views]
+        for cls in "env_cfg", "virtual_sequencer":
+            env_types.append((f"{top}_{cls}", _ENV_ITSELF))
+        for a in agents:
+            env_types += [(f"{a.name}_{s}", bound(a)) for s in ("agent", "cfg")]
+        for sb in self.subenv_scoreboards:
+            who = f"cross-block scoreboard '{sb.name}'"
+            env.append((sb.name, who))
+            env_types.append((f"{top}_{sb.name}_scoreboard", who))
+
+        cfg = [(sv.cfg_field, block(sv)) for sv in views]
+        cfg += [(f"{a.name}_cfg_h", bound(a)) for a in agents]
+        cfg_types = [(f"{a.name}_cfg", bound(a)) for a in agents]
+
+        vsqr: list[tuple[str, str]] = []
+        vseq: list[tuple[str, str]] = []
+        vseq_types: list[tuple[str, str]] = []
+        for sv in views:
+            if sv.is_subsystem:
+                vsqr.append((f"{sv.name}_vsqr", block(sv)))
+                vseq.append((f"{sv.name}_seq", block(sv)))
+                vseq_types.append((sv.vseq_type, block(sv)))
+                continue
+            for a in sv.agents:
+                if not a.active:
+                    continue
+                who = f"agent '{a.original_name or a.name}' of {block(sv)}"
+                vsqr.append((f"{sv.name}_{a.name}_sqr", who))
+                if not a.is_responder:
+                    vseq.append((f"{sv.name}_{a.name}_seq", who))
+                    vseq_types.append((a.default_seq_name, who))
+        for a in agents:
+            if a.active:
+                vsqr.append((f"{a.name}_sqr", bound(a)))
+                vseq.append((f"{a.name}_seq_h", bound(a)))
+                vseq_types.append((a.default_seq_name, bound(a)))
+
+        return [
+            (f"{top}_env", env, env_types),
+            (f"{top}_env_cfg", cfg, cfg_types),
+            (f"{top}_virtual_sequencer", vsqr, []),
+            (f"{top}_vseq", vseq, vseq_types),
+        ]
+
+    def _top_nets(self) -> list[tuple[str, str]]:
+        """What tb_top declares for the boundary agents and the leaf blocks. (The top's
+        own clock is asked by `_check_clock_net_name`.)"""
+        nets = [
+            (f"{a.interface}_inst", f"boundary agent '{a.name}'") for a in self.agents
+        ]
+        for lv in self.leaf_views:
+            who = f"block '{'.'.join(lv.path)}'"
+            nets.append((f"{lv.pathname}_dut", who))
+            nets += [(f"{lv.pathname}_{a.interface}_inst", who) for a in lv.agents]
+            if lv.clocked:
+                nets += [(lv.clock_net, who), (f"ck_{lv.clock_net}", who)]
+                if lv.reset_net:
+                    nets.append((lv.reset_net, who))
+        return nets
+
+    def _check_composed_handles(self) -> None:
+        """Refuse two names of a composition that become ONE name in what is generated.
+
+        An agent `u0_ag` next to block `u0` with an agent `ag` is a second `u0_ag_sqr`;
+        a block `vsqr`, or `<agent>_agnt`, a second handle of that name in the
+        environment; a block `<module>_env` hides the class it is made of. `generate`
+        exited 0 on each. (An agent named like a block is refused earlier: its
+        endpoints are ambiguous too.)
+
+        Asked for the bench that is generated, over its whole tree: a nested cluster
+        gets no tb_top of its own, and a prefix may part two names, or join them."""
+        # A block's DUT is the real RTL, so no generated file has its name: an
+        # interface of that name is a second definition in one elaboration.
+        modules = {lv.dut_module: ".".join(lv.path) for lv in self.leaf_views}
+        for a in _all_descendant_agents(self):
+            if a.interface in modules:
+                raise ValueError(
+                    f"interface '{a.interface}' of agent '{a.original_name or a.name}' "
+                    f"has the name of the DUT module of block "
+                    f"'{modules[a.interface]}', and both are elaborated in one bench. "
+                    f"Rename the interface."
+                )
+        scopes = [sc for lv in self.composition_levels for sc in lv._class_handles()]
+        for where, handles, classes in [*scopes, (self.top_name, self._top_nets(), [])]:
+            seen: dict[str, str] = {}
+            for name, who in handles:
+                if name in seen:
+                    pair = {who, seen[name]}
+                    if _ENV_ITSELF in pair:
+                        (other,) = pair - {_ENV_ITSELF} or {who}
+                        raise ValueError(
+                            f"{other} would declare '{name}' in the generated {where}, "
+                            f"which uses that name itself. Rename it."
+                        )
+                    raise ValueError(
+                        f"{who} and {seen[name]} would both declare '{name}' in the "
+                        f"generated {where}. Rename one of them."
+                    )
+                seen[name] = who
+            for name, who in classes:
+                if name in seen:
+                    own = who in (seen[name], _ENV_ITSELF)
+                    raise ValueError(
+                        f"{seen[name]} would declare '{name}' in the generated "
+                        f"{where}, which hides the class '{name}' of "
+                        f"{'its own' if seen[name] == who else who} there. Rename "
+                        f"{'it' if own else 'one of them'}."
+                    )
+
     def validate_subenv_composition(self) -> None:
         """Cross-child checks run by the loader once child configs are loaded.
         The composed blocks share one output directory + package namespace, so
@@ -4516,6 +4695,14 @@ class ProjectConfig(_SchemaModel):
                 )
             duts.add(child.dut.name)
             for a in child.agents:
+                if a.is_reference and a.name in anames:
+                    raise ValueError(
+                        f"subenv '{s.name}': agent '{a.name}' comes from a VIP, and "
+                        f"another agent of this composition has that name. A VIP's "
+                        f"classes have one name wherever they are used, so two "
+                        f"blocks (or one block composed twice) cannot both take it "
+                        f"yet."
+                    )
                 axes = [
                     (anames, a.name, "agent name"),
                     (ifaces, a.interface, "interface"),
@@ -4531,6 +4718,16 @@ class ProjectConfig(_SchemaModel):
                             f"across them."
                         )
                     coll.add(val)
+        # `<name>.<port>` in a connection, and `<name>_cfg` in the generated env_cfg
+        blocks = {s.name for s in self.subenvs}
+        for a in self.agents:
+            if a.name in blocks:
+                raise ValueError(
+                    f"boundary agent '{a.name}' has the name of block '{a.name}' "
+                    f"(`subenvs`): `{a.name}.<port>` could mean either, and both would "
+                    f"declare `{a.name}_cfg` in the generated {self.dut.name}_env_cfg. "
+                    f"Rename the agent or the block."
+                )
 
         # M1 clocked-subenv — every CLOCKED composed block must share one time unit
         # (the flattened tb_top emits a single -timescale). The subsystem's timescale
@@ -5903,6 +6100,12 @@ class ProjectConfig(_SchemaModel):
                 prefix = s.resolve_prefix(spath in shared)
                 cfg.subenv_namespaces[s.name] = prefix
                 if prefix:
+                    if prefix == "uvm":
+                        raise ValueError(
+                            f"subenv '{s.name}': the prefix 'uvm' makes UVM's own "
+                            f"class names of the block's (`uvm_sequence_item`). "
+                            f"Give it another one with `namespace:`."
+                        )
                     # Recurse over the WHOLE subtree so a reused subsystem's inner
                     # blocks are prefixed too (leaf → degenerates to the flat body).
                     _apply_namespace_prefix(child, prefix)
@@ -6059,8 +6262,10 @@ class ProjectConfig(_SchemaModel):
         if self.subenvs:
             self._check_subsystem_top()
         self._check_clock_net_name()
-        # last: a subsystem's own refusals above say more about the same clash
+        # after the above: a subsystem's own refusals say more about the same clash
         self._check_one_file_per_definition()
+        if self.subenvs:
+            self._check_composed_handles()
 
     def _check_parameter_widths(self, path: str) -> None:
         """The rules about a port's width, for a port whose width is a parameter: they
@@ -6104,12 +6309,10 @@ class ProjectConfig(_SchemaModel):
                         f"bench)."
                     )
         for s in self.analysis.scoreboards if self.analysis else []:
-            # (`_leaf_agent`: a reused block's agents have a prefix, its scoreboards
-            # still say the original name)
             who = f"{where}analysis.scoreboards '{s.name}': "
-            source, monitor = _leaf_agent(self, s.source), None
-            if s.monitor is not None:
-                monitor = _leaf_agent(self, s.monitor)
+            by_name = {a.name: a for a in self.agents}
+            source = by_name.get(s.source)
+            monitor = by_name.get(s.monitor) if s.monitor is not None else None
             if s.window is not None and source is not None:
                 name = s.window.boundary
                 what = f"{who}window.boundary '{name}'"
@@ -6182,6 +6385,9 @@ class ProjectConfig(_SchemaModel):
                     )
                 if lv.clocked:
                     taken[lv.clock_net] = f"the clock of block '{lv.pathname}'"
+                    taken[f"ck_{lv.clock_net}"] = (
+                        f"the clock generator of block '{lv.pathname}'"
+                    )
                     if lv.reset_net:
                         taken[lv.reset_net] = f"the reset of block '{lv.pathname}'"
         elif self.kind == "bench":
@@ -6505,10 +6711,8 @@ class ProjectConfig(_SchemaModel):
         whatever its `source` said, while the env connected the source agent."""
         sole = self.sole_flat_scoreboard
         if sole is not None:
-            # by the name the agent was DECLARED with: a block reused under a
-            # namespace has its agents renamed, and `source` still says the old name
             for a in self.agents:
-                if (a.original_name or a.name) == sole.source:
+                if a.name == sole.source:
                     return a
         return self.agents[0]
 
