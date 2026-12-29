@@ -50,14 +50,16 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     @vif.cb1;
 {% endif %}
 {% endif %}
-{% if not agent.has_request_fifo %}
+{# No responder primes, whatever its `respond:`: the DUT starts the first transfer, and it
+   does so on this very clock. A monitor that waits here never sees that transfer. #}
+{% if not agent.is_responder %}
     // Portability: prime one clock before the first pairing, so the DUT has produced a
     // valid first output. A simulator that schedules the driver's first drive AFTER the
     // monitor's first sample (Questa, VCS) otherwise pairs the reset output with the
     // first stimulus -> one spurious startup mismatch. Benign where the scheduler
     // already aligns them (Cadence). Skipped for responder/request-fifo monitors, whose
     // sampling publishes requests and must not be delayed.
-{% if dut.combinational or agent.is_zero_slack %}
+{% if dut.combinational %}
     @vif.mon_cb;
 {% else %}
     @vif.cb1;
