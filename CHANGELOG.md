@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 — 2026-12-29
+
+A parameter of your own now has a way from a test to the driver, the monitor and the
+sequences of an agent. The other entries are about benches that did not check what they
+seemed to: a probe lost in a composition, an agent nobody checks, a monitor that started
+one transfer late.
+
+**Look at these before you generate an existing bench again**; the entries below say
+what to do:
+
+- a member named `cfg` that you declared in a driver or a monitor is now declared twice;
+- a composed block with `probes:` is refused;
+- a bench without `analysis:` may start to report `UNCHECKED_AGENT`.
+
+Every bench gets new lines: the `cfg` handles and the new section of the tests. Your code
+in the marked sections stays as it is.
+
+Before the release the candidate was simulated (Xcelium 25.09): QuickUVM Architect's
+"Candy Lovers" benches, nine tests; the 48 examples with a simulation recipe, 64 tests,
+each next to 1.9.0's; and small benches for the new configuration path and for
+`UNCHECKED_AGENT`. All passed but `examples/memslave_zs`, which failed with 1.9.0 too.
+That is the monitor entry below; it and the two other examples that entry changes were
+simulated again after the fix, and pass.
+
 
 - **An agent's configuration reaches its driver, monitor and sequencer (changes generated
   output).** `<agent>_cfg.svh` invites you to add fields, and only the agent had the
@@ -25,9 +48,9 @@
   output).** With `respond: combinational` or `respond: prefetch` it waited one clock
   before its first sample, and the DUT starts its first transfer on that clock. With
   `combinational` the scoreboard of a correct DUT could report errors
-  (`examples/memslave_zs` had four, since 1.2.0); with `prefetch`
-  the first sample was missing and nothing said so. The wait is for an agent that sends
-  stimulus, and only such a monitor has it now.
+  (`examples/memslave_zs` had four, since 1.2.0); with `prefetch` the first sample was
+  missing and nothing said so. The wait is for an agent that sends stimulus, and only
+  such a monitor has it now.
 - **`UNCHECKED_AGENT` is raised whatever drives the agent (changes generated
   output).** Without `analysis:` the one scoreboard is on the first agent, and the
   environment warns at run time about every other agent that is driven and not checked.
@@ -39,7 +62,7 @@
   declare `analysis:` with the scoreboards you want, or, to keep the first agent's only,
   write that one. `resolve` lists the same agents under `guards`. The message says
   "driven by this bench's sequences" instead of "by the auto virtual sequence". No
-  configuration of `examples/` generates another file.
+  bench of `examples/` gets the warning because of this.
 
 ## 1.9.0 — 2026-12-23
 
