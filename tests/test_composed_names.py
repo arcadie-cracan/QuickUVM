@@ -2,7 +2,8 @@
 that become one in what is generated.
 
 `generate` exited 0 on each of these and the bench did not elaborate (or it stopped with
-a KeyError). A block composed twice, or with `namespace:`, has its agents and sequences
+a KeyError); a boundary agent named like a block, and a block `<agent>_cfg`, are refused
+by slang and taken by Xcelium 25.09. A block composed twice, or with `namespace:`, has its agents and sequences
 renamed; whatever the block itself says about them kept the declared name.
 """
 

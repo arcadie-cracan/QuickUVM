@@ -4555,8 +4555,9 @@ class ProjectConfig(_SchemaModel):
         An agent `u0_ag` next to block `u0` with an agent `ag` is a second `u0_ag_sqr`;
         a block `vsqr`, or `<agent>_agnt`, a second handle of that name in the
         environment; a block `<module>_env` hides the class it is made of. `generate`
-        exited 0 on each. (An agent named like a block is refused earlier: its
-        endpoints are ambiguous too.)
+        exited 0 on each, and Xcelium 25.09 elaborated only one of them: a block
+        `<agent>_cfg`, whose handle hides a class that is used as a type alone. (An
+        agent named like a block is refused earlier: its endpoints are ambiguous too.)
 
         Asked for the bench that is generated, over its whole tree: a nested cluster
         gets no tb_top of its own, and a prefix may part two names, or join them."""
@@ -4724,9 +4725,10 @@ class ProjectConfig(_SchemaModel):
             if a.name in blocks:
                 raise ValueError(
                     f"boundary agent '{a.name}' has the name of block '{a.name}' "
-                    f"(`subenvs`): `{a.name}.<port>` could mean either, and both would "
-                    f"declare `{a.name}_cfg` in the generated {self.dut.name}_env_cfg. "
-                    f"Rename the agent or the block."
+                    f"(`subenvs`): `{a.name}.<port>` could mean either, and in the "
+                    f"generated {self.dut.name}_env_cfg the block's handle "
+                    f"`{a.name}_cfg` hides the agent's class of that name. Rename the "
+                    f"agent or the block."
                 )
 
         # M1 clocked-subenv — every CLOCKED composed block must share one time unit
