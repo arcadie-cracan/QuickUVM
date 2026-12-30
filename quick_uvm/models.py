@@ -5160,7 +5160,8 @@ class ProjectConfig(_SchemaModel):
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
                     own += " m_accepted m_answered m_patience m_ending m_owed"
-                    own += " m_open m_named m_due settle settle_one"
+                    own += " m_open m_taken m_named m_due settle settle_one"
+                    own += " settle_counted request_taken"
                     own += " unanswered fix_what_is_owed"
                     own += " request_accepted request_answered"
                 if a.is_responder:
