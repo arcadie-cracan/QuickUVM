@@ -13,6 +13,11 @@
 {% set integral = probes | rejectattr('real') | list %}
 
 interface {{ dut.name }}_probe_if (input {{ probe_clock }}{% if probe_reset %}, input {{ probe_reset.name }}{% endif %});
+{% if probes | selectattr('type_is_bare') | list %}
+{% for pkg in project.imports %}
+  import {{ pkg }}::*;
+{% endfor %}
+{% endif %}
   // Raw taps (the monitor $casts to a typed field for symbolic coverage).
 {% for p in probes %}
   {{ p.if_type }} {{ p.name }};

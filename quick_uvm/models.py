@@ -3159,6 +3159,16 @@ class ProbeConfig(_SchemaModel):
         return (not self.real) and self._as_port.is_typed
 
     @property
+    def type_is_bare(self) -> bool:
+        """An external `type` named without its package: one of `project.imports` has
+        it, and the probe interface is outside every package that imports those."""
+        return (
+            self.type is not None
+            and "::" not in self.type
+            and self.type.split()[0].split("[")[0] not in _SV_KEYWORDS_BASE
+        )
+
+    @property
     def if_type(self) -> str:
         """The probe INTERFACE field type. The interface carries RAW bits (like an agent
         interface), so integral probes are `logic [W-1:0]` and the monitor $casts to the
@@ -3195,7 +3205,32 @@ class ProbeConfig(_SchemaModel):
 
     @property
     def struct_typedefs(self) -> list[dict]:
-        return [] if self.real else self._as_port.struct_typedefs
+        """The port's typedefs with 4-state members (a port's are `bit`): in a `bit`
+        an X of the design is a 0, and the covergroup would count it."""
+        if self.real:
+            return []
+        return [
+            td
+            if td["kind"] == "enum"
+            else {**td, "decls": [re.sub(r"^bit ", "logic ", d) for d in td["decls"]]}
+            for td in self._as_port.struct_typedefs
+        ]
+
+    @property
+    def coverpoints(self) -> list[tuple[str, str]]:
+        """The monitor's coverpoints, (name, expression). A struct has one per leaf
+        member: a coverpoint of the whole is legal, and its automatic bins are ranges
+        of the concatenated bits, which say nothing about any member."""
+
+        def leaves(members: list[StructMember], path: list[str]) -> list[list[str]]:
+            out: list[list[str]] = []
+            for m in members:
+                here = [*path, m.name]
+                out += leaves(m.struct, here) if m.struct else [here]
+            return out
+
+        paths = leaves(self.struct, [self.name]) if self.struct else [[self.name]]
+        return [(f"cp_{'_'.join(p)}", f"s_{'.'.join(p)}") for p in paths]
 
 
 def _default_sim_tools() -> list[Literal["xcelium", "vcs", "questa"]]:
@@ -5051,6 +5086,14 @@ class ProjectConfig(_SchemaModel):
                 "agents (`instances`): there is no single DUT instance to resolve "
                 "paths against."
             )
+        covered = [p.name for p in self.probes if p.coverage]
+        if self.is_selftest and covered:
+            raise ValueError(
+                f"probe '{covered[0]}' has `coverage: true` in a `kind: selftest` "
+                f"bench, which has no DUT to look into: its testbench top gives the "
+                f"probe monitor no interface, and the run would stop at the start. "
+                f"Remove the probe, or probe the bench of the DUT."
+            )
         pnames = [p.name for p in self.probes]
         if len(pnames) != len(set(pnames)):
             raise ValueError("probe names must be unique.")
@@ -5065,6 +5108,8 @@ class ProjectConfig(_SchemaModel):
             reserved.setdefault(c.name, "a clock net")
         for r in self.effective_resets:
             reserved.setdefault(r.name, "a reset net")
+        if not all(p.real for p in self.probes):  # else there is no clocking block
+            reserved.setdefault("mon_cb", "the probe interface's clocking block")
         clock_names = {c.name for c in self.effective_clocks}
         for p in self.probes:
             if p.name in reserved:
@@ -5084,6 +5129,55 @@ class ProjectConfig(_SchemaModel):
                 f"interface has ONE clocking block for now; put them on a single "
                 f"`clock:` (multi-domain probes are a follow-up)."
             )
+        # The probe monitor's typedefs and coverpoints are named by paths joined with
+        # '_', so two paths can give one name (probe `a` with member `b`, probe `a_b`).
+        typedefs: dict[str, str] = {}
+        coverpoints: dict[str, str] = {}
+        for p in self.probes:
+            if not p.coverage:
+                continue
+            tds = [f"{p.name}_e"] if p.enum else []
+            tds += [td["name"] for td in p.struct_typedefs]
+            for what, seen, names in (
+                ("typedef", typedefs, tds),
+                ("coverpoint", coverpoints, [cp for cp, _ in p.coverpoints]),
+            ):
+                for nm in names:
+                    if nm in seen:
+                        other = seen[nm]
+                        also = f" (also by probe '{other}')" if other != p.name else ""
+                        raise ValueError(
+                            f"probe '{p.name}': the probe monitor would declare the "
+                            f"{what} '{nm}' twice{also} — the name is the probe's and "
+                            f"its struct members' names joined with '_'. Rename a "
+                            f"probe or a member."
+                        )
+                    seen[nm] = p.name
+        # The same class also declares its fields and methods, and the enums' value
+        # names (`_check_enum_value_names` compares those with each other).
+        members = {"vif", "build_phase", "run_phase", f"{self.dut.name}_probe_cg"}
+        for p in self.probes:
+            if not p.coverage:
+                continue
+            members.add(f"s_{p.name}")
+            if f"s_{p.name}" in typedefs:
+                raise ValueError(
+                    f"probe '{p.name}': its field 's_{p.name}' in the probe monitor "
+                    f"would have the name of a typedef of probe "
+                    f"'{typedefs[f's_{p.name}']}'. Rename one of the two probes."
+                )
+        for p in self.probes:
+            if not p.coverage:
+                continue
+            enums = [p.enum] if p.enum else []
+            enums += [td["labels"] for td in p.struct_typedefs if td["kind"] == "enum"]
+            for label in (nm for labels in enums for nm in labels):
+                if label in members or label in typedefs:
+                    raise ValueError(
+                        f"probe '{p.name}': the enum value name '{label}' is also "
+                        f"the name of another declaration in the probe monitor's "
+                        f"class. Rename the value."
+                    )
         return self
 
     @model_validator(mode="after")
@@ -6619,6 +6713,13 @@ class ProjectConfig(_SchemaModel):
                 (f"probe '{p.name}'", f"{p.name}_e", p.enum, "")
                 for p in self.probes
                 if p.coverage and p.enum
+            ]
+            + [
+                (f"probe '{p.name}'", td["name"], td["labels"], "")
+                for p in self.probes
+                if p.coverage
+                for td in p.struct_typedefs
+                if td["kind"] == "enum"
             ]
         )
         for scope in scopes:

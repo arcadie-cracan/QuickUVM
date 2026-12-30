@@ -212,6 +212,10 @@ probes:
   - {name: fifo_lvl,  path: u_core.u_fifo.fill_level, width: 4, coverage: true}
   - {name: fsm_state, path: u_core.state_q, enum: {IDLE: 0, RUN: 1, DONE: 2}, width: 2, coverage: true}
   - {name: dsp_acc,   path: u_dsp.acc, real: true}   # SVA-checkable; not covergroup-legal
+  - name: req                                        # a packed struct: one coverpoint per member
+    path: u_core.req_q
+    struct: [{name: op, width: 2, enum: {RD: 0, WR: 1}}, {name: len, width: 6}]
+    coverage: true
 ```
 
 See [`examples/regfile/`](examples/regfile/) (RAL) and [`examples/wbx/`](examples/wbx/)

@@ -787,6 +787,18 @@ def test_two_covered_probes_enums_share_the_monitors_class(tmp_path):
     assert "layout: packaged" not in msg
 
 
+def test_a_covered_struct_probes_enums_share_the_monitors_class(tmp_path):
+    kind = {"name": "kind", "width": 2, "enum": _E}
+    st = {"name": "hdr", "path": "u.hdr", "struct": [kind], "coverage": True}
+    for other in (_probe("st", coverage=True), {**st, "name": "hdr2"}):
+        with pytest.raises(ValueError) as exc:
+            _load(tmp_path, probes=[st, other])
+        msg = str(exc.value)
+        assert "declared twice in one class (the probe monitor)" in msg
+        assert "probe 'hdr' (`hdr_kind_e`)" in msg
+    _load(tmp_path, probes=[st, _probe("st")])  # not covered: no typedef
+
+
 def test_a_probes_enum_without_coverage_is_no_typedef(tmp_path):
     out = _gen(tmp_path, probes=[_probe("st", coverage=True), _probe("nx")])
     assert (out / "one_probe_monitor.svh").read_text("utf-8").count("typedef enum") == 1

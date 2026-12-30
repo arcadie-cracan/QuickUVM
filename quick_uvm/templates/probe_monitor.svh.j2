@@ -25,7 +25,20 @@ class {{ dut.name }}_probe_monitor extends uvm_monitor;
 {% endif %}
 {% if p.coverage %}
 {% for td in p.struct_typedefs %}
-  {{ td.decls | indent(2) }}
+
+{% if td.kind == 'enum' %}
+  typedef enum logic [{{ td.width - 1 }}:0] {
+{% for nm, val in td.labels.items() %}
+    {{ nm }} = {{ val }}{{ "," if not loop.last }}
+{% endfor %}
+  } {{ td.name }};
+{% else %}
+  typedef struct packed {
+{% for decl in td.decls %}
+    {{ decl }};
+{% endfor %}
+  } {{ td.name }};
+{% endif %}
 {% endfor %}
 {% endif %}
 {% endfor %}
@@ -38,7 +51,9 @@ class {{ dut.name }}_probe_monitor extends uvm_monitor;
   covergroup {{ dut.name }}_probe_cg;
     option.per_instance = 1;
 {% for p in probes if p.coverage %}
-    cp_{{ p.name }}: coverpoint s_{{ p.name }};
+{% for cp, expr in p.coverpoints %}
+    {{ cp }}: coverpoint {{ expr }};
+{% endfor %}
 {% endfor %}
     // pragma quickuvm custom probe_cover_additional begin
     // pragma quickuvm custom probe_cover_additional end

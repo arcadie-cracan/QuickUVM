@@ -169,3 +169,173 @@ def test_probe_duplicate_names_rejected():
 def test_probe_unknown_clock_rejected():
     with pytest.raises(Exception, match="not a declared clock"):
         _cfg([ProbeConfig(name="p", path="x", clock="nope")])
+
+
+# ---- a packed struct: a coverpoint per leaf member -------------------------
+
+_HDR = [
+    {
+        "name": "tag",
+        "struct": [
+            {"name": "cls", "width": 2, "enum": {"STD": 0, "EXT": 1}},
+            {"name": "id", "width": 4},
+        ],
+    },
+    {"name": "lanes", "packed_dims": [2, 4]},
+    {"name": "en"},
+]
+
+
+def _struct_probe(name="hdr", members=_HDR, **kw):
+    return ProbeConfig(
+        **{"name": name, "path": f"u.{name}", "struct": members, "coverage": True, **kw}
+    )
+
+
+def test_a_covered_struct_probe_has_a_coverpoint_per_leaf_member(tmp_path):
+    _gen(tmp_path, [_struct_probe()])
+    assert "logic [14:0] hdr;" in (tmp_path / "d_probe_if.sv").read_text()
+    mon = (tmp_path / "d_probe_monitor.svh").read_text()
+    # innermost typedef first, in the class; the members are 4-state, so that an X
+    # of the design is not covered as a 0
+    order = [
+        "  typedef enum logic [1:0] {\n    STD = 0,\n    EXT = 1\n  } hdr_tag_cls_e;\n",
+        "    hdr_tag_cls_e cls;\n    logic [3:0] id;\n  } hdr_tag_t;\n",
+        "    hdr_tag_t tag;\n    logic [1:0][3:0] lanes;\n    logic en;\n  } hdr_t;\n",
+        "  hdr_t s_hdr;\n",
+        "    cp_hdr_tag_cls: coverpoint s_hdr.tag.cls;\n"
+        "    cp_hdr_tag_id: coverpoint s_hdr.tag.id;\n"
+        "    cp_hdr_lanes: coverpoint s_hdr.lanes;\n"
+        "    cp_hdr_en: coverpoint s_hdr.en;\n",
+        "void'($cast(s_hdr, vif.mon_cb.hdr));",
+    ]
+    at = [mon.find(s) for s in order]
+    assert -1 not in at and at == sorted(at), list(zip(at, order, strict=True))
+    assert "bit " not in mon.split("covergroup")[0].split("vif;")[1]
+
+
+def test_a_struct_probe_without_coverage_is_only_raw_bits(tmp_path):
+    _gen(tmp_path, [_struct_probe(coverage=False)])
+    assert "logic [14:0] hdr;" in (tmp_path / "d_probe_if.sv").read_text()
+    assert not (tmp_path / "d_probe_monitor.svh").exists()
+
+
+_BIT = [{"name": "x"}]
+
+
+@pytest.mark.parametrize(
+    "probes, twice",
+    [
+        # two enums: a's member b, and probe a_b
+        (
+            [
+                _struct_probe("a", [{"name": "b", "enum": {"P": 0}}]),
+                ProbeConfig(name="a_b", path="y", enum={"Q": 0}, coverage=True),
+            ],
+            "the typedef 'a_b_e' twice (also by probe 'a')",
+        ),
+        (
+            [
+                _struct_probe("a", [{"name": "b", "struct": _BIT}]),
+                _struct_probe("a_b", [{"name": "y"}]),
+            ],
+            "the typedef 'a_b_t' twice (also by probe 'a')",
+        ),
+        # one probe, two paths of one name
+        (
+            [
+                _struct_probe(
+                    "a",
+                    [
+                        {"name": "b_c"},
+                        {"name": "b", "struct": [{"name": "c"}]},
+                    ],
+                )
+            ],
+            "the coverpoint 'cp_a_b_c' twice —",
+        ),
+        (
+            [
+                _struct_probe("a", [{"name": "b"}]),
+                ProbeConfig(name="a_b", path="y", coverage=True),
+            ],
+            "the coverpoint 'cp_a_b' twice (also by probe 'a')",
+        ),
+    ],
+)
+def test_two_paths_of_one_name_in_the_probe_monitor_are_refused(probes, twice):
+    with pytest.raises(ValueError) as exc:
+        _cfg(probes)
+    assert twice in str(exc.value)
+    # without coverage nothing is declared
+    _cfg([p.model_copy(update={"coverage": False}) for p in probes])
+
+
+def test_a_typedef_and_a_coverpoint_of_one_name_are_two_scopes(tmp_path):
+    # class scope and covergroup scope: `cp_x_e` is both, and generated before
+    _gen(
+        tmp_path,
+        [
+            ProbeConfig(name="cp_x", path="a", enum={"P": 0}, coverage=True),
+            ProbeConfig(name="x_e", path="b", coverage=True),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "probes, said",
+    [
+        # the typedef `s_a_t` and the field `s_a_t`
+        ([_struct_probe("s_a", _BIT), {"name": "a_t"}], "its field 's_a_t'"),
+        ([{"name": "s_a", "enum": {"P": 0}}, {"name": "a_e"}], "its field 's_a_e'"),
+        ([{"name": "p", "enum": {"vif": 0}}], "enum value name 'vif'"),
+        (
+            [_struct_probe("p", [{"name": "m", "enum": {"p_t": 0}}])],
+            "enum value name 'p_t'",
+        ),
+        ([{"name": "mon_cb"}], "the probe interface's clocking block"),
+    ],
+)
+def test_a_name_of_the_probe_monitors_class_or_interface_is_taken(probes, said):
+    ps = [
+        p
+        if isinstance(p, ProbeConfig)
+        else ProbeConfig(**{"path": "x", "coverage": True, **p})
+        for p in probes
+    ]
+    with pytest.raises(ValueError) as exc:
+        _cfg(ps)
+    assert said in str(exc.value)
+    if ps[0].name != "mon_cb":  # an uncovered probe declares nothing in the class
+        _cfg([p.model_copy(update={"coverage": False}) for p in ps])
+
+
+@pytest.mark.parametrize(
+    "sv_type, imported",
+    [("st_e", True), ("ext_pkg::st_e", False), ("logic [1:0]", False), ("byte", False)],
+)
+def test_the_probe_interface_imports_what_a_bare_type_needs(
+    tmp_path, sv_type, imported
+):
+    cfg = _cfg([ProbeConfig(name="st", path="x", type=sv_type)])
+    cfg.project.imports = ["ext_pkg"]
+    Generator(cfg).generate_all(tmp_path)
+    text = (tmp_path / "d_probe_if.sv").read_text()
+    assert ("  import ext_pkg::*;\n" in text) == imported
+    assert f"  {sv_type} st;" in text
+
+
+def test_a_covered_probe_in_a_selftest_is_refused():
+    cfg = _cfg([ProbeConfig(name="p", path="x")])
+    raw = cfg.model_dump(exclude_unset=True, by_alias=True)
+    raw |= {"kind": "selftest", "layout": "packaged"}
+    type(cfg).model_validate(raw)  # not covered: nothing is generated that needs it
+    raw["probes"] = [{"name": "p", "path": "x", "coverage": True}]
+    with pytest.raises(ValueError, match="has no DUT to look into"):
+        type(cfg).model_validate(raw)
+
+
+def test_a_real_probe_alone_may_be_named_mon_cb(tmp_path):
+    # no integral probe, no clocking block
+    _gen(tmp_path, [ProbeConfig(name="mon_cb", path="x", real=True)])
+    assert "clocking" not in (tmp_path / "d_probe_if.sv").read_text()

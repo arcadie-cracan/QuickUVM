@@ -8,6 +8,16 @@
   whatever the DUT did. It is as in the `manual` style now, whose `do_compare()` was
   right. **Look at this before you generate such a bench again**: a mismatch it reports
   now was there before.
+- **A probe with `struct:` and `coverage: true` is generated.** It ended in a Python
+  traceback. The probe monitor declares the struct (nested structs and enums included)
+  and has a coverpoint per member, `cp_<probe>_<member>`; an enum member has a bin per
+  value. Two paths that give one typedef or coverpoint name, and enum value names that
+  two members or probes share, are refused.
+- **Other probes that did not compile.** A `type:` without its package, from
+  `project.imports`, was unknown in the probe interface, which imports it now. Refused:
+  a probe named `mon_cb` (the interface's clocking block; `real` probes alone have
+  none), an enum value or a typedef named like a member of the probe monitor, and a
+  covered probe in a `kind: selftest`, whose top has no probe interface to give it.
 
 ## 1.12.0 — 2026-12-29
 
