@@ -6248,6 +6248,21 @@ class ProjectConfig(_SchemaModel):
                 raise ValueError(
                     f"agent '{a.name}': reset_port_active_low requires reset_port."
                 )
+            # The sequences hold the reset released: `randomize() with {tr.rst_n==1}`.
+            # A field that is not random stays 0 — released only when active high.
+            held = self.agent_driven_reset(a)
+            if held is None or not held.active_low or a not in self.stimulus_agents:
+                continue
+            port = next(p for p in a.input_ports if p.name == held.name)
+            if not (port.randomize and port.rand_mode):
+                key = "rand_mode" if port.randomize else "randomize"
+                raise ValueError(
+                    f"agent '{a.name}' drives the DUT's reset '{held.name}', which has "
+                    f"`{key}: false`: its sequences hold the reset released through "
+                    f"randomize(), and a field that is not random stays 0, so the "
+                    f"first item would fail. Remove `{key}: false` — the reset is "
+                    f"not left to chance."
+                )
         # A FLAT bench binds EVERY agent's ports to ONE DUT instance, so two agents
         # sharing a port name would double-bind that DUT port (illegal SV). Per-instance
         # (C3 `instances`) and per-leaf (`subenvs`) benches give each a separate DUT and
@@ -6990,41 +7005,54 @@ class ProjectConfig(_SchemaModel):
             )
 
     def _check_passive_reset(self) -> None:
-        """A bench whose agents are all passive drives nothing — an agent-driven
-        reset included. Its tests used to start a sequence on a passive agent's
-        null sequencer (which UVM reports as a fatal error at the first item — read
-        in its source, not simulated); now that they wait instead, a reset that is
-        one of an agent's ports would leave the DUT unreset through a run that
-        ends green. Asked of the generated bench only: the same block composed in
-        a subsystem may take that port from another block."""
-        if self.kind != "bench" or self.subenvs or not self.passive_only:
-            return
+        """The DUT's reset is a port of an agent, and of none that DRIVES it: a passive
+        agent has no driver, and an `outputs` port is one the DUT drives. The top then
+        generates no reset, because an agent declares the port — so the DUT was
+        connected to a line nobody assigns, and a run that never reset it ended green.
+
+        A bench whose agents are all passive first (its tests used to start a sequence
+        on a null sequencer, and wait now); then the usual pair, an agent that drives
+        beside one that watches, where the watching one lists the reset too.
+
+        An `inouts` port is left alone beside an active agent: a pullup, or the DUT,
+        may hold such a line. Asked of the generated bench only: the same block composed
+        in a subsystem may take that port from another block."""
         d = self.dut
+        if self.kind != "bench" or self.subenvs:
+            return
         if not d.reset or d.external_reset or d.combinational or self.resets:
             return
-        owner = next(
-            (
-                a
-                for a in self.agents
-                if a.reset_port or any(p.name == d.reset for _, p in a.all_ports)
-            ),
-            None,
-        )
-        if owner is None:
-            return
-        port = owner.reset_port or d.reset
-        remove = (
-            f"Remove `reset_port` and the port '{port}' from the agent"
-            if owner.reset_port
-            else f"Remove '{port}' from the agent's ports"
-        )
-        raise ValueError(
-            f"the DUT's reset is driven by nobody: '{port}' is a port of agent "
-            f"'{owner.name}', and every agent of this bench is passive — a passive "
-            f"agent has no driver, so the port would float through every test. "
-            f"{remove} (the testbench top then generates the reset), or make the "
-            f"agent that should drive it active."
-        )
+        for owner in self.agents:
+            port = owner.reset_port or d.reset
+            inputs = [p.name for p in owner.input_ports]
+            outputs = [p.name for p in owner.output_ports]
+            alone = self.passive_only and port in [p.name for _, p in owner.all_ports]
+            remove = (
+                f"Remove `reset_port` and the port '{port}' from the agent"
+                if owner.reset_port
+                else f"Remove '{port}' from the agent's ports"
+            )
+            top = "(the testbench top then generates the reset)"
+            if alone or (port == d.reset and port in inputs and not owner.active):
+                agents = "agent"
+                if self.passive_only and len(self.agents) > 1:
+                    agents = "agent, as every agent of this bench,"
+                raise ValueError(
+                    f"the DUT's reset is driven by nobody: '{port}' is a port of agent "
+                    f"'{owner.name}', and that {agents} is passive — a passive "
+                    f"agent has no driver, so the port would float through every test. "
+                    f"{remove} {top}, or make the agent that should drive it active."
+                )
+            if d.reset in outputs:
+                raise ValueError(
+                    f"the DUT's reset is driven by nobody: '{d.reset}' is dut.reset, "
+                    f"an input of the DUT, and agent '{owner.name}' lists it under "
+                    f"`outputs`, the ports the DUT drives. Remove '{d.reset}' from the "
+                    f"agent's ports {top}, or move it to the agent's `inputs` (its "
+                    f"sequences then drive it). If the DUT does drive a port of that "
+                    f"name, name its reset in `dut.reset`, or write `dut.reset: ''` if "
+                    f"it has none."
+                )
 
     def _check_subsystem_top(self) -> None:
         """What `_check_as_top` asks of a subsystem top only."""

@@ -29,6 +29,7 @@ Three layers:
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from quick_uvm.generator import Generator
@@ -344,6 +345,100 @@ def test_a_commented_out_connection_is_ignored():
         "  demo dut_inst (\n    // .rst_n(a_if_inst.rst_n),\n    .din(a_if_inst.din)  );"
     )
     assert v == []
+
+
+# --- the port is an agent's, and that agent does not drive it ------------------
+
+
+def _from_file(tmp_path, cfg, **kw):
+    path = tmp_path / "c.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    return ProjectConfig.from_yaml(path, **kw)
+
+
+def _watcher(*inputs, **more):
+    return {
+        "name": "mon",
+        "interface": "mon_if",
+        "sequence_item": "mon_item",
+        "active": False,
+        "ports": {
+            "inputs": [{"name": n} for n in inputs],
+            "outputs": [{"name": "q", "width": 8}],
+        },
+        **more,
+    }
+
+
+def _beside(watcher, **over):
+    cfg = _cfg(**over)
+    cfg["agents"].append(watcher)
+    return cfg
+
+
+def test_a_reset_only_a_passive_agent_lists_is_refused(tmp_path):
+    # generated with exit 0: tb_top took `rst_n` from the monitor's interface, and
+    # neither the monitor nor the active agent beside it drives that line
+    with pytest.raises(ValueError, match="driven by nobody") as e:
+        _from_file(tmp_path, _beside(_watcher("rst_n", "sel")))
+    text = str(e.value)
+    assert "'rst_n' is a port of agent 'mon', and that agent is passive" in text
+    assert "Remove 'rst_n' from the agent's ports" in text
+
+
+def test_a_reset_listed_as_an_output_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="driven by nobody") as e:
+        _from_file(tmp_path, _with_port(_cfg(), "outputs"))
+    assert "agent 'cmd' lists it under `outputs`" in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        _beside(_watcher("sel")),  # the top drives it, as inferred
+        _beside(_watcher("sel"), reset={"external": True}),
+        _with_port(_beside(_watcher("sel")), "inputs"),  # the active agent does
+        # no reset of the DUT's: a port of that name is any other port
+        _beside(_watcher("rst_n"), dut={"name": "d", "clock": "clk", "reset": ""}),
+        _with_port(_cfg(dut={"name": "d", "clock": "clk", "reset": ""}), "outputs"),
+        _beside(_watcher("rst_n"), dut={"name": "d", "combinational": True}),
+    ],
+)
+def test_the_neighbours_of_that_shape_load(tmp_path, cfg):
+    _from_file(tmp_path, cfg)
+
+
+def test_a_block_of_a_composition_is_not_asked(tmp_path):
+    # another block may drive the port there
+    _from_file(tmp_path, _beside(_watcher("rst_n", "sel")), _child=True)
+
+
+# --- ... and one the agent drives, but not through a random field ---------------
+
+
+def _held(key, active_low=True, **agent):
+    cfg = _with_port(_cfg(reset={"active_low": active_low}), "inputs")
+    cfg["agents"][0]["ports"]["inputs"][-1][key] = False
+    cfg["agents"][0].update(agent)
+    return cfg
+
+
+@pytest.mark.parametrize("key", ["randomize", "rand_mode"])
+def test_an_active_low_reset_that_is_not_random_is_refused(key):
+    # `randomize() with {tr.rst_n == 1}` on a field that stays 0: the first item failed
+    with pytest.raises(ValidationError, match=f"Remove `{key}: false`") as e:
+        ProjectConfig.model_validate(_held(key))
+    assert "agent 'cmd' drives the DUT's reset 'rst_n'" in str(e.value)
+
+
+@pytest.mark.parametrize("key", ["randomize", "rand_mode"])
+def test_an_active_high_one_stays_legal(key):
+    # 0 is the released level there, and 0 is what the field holds
+    ProjectConfig.model_validate(_held(key, active_low=False))
+
+
+def test_a_passive_agents_reset_is_not_asked():
+    ProjectConfig.model_validate(_held("randomize", active=False))
 
 
 # --- 4. every generated example -----------------------------------------------
