@@ -6130,6 +6130,13 @@ class ProjectConfig(_SchemaModel):
                     f"sequencer per replica. Remove `replicas`, or the register "
                     f"model."
                 )
+            if not ral_ag.active:
+                raise ValueError(
+                    f"register_model.bus_agent '{ral_ag.name}' is passive: it has no "
+                    f"sequencer, and register reads and writes are sent through it. "
+                    f"Set `active: true` on it (for an agent of a VIP, in the VIP's "
+                    f"configuration), or name the agent that drives the bus."
+                )
             if ral_ag.is_responder and not ral_ag.is_proactive:
                 raise ValueError(
                     f"register_model.bus_agent targets RESPONDER agent "
