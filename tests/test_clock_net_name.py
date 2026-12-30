@@ -416,3 +416,27 @@ def test_a_subsystem_section_that_uses_the_old_net_is_refused(tmp_path):
     _edit(out, END, "  soc_glue u_glue (.clk(clk));\n" + END)
     with pytest.raises(MergeError, match="has no such net"):
         Generator(_top(tmp_path, NET)).generate_all(out, backup=False)
+
+
+def _with_clock_port(side="inputs", **kw):
+    cfg = _flat("clk", **kw)
+    cfg["dut"]["clock"] = "pclk"
+    cfg["agents"][0]["ports"][side].append({"name": "pclk"})
+    return cfg
+
+
+@pytest.mark.parametrize("side", ["inputs", "outputs"])
+def test_an_agent_port_that_is_the_duts_clock_is_refused(tmp_path, side):
+    # the top connected the DUT port twice, and its stub declared it twice
+    with pytest.raises(ValueError, match="agent 'a' port 'pclk' is also dut.clock"):
+        _load(_with_clock_port(side), tmp_path)
+
+
+def test_that_port_name_where_it_is_not_the_duts_clock(tmp_path):
+    cfg = _with_clock_port()
+    cfg["dut"]["clock"] = "clk"
+    _load(cfg, tmp_path)
+    cfg = _with_clock_port()
+    cfg["dut"].update(combinational=True, reset="")
+    del cfg["reset"], cfg["clock"]
+    _load(cfg, tmp_path)  # no clock is connected to a combinational DUT

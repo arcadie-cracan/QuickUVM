@@ -6192,8 +6192,18 @@ class ProjectConfig(_SchemaModel):
         # agent port sharing a clock/reset net name would double-drive it. (Legacy path
         # allows an agent-driven reset port named `dut.reset` — so multi-domain only.)
         multi = self.multi_domain
+        clock_ports = {n for n, _ in self.dut_clock_ports}
+        if self.kind == "bench" and not self.subenvs and not multi:
+            for a in self.agents:
+                for _, p in a.all_ports:
+                    if p.name in clock_ports:
+                        raise ValueError(
+                            f"agent '{a.name}' port '{p.name}' is also dut.clock — "
+                            f"the testbench top drives that DUT port from the clock it "
+                            f"generates, and would connect it twice. Remove the port "
+                            f"from the agent, or correct dut.clock."
+                        )
         if multi:
-            clock_ports = {n for n, _ in self.dut_clock_ports}
             if clock_ports & reset_set:
                 raise ValueError(
                     f"dut.clock '{self.dut.clock}' is also the name of a reset domain "
