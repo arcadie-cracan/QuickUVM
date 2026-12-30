@@ -4,10 +4,13 @@ QuickUVM CLI — entry point: quick-uvm
 
 from __future__ import annotations
 
+import codecs
 import datetime
 import json
+import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
@@ -21,6 +24,7 @@ from .generator import (
     GenerationError,
     Generator,
     is_users_design,
+    not_utf8,
     read_sections_record,
 )
 from .merger import MergeError, analyze
@@ -29,6 +33,41 @@ from .models import ProjectConfig
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# What the messages are written with and a stream of another encoding may not have.
+_PLAIN = {"→": "->", "—": "-", "–": "-", "…": "...", "“": '"', "”": '"', "’": "'"}
+
+
+def _plain(exc: UnicodeError) -> tuple[str, int]:
+    """The codec error handler of our output: a character the stream cannot take is
+    written as its ASCII likeness, else as `?`."""
+    if not isinstance(exc, UnicodeEncodeError):
+        raise exc
+    lost = exc.object[exc.start : exc.end]
+    return "".join(_PLAIN.get(c, "?") for c in lost), exc.end
+
+
+codecs.register_error("quickuvm_plain", _plain)
+
+
+def _make_streams_safe() -> None:
+    """A redirected or piped stream has the locale's encoding, on Windows a code page
+    without `→`: the first line of `generate > log.txt` ended the run with a
+    UnicodeEncodeError, and nothing was generated."""
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if hasattr(stream, "reconfigure") and not encoding.startswith("utf"):
+            stream.reconfigure(errors="quickuvm_plain")
+
+
+class _Cli(click.Group):
+    """The command group; `--help` prints before any command's own code runs, so the
+    streams are looked after here."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        _make_streams_safe()
+        return super().main(*args, **kwargs)
 
 
 def _status_icon(status: str) -> str:
@@ -110,7 +149,7 @@ def _load_config(config: str) -> ProjectConfig:
 # ---------------------------------------------------------------------------
 
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(cls=_Cli, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, "-V", "--version")
 def main() -> None:
     """QuickUVM — UVM testbench generator (Paradigm Works style).\n
@@ -314,7 +353,9 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
         ],
     }
 
-    text = yaml.dump(starter, default_flow_style=False, sort_keys=False)
+    text = yaml.dump(
+        starter, default_flow_style=False, sort_keys=False, allow_unicode=True
+    )
 
     # The starter must generate as written: a name that cannot be a SystemVerilog
     # name (`--name my-proj` gives the agent `my-proj_agt`), or one a generated
@@ -324,7 +365,7 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
     reason = None
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "starter.yaml"
-        probe.write_text(text)
+        probe.write_text(text, encoding="utf-8")
         try:
             ProjectConfig.from_yaml(probe)
         except ValidationError as exc:
@@ -341,7 +382,7 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
     if dest.exists():
         click.confirm(f"{dest} already exists. Overwrite?", abort=True)
 
-    dest.write_text(text)
+    dest.write_text(text, encoding="utf-8")
     click.echo(f"Created {dest}")
     click.echo(f"  Edit it, then run:  quick-uvm generate --config {dest}")
 
@@ -613,11 +654,14 @@ def status(config: str, output: str | None) -> None:
                 "`generate` leaves as it is"
             )
             continue
-        st = analyze(
-            dest,
-            gen.render(spec),
-            None if record is None else record.get(spec.output, {}),
-        )
+        try:
+            st = analyze(
+                dest,
+                gen.render(spec),
+                None if record is None else record.get(spec.output, {}),
+            )
+        except UnicodeDecodeError as exc:
+            raise click.ClickException(not_utf8(dest, exc))
         if st is None or st.clean:
             continue
         any_findings = True

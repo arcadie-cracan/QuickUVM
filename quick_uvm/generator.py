@@ -366,7 +366,18 @@ def _write_sections_record(output_dir: Path, files: dict[str, dict[str, str]]) -
     path.write_text(text, encoding="utf-8")
 
 
-def _next_backup_path(path: Path) -> Path:
+def not_utf8(path: Path, exc: UnicodeDecodeError) -> str:
+    """What to say of a generated file an editor saved in another encoding."""
+    line = exc.object.count(b"\n", 0, exc.start) + 1
+    return (
+        f"{path} is not a UTF-8 file any more (line {line} has a byte that is no "
+        f"UTF-8 character): an editor saved it in another encoding, and the code in "
+        f"its sections cannot be read. Save it as UTF-8, then generate again. "
+        f"Nothing was written."
+    )
+
+
+def next_backup_path(path: Path) -> Path:
     """Return the first free rolling backup path ``<file>.bak.<N>``.
 
     Existing backups are never overwritten: ``N`` increments until an unused
@@ -1810,7 +1821,7 @@ class Generator:
 
         existed = output_path.exists()
         if existed and backup:
-            shutil.copy2(output_path, _next_backup_path(output_path))
+            shutil.copy2(output_path, next_backup_path(output_path))
         output_path.write_text(merged, encoding="utf-8")
         return ("updated" if existed else "created", str(output_path))
 
@@ -1901,14 +1912,17 @@ class Generator:
                     planned.append((spec, "", None))
                     continue
                 content = self.render(spec)
-                merged = self._plan(
-                    path,
-                    content,
-                    allow_drop=allow_drop,
-                    generated_before=(
-                        None if before is None else before.get(spec.output, {})
-                    ),
-                )
+                try:
+                    merged = self._plan(
+                        path,
+                        content,
+                        allow_drop=allow_drop,
+                        generated_before=(
+                            None if before is None else before.get(spec.output, {})
+                        ),
+                    )
+                except UnicodeDecodeError as exc:
+                    raise GenerationError(not_utf8(path, exc)) from exc
                 planned.append((spec, content, merged))
         except BaseException:
             # the notes are of merges that were planned and never made
