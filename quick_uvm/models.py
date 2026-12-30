@@ -5117,7 +5117,9 @@ class ProjectConfig(_SchemaModel):
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
                     own += " m_accepted m_answered m_patience m_ending m_owed"
-                    own += " answered waited"
+                    own += " m_open m_named m_due settle settle_one"
+                    own += " unanswered fix_what_is_owed"
+                    own += " request_accepted request_answered"
                 if a.is_responder:
                     own += " m_responses" + (" m_t0" if a.is_prefetch else "")
                     own += " m_active_drives" if a.idle else ""
