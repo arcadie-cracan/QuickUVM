@@ -354,3 +354,52 @@ def test_enum_printed_by_name(tmp_path):
     agent = _ag([PortConfig(name="op", width=4, enum=OPS)])
     txt = _trans(tmp_path, agent)
     assert 'op=%s ", op.name() != "" ? op.name() : ' in " ".join(txt.split())
+
+
+# ---- the width of a built-in `type:` ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "type_, width",
+    [
+        ("byte", 8),
+        ("shortint unsigned", 16),
+        ("int", 32),
+        ("integer", 32),
+        ("longint", 64),
+        ("time", 64),
+        ("bit", 1),
+        ("logic [7:0]", 8),
+        ("logic signed [0:15]", 16),
+        ("bit [1:0][7:0]", 16),
+    ],
+)
+def test_a_built_in_type_says_the_ports_width(type_, width):
+    assert PortConfig(name="p", type=type_).width == width
+    assert PortConfig(name="p", type=type_, width=width).width == width
+
+
+def test_that_width_is_the_interfaces(tmp_path):
+    # it was 1: a byte in the item, one wire in the interface and at the DUT
+    agent = _ag([PortConfig(name="a", type="byte")])
+    Generator(_cfg(agent)).generate_all(tmp_path)
+    assert "logic [7:0] a;" in (tmp_path / "alu_if.sv").read_text()
+
+
+@pytest.mark.parametrize(
+    "type_, width",
+    [("logic [7:0]", 4), ("logic [7:0]", 9), ("byte", 9), ("bit", 2), ("int", 33)],
+)
+def test_a_width_that_is_not_the_types_is_refused(type_, width):
+    with pytest.raises(ValueError, match="`width:` says") as e:
+        PortConfig(name="p", type=type_, width=width)
+    assert f"`type: {type_}`" in str(e.value)
+
+
+def test_the_widths_that_are_not_judged():
+    # a wider type by name holds every value of the lines
+    assert PortConfig(name="p", type="int", width=8).width == 8
+    # and these the YAML cannot size: `width:` says it
+    for type_ in ("pkg::t", "logic [pkg::W-1:0]"):
+        assert PortConfig(name="p", type=type_, width=5).width == 5
+        assert PortConfig(name="p", type=type_).width == 1

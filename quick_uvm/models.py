@@ -181,6 +181,68 @@ def _param_type_ok(type_: str) -> bool:
     return not any(n in _SV_KEYWORDS for n in names)
 
 
+class _BuiltinType(NamedTuple):
+    """What the text of a built-in integral type says: its bits, and what it holds."""
+
+    bits: int
+    low: int
+    high: int
+    ranged: bool  # written with a range, `logic [7:0]`, or a name alone (`byte`)
+
+
+_TYPE_BITS = {
+    "byte": 8,
+    "shortint": 16,
+    "int": 32,
+    "integer": 32,
+    "longint": 64,
+    "time": 64,
+}
+_BUILTIN_RE = re.compile(
+    r"(?P<base>[a-z]+)?\s*(?P<sign>\b(?:signed|unsigned)\b)?\s*"
+    r"(?P<dims>(?:\[\s*\d+\s*:\s*\d+\s*\]\s*)*)"
+)
+
+
+def _builtin_type(text: str) -> _BuiltinType | None:
+    """The size of `byte`, `int unsigned`, `logic signed [7:0]`, `[3:0]` — None for
+    what the YAML cannot size: a type of a package, a range that is not two numbers,
+    `real`, and a parameter without a type or a range, which takes its value's."""
+    m = _BUILTIN_RE.fullmatch(text.strip())
+    if m is None:
+        return None
+    base, sign, dims = m["base"], m["sign"], m["dims"]
+    if base in ("signed", "unsigned"):
+        base, sign = None, base
+    bits = _TYPE_BITS.get(base or "", 1)
+    if base in _TYPE_BITS:
+        if dims:
+            return None  # not legal; not this rule's to say
+        signed = sign == "signed" or (sign is None and base != "time")
+    elif base in ("bit", "logic", "reg") or (base is None and dims):
+        signed = sign == "signed"
+        for left, right in re.findall(r"(\d+)\s*:\s*(\d+)", dims):
+            bits *= abs(int(left) - int(right)) + 1
+    else:
+        return None
+    low, high = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if signed else (0, 0)
+    return _BuiltinType(bits, low, high if signed else (1 << bits) - 1, bool(dims))
+
+
+def _check_fits_type(type_: str, value: int, what: str) -> None:
+    """A parameter's value must be one its type holds: `parameter bit W = 9` is 1."""
+    t = _builtin_type(type_)
+    if t is None or t.low <= value <= t.high:
+        return
+    got = value % (1 << t.bits)
+    got -= (1 << t.bits) if got > t.high else 0
+    raise ValueError(
+        f"{what} is {value}, and its type `{type_.strip()}` holds {t.low}..{t.high}: "
+        f"the generated bench would have {got}. Give the parameter a type that holds "
+        f"the value (`int` for a width), or correct the value."
+    )
+
+
 def _check_sv_identifier(
     name: str, what: str, *, keywords: frozenset[str] = _SV_KEYWORDS
 ) -> None:
@@ -426,7 +488,9 @@ class PortConfig(_SchemaModel):
     # WHITE BOX escape hatch (powerful when needed): reference an EXTERNAL SV type
     # (e.g. a DUT/spec package type). The package must be compiled (present in the
     # filelist); a fully-qualified `pkg::type` works as-is, or add the package to
-    # project.imports to also use its names unqualified in tb_pkg.
+    # project.imports to also use its names unqualified in tb_pkg. Write its `width:`
+    # too — the width of a type that is only named here cannot be read from it; a
+    # built-in type (`byte`, `logic signed [7:0]`) says its own.
     type: str | None = None
     # Packed composite fields (still interface wires, fixed-width). A multi-dim
     # packed array `bit [d0-1:0]..[dn-1:0]` (packed_dims = [d0,..,dn]) or a packed
@@ -505,7 +569,30 @@ class PortConfig(_SchemaModel):
                 raise ValueError(
                     f"port '{self.name}': set width_param OR width, not both."
                 )
+        self._take_type_width()
         return self
+
+    def _take_type_width(self) -> None:
+        """A built-in `type:` says how wide the port is: that is its `width`, unless one
+        is written. (`width` was 1 without a word: `type: byte` gave the item a byte and
+        the interface one wire.) A type of a package cannot be sized from here, and
+        needs its `width:`.
+
+        A written width must be the type's. One difference is let through: a type that
+        is a name alone and wider than the port (`int` for 8 wires), which holds every
+        value of the lines."""
+        size = _builtin_type(self.type) if self.type else None
+        if size is None or self.width_param:
+            return
+        if "width" not in self.model_fields_set:
+            self.width = size.bits
+        elif self.width > size.bits or (self.width != size.bits and size.ranged):
+            raise ValueError(
+                f"port '{self.name}': `type: {self.type}` is {size.bits} bit(s) and "
+                f"`width:` says {self.width} — the interface would have {self.width} "
+                f"wire(s) for a field of {size.bits} bit(s). Remove `width:` (the "
+                f"type's is taken), or correct one of the two."
+            )
 
     @model_validator(mode="after")
     def _check_enum_values(self) -> PortConfig:
@@ -880,6 +967,9 @@ class ParamConfig(_SchemaModel):
                 f"parameter is declared in the interface's header, where a type "
                 f"imported into the agent's package is not visible."
             )
+        _check_fits_type(
+            self.type, self.default, f"parameter '{self.name}': the default"
+        )
         return self
 
 
@@ -1911,6 +2001,11 @@ class AgentConfig(_SchemaModel):
                             f"agent '{self.name}': instance '{inst.name}' sets unknown "
                             f"parameter '{k}' (parameters: {pnames})."
                         )
+                    _check_fits_type(
+                        next(p.type for p in self.parameters if p.name == k),
+                        inst.values[k],
+                        f"agent '{self.name}': instance '{inst.name}': parameter '{k}'",
+                    )
         # I-9 — count: N identical replicas sharing one vectored DUT.
         if self.replicas < 1:
             raise ValueError(f"agent '{self.name}': `replicas` must be >= 1.")
@@ -3293,14 +3388,11 @@ class ProbeConfig(_SchemaModel):
 
     @property
     def _as_port(self) -> PortConfig:
-        return PortConfig(
-            name=self.name,
-            width=self.width,
-            enum=self.enum,
-            type=self.type,
-            packed_dims=self.packed_dims,
-            struct=self.struct,
-        )
+        said = {k: getattr(self, k) for k in ("name", "enum", "type", "packed_dims")}
+        # the interface declares a probe of a `type:` with it, whatever `width` says
+        if not self.type:
+            said["width"] = self.width
+        return PortConfig.model_validate({**said, "struct": self.struct})
 
     @property
     def is_typed(self) -> bool:
@@ -6686,6 +6778,11 @@ class ProjectConfig(_SchemaModel):
                                 f"'{child.original_dut_name or child.dut.name}' "
                                 f"(declared: {sorted(declared)})."
                             )
+                        for a in _all_descendant_agents(child):
+                            for p in a.parameters:
+                                if p.name == k:
+                                    what = f"subenv '{s.name}': params: '{k}'"
+                                    _check_fits_type(p.type, v, what)
                         _bake_param(child, k, v)
                 cfg.subenv_configs[s.name] = child
             cfg.validate_subenv_composition()

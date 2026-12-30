@@ -395,7 +395,12 @@ def _param(type_):
     ],
 )
 def test_param_type_accepted(type_):
-    _accepted(_param(type_))
+    def edit(c):
+        _param(type_)(c)
+        if type_ in ("bit", "reg"):
+            _agent(c)["parameters"][0]["default"] = 1  # one bit holds no 8
+
+    _accepted(edit)
 
 
 @pytest.mark.parametrize(
