@@ -194,6 +194,18 @@ def _skew_literal(pct: int, period_ts: int) -> str:
     return f"{q}.{r:02d}".rstrip("0").rstrip(".")
 
 
+def _manifest_config(agent: AgentConfig) -> dict:
+    """An agent's configuration as a VIP's manifest records it: the keys that are not
+    at their default, and the `width:` of every port with a `type:`. There no width
+    means "the type's", so `{type: int, width: 1}` without its 1 is 32 wires."""
+    config = agent.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    for ports in (config.get("ports") or {}).values():
+        for port in ports:
+            if "type" in port:
+                port.setdefault("width", 1)
+    return config
+
+
 # ---------------------------------------------------------------------------
 # FileSpec — describes one file to generate
 # ---------------------------------------------------------------------------
@@ -1258,7 +1270,7 @@ class Generator:
                     ),
                     # the delay in the interface's `output #<n>`, and the unit it is
                     # meant in: the consumer compiles that number under ITS
-                    # -timescale (see `ProjectConfig._check_vip_drive_skew`)
+                    # -timescale (see `ProjectConfig._check_drive_delays`)
                     "drive_skew": yaml.safe_load(
                         _skew_literal(
                             cfg.agent_clock(a).drive_offset_pct,
@@ -1266,9 +1278,7 @@ class Generator:
                         )
                     ),
                     "timescale_unit": cfg.timescale_unit,
-                    "config": a.model_dump(
-                        mode="json", exclude_defaults=True, exclude_none=True
-                    ),
+                    "config": _manifest_config(a),
                 }
                 for a in cfg.generated_agents
             },
