@@ -4,8 +4,8 @@
 
 **Look at these before you generate an existing bench again** (each has its entry below):
 
-- a passive agent with inputs on a clocked DUT samples them one clock-edge step earlier: a
-  model that was adjusted to the old pairing has to lose the adjustment;
+- a passive agent with inputs on a clocked DUT pairs them with the outputs that answer
+  them: a model that was adjusted to the old pairing has to lose the adjustment;
 - a response that never came is an error with `max_latency`, no longer a warning;
 - an X on a `packed_dims` or `struct` output is a mismatch, it used to read as 0;
 - a key written twice, a `width:` that contradicts a built-in `type:`, a passive bus agent
