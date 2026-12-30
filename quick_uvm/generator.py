@@ -4,6 +4,7 @@ Generator — orchestrates Jinja2 rendering and output file management.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
@@ -26,19 +28,29 @@ from .models import (
     ScoreboardSpec,
     TestConfig,
 )
+from .template_cache import template_cache
 
 # ---------------------------------------------------------------------------
 # Jinja2 environment
 # ---------------------------------------------------------------------------
 
 
+# How the templates are read. A change here changes the compiled code, so it is part
+# of where that is kept (`template_cache`).
+_JINJA_SYNTAX: dict[str, Any] = {
+    "keep_trailing_newline": True,
+    "trim_blocks": True,
+    "lstrip_blocks": True,
+}
+
+
 def _make_jinja_env() -> Environment:
+    options = hashlib.sha256(repr(sorted(_JINJA_SYNTAX.items())).encode()).hexdigest()
     env = Environment(
         loader=PackageLoader("quick_uvm", "templates"),
         undefined=StrictUndefined,
-        keep_trailing_newline=True,
-        trim_blocks=True,
-        lstrip_blocks=True,
+        bytecode_cache=template_cache(options[:8]),
+        **_JINJA_SYNTAX,
     )
     env.filters["constraint_statement"] = constraint_statement
     return env
