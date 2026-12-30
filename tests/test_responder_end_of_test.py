@@ -3,9 +3,12 @@
 * A pipelined responder whose DUT still asks at the end always has a request in flight;
   only the requests that had the time to be answered are judged.
 * `idle:` lowers a response the cycle after it is taken, for a pipelined responder too.
+* A register test (`sb_enable` cleared) reads registers; its DUT may ask for nothing.
 """
 
 import re
+
+import pytest
 
 from quick_uvm.generator import Generator
 from quick_uvm.models import ProjectConfig
@@ -107,3 +110,27 @@ def test_idle_on_a_pipelined_responder_is_driven(tmp_path):
     _gen(tmp_path / "held", agents=[_mem(**_PIPELINED)])
     held = (tmp_path / "held/mem_driver.svh").read_text()
     assert "try_next_item" not in held and "drive_idle" not in held
+
+
+@pytest.mark.parametrize("shape", [{}, {"idle": {"rv": 0}}], ids=["held", "idle"])
+def test_a_register_test_does_not_ask_the_responder_for_answers(tmp_path, shape):
+    model = {"package": "ral_pkg", "block": "blk", "bus_agent": "h"}
+    _gen(tmp_path / "reg", agents=[_HOST, _mem(**shape)], register_model=model)
+    check = _function(
+        (tmp_path / "reg/mem_driver.svh").read_text(), "function void check_phase"
+    )
+    off = check.index("if (!checked) return;")
+    assert check.index('get(this, "", "sb_enable", checked)') < off
+    assert off < check.index("DEAD_RESPONDER")
+    # no register test, nothing to respect
+    _gen(tmp_path / "plain", agents=[_HOST, _mem(**shape)])
+    assert "sb_enable" not in (tmp_path / "plain/mem_driver.svh").read_text()
+
+
+def test_a_vips_responder_respects_it_because_its_consumer_may_have_registers(tmp_path):
+    vip = {k: v for k, v in _BASE.items() if k != "tests"}  # a VIP has none
+    vip |= {"kind": "vip", "layout": "packaged", "agents": [_mem()]}
+    config = ProjectConfig.model_validate(vip)
+    Generator(config).generate_all(tmp_path, backup=False)
+    drivers = list(tmp_path.rglob("mem_driver.svh"))
+    assert drivers and all("sb_enable" in d.read_text() for d in drivers)

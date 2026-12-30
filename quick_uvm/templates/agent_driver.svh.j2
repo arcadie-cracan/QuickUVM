@@ -349,7 +349,16 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
 {% endif %}
 
   function void check_phase (uvm_phase phase);
+{% if register_model or bench_kind == "vip" %}
+    // A register test clears `sb_enable`: the register model checks it, and a DUT whose
+    // registers are read may ask this responder for nothing.
+    bit checked = 1;
     super.check_phase(phase);
+    void'(uvm_config_db#(bit)::get(this, "", "sb_enable", checked));
+    if (!checked) return;
+{% else %}
+    super.check_phase(phase);
+{% endif %}
     if (m_responses == 0)
       `uvm_error("DEAD_RESPONDER",
                  {"this responder drove ZERO responses — the DUT never got an answer. ",
