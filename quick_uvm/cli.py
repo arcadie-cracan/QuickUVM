@@ -49,6 +49,48 @@ def _echo_ignored_num_items(cfg: ProjectConfig) -> None:
         )
 
 
+def _echo_idle_register_accesses(cfg: ProjectConfig) -> None:
+    """`register_model.coverage` counts what the bus agent's monitor publishes."""
+    if cfg.reg_coverage_counts_idle and cfg.reg_bus_agent is not None:
+        click.echo(
+            f"\n  [!]  register_model.coverage counts idle bus cycles: agent "
+            f"'{cfg.reg_bus_agent.name}' has no `emit_when:`, so its monitor publishes "
+            f"an item on every clock and each is an access to the register whose "
+            f"address is on the bus. Give the agent `emit_when: <its valid>`, or an "
+            f"idle item an address that is no register's in the adapter's bus2reg.",
+            err=True,
+        )
+
+
+def _echo_missing_filelist(
+    cfg: ProjectConfig, out_dir: Path, results: list[tuple[str, str]]
+) -> None:
+    """The Makefile elaborates from a filelist the user writes: say so while it is not
+    there, and what goes in it. Without one `make` stops at "No rule to make target"."""
+    written = [Path(path).resolve() for _, path in results]
+    if cfg.regress is None or (out_dir / "Makefile").resolve() not in written:
+        return
+    filelist = out_dir / cfg.regress.filelist
+    if filelist.exists() or filelist.resolve() in written:
+        return
+    if cfg.is_selftest:
+        rtl = ""
+    elif cfg.subenvs:
+        rtl = ", with the RTL of the blocks before the last"
+    else:
+        rtl = f", with your RTL in place of the stub {cfg.dut.name}.sv"
+    unit = cfg.subsystem_timescale_unit
+    click.echo(
+        f"\n  [!]  the Makefile elaborates from {cfg.regress.filelist} "
+        f"(`regress.filelist`), which does not exist: `make` stops until you write it. "
+        f"It holds the switches -uvm, -access +rwc, -timescale 1{unit}/1{unit} and "
+        f"-top {cfg.top_name}, a +incdir+ of {out_dir.name}, and the .sv files of "
+        f"{out_dir.name} in the order of its run.f{rtl}. Paths start at the "
+        f"filelist's own folder.",
+        err=True,
+    )
+
+
 def _echo_section_notes(gen: Generator) -> None:
     """Say what the merge did with generated section bodies (see merger.merge)."""
     notes = gen.section_notes
@@ -195,6 +237,10 @@ def generate(
     _echo_section_notes(gen)
 
     _echo_ignored_num_items(cfg)
+
+    _echo_idle_register_accesses(cfg)
+
+    _echo_missing_filelist(cfg, out_dir, results)
 
     kept = [Path(p).name for s, p in results if s == "kept"]
     for name in kept:

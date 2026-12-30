@@ -134,7 +134,7 @@ dut:
                          # silence port-not-covered diagnostics.
 
 clock:
-  period: 10
+  period: 10             # 2 or more, odd too; for 1 ns write {period: 1000, unit: ps}
   unit: ns
   drive_offset_pct: 20
   # name: core_clk     # the clock NET of tb_top (default `clk`). The DUT's port

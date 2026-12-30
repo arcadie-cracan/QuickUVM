@@ -1103,6 +1103,12 @@ class AgentConfig(_SchemaModel):
     # (written since 1.8.0), None when it does not say. A subsystem top connects a
     # VIP's reset to a net of its own and must know the level the VIP waits for.
     ref_reset_active_low: bool | None = Field(default=None, exclude=True, repr=False)
+    # The delay after the clock edge in the VIP's `<agent>_if` (`output #<n>`), and the
+    # unit it was written in: the manifest's `drive_skew` and `timescale_unit`. None
+    # when the manifest does not say (an older one), and then nothing is judged.
+    ref_drive_skew: tuple[float, str] | None = Field(
+        default=None, exclude=True, repr=False
+    )
     # #145 — a BOUNDARY agent of a subsystem top names the composed block whose
     # clock and reset it runs on (`subenvs[].name`): its interface is instantiated
     # on that block's nets, and its driver and monitor wait for that block's reset.
@@ -1482,6 +1488,7 @@ class AgentConfig(_SchemaModel):
                 "ref_filelist",
                 "ref_reset",
                 "ref_reset_active_low",
+                "ref_drive_skew",
             }
             for k in runtime & set(data):
                 raise ValueError(
@@ -2861,9 +2868,13 @@ class RegisterModelConfig(_SchemaModel):
     # with any external RAL, built with UVM_CVR covergroups or not) plus a per-register
     # covergroup, and at end of test reports "N/M read, N/M written" — access-aware (a
     # read-only register is not expected to be written, so 100% is reachable and a
-    # `never written` line is a real hole). Scope: it counts PREDICTED accesses, i.e.
-    # RAL-initiated (reg.read/write) front-door traffic; raw bus sequences bypassing the
-    # RAL are not counted. It is access coverage, not field-VALUE (UVM_CVR_FIELD_VALS).
+    # `never written` line is a real hole). Scope: it counts PREDICTED accesses. With
+    # `use_predictor` (the default) that is every item the bus agent's monitor publishes
+    # at a register's address: raw bus sequences too, and — without `emit_when:` on the
+    # agent, when the monitor publishes on every clock — idle cycles, which an adapter
+    # maps to reads (`reg_coverage_counts_idle`). Without the predictor it is the
+    # register model's own reads and writes. It is access coverage, not field-VALUE
+    # (UVM_CVR_FIELD_VALS).
     coverage: bool = False
     backdoor_root: str | None = None  # absolute HDL path to the regfile instance;
     # set to enable backdoor (model.add_hdl_path)
@@ -3747,22 +3758,30 @@ class RegressConfig(_SchemaModel):
         return [{"name": r.name, "seeds": r.seeds or self.seeds} for r in self.runs]
 
 
-def _resolve_vip_refs(
-    raw: dict, cfg_dir: Path
-) -> dict[str, tuple[str, str | None, bool | None]]:
+class VipRef(NamedTuple):
+    """What a `from_vip` entry's manifest says beyond the agent's configuration: the
+    `ref_*` fields of the agent (see `AgentConfig`)."""
+
+    filelist: str
+    reset: str | None
+    reset_active_low: bool | None
+    drive_skew: tuple[float, str] | None
+
+
+def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, VipRef]:
     """F2' — resolve `agents:` REFERENCE entries (`{name, from_vip}`) in place.
 
     An agent may be DECLARED (the ordinary full entry) or REFERENCED from an
     external, separately-generated VIP: `{name: io, from_vip: <path to .qvip>}`.
     This reads each manifest (relative to the consuming config file), REPLACES
     the reference entry with the reconstructed agent config, and returns
-    {agent name: absolute path to the VIP's package filelist} so from_yaml can
-    mark the agents is_reference=True AFTER validation (the generator then skips
-    their source and chains the filelist with Cadence `-F`). The runtime fields
-    are set post-validation — never via the input dict — so user YAML supplying
+    {agent name: `VipRef`, with the absolute path to the VIP's package filelist} so
+    from_yaml can mark the agents is_reference=True AFTER validation (the generator
+    then skips their source and chains the filelist with Cadence `-F`). The runtime
+    fields are set post-validation — never via the input dict — so user YAML supplying
     them is rejected fail-closed. Mutates `raw` in place.
     """
-    resolved: dict[str, tuple[str, str | None, bool | None]] = {}
+    resolved: dict[str, VipRef] = {}
     agents = raw.get("agents")
     if not isinstance(agents, list):
         return resolved
@@ -3824,10 +3843,13 @@ def _resolve_vip_refs(
                 f"the VIP's own configuration and generate the VIP again.\n{e}"
             ) from e
         low = entry.get("reset_active_low")
-        resolved[name] = (
+        skew, unit = entry.get("drive_skew"), entry.get("timescale_unit")
+        said = isinstance(skew, (int, float)) and not isinstance(skew, bool)
+        resolved[name] = VipRef(
             str((man_path.parent / entry["filelist"]).resolve()),
             _vip_interface_reset(man_path.parent, entry),
             low if isinstance(low, bool) else None,
+            (skew, str(unit)) if said and unit in _UNIT_MAG else None,
         )
         agents[i] = agent_dict
     return resolved
@@ -4365,6 +4387,43 @@ class ProjectConfig(_SchemaModel):
         if clock.unit == ts:
             return clock.period
         return clock.period * (_UNIT_MAG[clock.unit] // _UNIT_MAG[ts])
+
+    @property
+    def generated_clocks(self) -> list[tuple[str, ClockConfig, int]]:
+        """Every clock the generated top makes with a `clkgen`: (whose it is, for a
+        message; the clock; its period in the unit of the bench's -timescale).
+
+        A VIP generates no top, and a clock the DUT drives has no `clkgen`. A
+        subsystem top makes its clocked blocks' clocks, and the shared one only for
+        the boundary agents and the combinational blocks that sit on it — whose own
+        `clock:` is not used there."""
+        if self.is_vip:
+            return []
+        if not self.subenvs:
+            return [
+                ("", c, self.clock_period_ts(c))
+                for c in self.effective_clocks
+                if not c.observed
+            ]
+        out = [
+            (
+                f"block '{'.'.join(lv.path)}': ",
+                lv.sv.cfg.effective_clocks[0],
+                lv.clock_period_ts,
+            )
+            for lv in self.leaf_views
+            if lv.clocked
+        ]
+        if self.has_shared_clock:
+            out.append(("", self.clock, self.clock_period_ts(self.clock)))
+        return out
+
+    @property
+    def odd_clock_period(self) -> bool:
+        """Does any generated clock have an odd period? Its two halves then differ by
+        one time unit, and `clkgen` writes them apart. Even periods alone keep the
+        one-line generator."""
+        return any(p % 2 for _, _, p in self.generated_clocks)
 
     @property
     def subsystem_timescale_unit(self) -> str:
@@ -6960,6 +7019,16 @@ class ProjectConfig(_SchemaModel):
             (a for a in self.agents if a.name == self.register_model.bus_agent), None
         )
 
+    @property
+    def reg_coverage_counts_idle(self) -> bool:
+        """Does `register_model.coverage` count the bus's idle cycles as accesses? The
+        predictor takes every item of the bus agent's monitor, and without `emit_when:`
+        that is one on every clock."""
+        rm, bus = self.register_model, self.reg_bus_agent
+        return bool(
+            rm and rm.coverage and rm.use_predictor and bus and not bus.emit_when
+        )
+
     @classmethod
     def from_yaml(cls, path: str | Path, _child: bool = False) -> ProjectConfig:
         """Load, validate and — for a subsystem — compose a configuration.
@@ -6975,7 +7044,7 @@ class ProjectConfig(_SchemaModel):
         # (uniqueness, env wiring); the runtime marks (is_reference/ref_filelist,
         # which make the generator SKIP its source) are applied AFTER validation,
         # so they are never valid user input.
-        ref_filelists: dict[str, tuple[str, str | None, bool | None]] = {}
+        ref_filelists: dict[str, VipRef] = {}
         if isinstance(raw, dict):
             ref_filelists = _resolve_vip_refs(raw, path.parent)
         if ref_filelists and (
@@ -6989,9 +7058,10 @@ class ProjectConfig(_SchemaModel):
         for a in cfg.agents:
             if a.name in ref_filelists:
                 a.is_reference = True
-                a.ref_filelist, a.ref_reset, a.ref_reset_active_low = ref_filelists[
-                    a.name
-                ]
+                ref = ref_filelists[a.name]
+                a.ref_filelist, a.ref_reset = ref.filelist, ref.reset
+                a.ref_reset_active_low = ref.reset_active_low
+                a.ref_drive_skew = ref.drive_skew
         cfg._check_vip_coverage()
         # a subsystem top's VIP resets are judged once its blocks are loaded: a
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
@@ -7207,6 +7277,8 @@ class ProjectConfig(_SchemaModel):
         self._check_enum_value_names()
         self._check_passive_reset()
         self._check_num_items_read()
+        self._check_clock_halves()
+        self._check_vip_drive_skew()
         if not self.is_vip:  # its width is the consumer's to set, and is asked there
             self._check_parameter_widths("")
         if self.subenvs:
@@ -7220,6 +7292,70 @@ class ProjectConfig(_SchemaModel):
             _refuse_hidden_classes(self._agent_scopes())
         else:
             self._check_bench_handles()
+
+    def _check_clock_halves(self) -> None:
+        """A clock of ONE unit of the bench's -timescale has no half: `clkgen` would
+        write `#0`, a loop that never lets time advance. Asked of the bench that is
+        generated, because a finer unit elsewhere in it makes the period longer in
+        time units, and because a VIP or a combinational block generates no clock from
+        its own `clock:`."""
+        for who, c, period in self.generated_clocks:
+            if period != 1:
+                continue
+            finer = [u for u in _UNIT_MAG if _UNIT_MAG[u] * 1000 == _UNIT_MAG[c.unit]]
+            way_out = (
+                f"Write the same clock in the next smaller unit: `period: 1000, "
+                f"unit: {finer[0]}`"
+                if finer
+                else "Give it a longer period (`fs` is the smallest unit)"
+            )
+            raise ValueError(
+                f"{who}clock '{c.name}': a period of 1 {c.unit} cannot be generated: "
+                f"the bench runs in whole {c.unit}, so half a period is no time at all "
+                f"and the simulation would hang at time 0. {way_out}."
+            )
+
+    def _check_vip_drive_skew(self) -> None:
+        """A VIP drives its pins `#<n>` after the clock edge, a number computed from the
+        VIP's OWN clock and compiled here under THIS bench's -timescale. At a period or
+        more of the clock the agent runs on, the stimulus reaches the DUT a cycle or
+        more late — under another unit, a thousand times later: never within the test,
+        which then compares the pins' parked values and passes. The same rule as
+        `drive_offset_pct: 0..99` on an ordinary agent. A smaller number is right
+        whatever its unit was, so units are not compared. Nothing is asked of a passive
+        agent (it drives nothing), where the DUT drives the clock (its `period:` is only
+        a hint), or of an older manifest."""
+        unit = self.subsystem_timescale_unit
+        # (whose agent it is, the agent, its clock, that clock's period here)
+        asked: list[tuple[str, AgentConfig, ClockConfig, int]] = [
+            ("", a, self.agent_clock(a), self.agent_clock_period_ts(a))
+            for a in self.referenced_agents
+        ]
+        for lv in self.leaf_views if self.subenvs else []:
+            block = lv.sv.cfg
+            for a in block.referenced_agents:
+                who = f"block '{'.'.join(lv.path)}': "
+                # a combinational block sits on the top's clock, not on its own
+                on = block if lv.clocked else self
+                c = on.agent_clock(a) if lv.clocked else self.clock
+                asked.append((who, a, c, on.clock_period_ts(c)))
+        for who, a, c, period in asked:
+            if a.ref_drive_skew is None or c.observed or not a.active:
+                continue
+            skew, vip_unit = a.ref_drive_skew
+            if skew < period:
+                continue
+            raise ValueError(
+                f"{who}agent '{a.name}' comes from a VIP whose interface drives its "
+                f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
+                f"{a.interface}.sv). This bench runs in {unit}, where that is {skew} "
+                f"{unit}: not less than the period of its clock '{c.name}', {period} "
+                f"{unit}, so the stimulus would reach the DUT a cycle or more late, or "
+                f"never. Generate the VIP again with a clock like this bench's "
+                f"(`clock: {{period: {c.period}, unit: {c.unit}}}` in its `kind: vip` "
+                f"configuration). A VIP for several benches takes the fastest clock of "
+                f"theirs."
+            )
 
     def _check_parameter_widths(self, path: str) -> None:
         """The rules about a port's width, for a port whose width is a parameter: they

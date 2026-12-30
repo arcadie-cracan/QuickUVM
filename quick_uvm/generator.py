@@ -173,6 +173,13 @@ def _skew_literal(pct: int, period_ts: int) -> str:
     return f"{q}.{r:02d}".rstrip("0").rstrip(".")
 
 
+def _lf_only(name: str) -> bool:
+    """Is this generated file read by a shell or by make alone? They take a carriage
+    return for a character of the last word of the line, so a bench generated on Windows
+    and copied to the machine with the simulator started it without one option."""
+    return name == "Makefile" or name.endswith(".sh")
+
+
 # ---------------------------------------------------------------------------
 # FileSpec — describes one file to generate
 # ---------------------------------------------------------------------------
@@ -543,6 +550,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 — per-agent resolved clock net + external reset, keyed by agent name,
             # for the multi-domain tb_top wiring.
             "agent_clocks": {a.name: cfg.agent_clock(a).name for a in cfg.agents},
@@ -1161,6 +1169,16 @@ class Generator:
                         if (r := cfg.agent_reset(a)) is not None
                         else {}
                     ),
+                    # the delay in the interface's `output #<n>`, and the unit it is
+                    # meant in: the consumer compiles that number under ITS
+                    # -timescale (see `ProjectConfig._check_vip_drive_skew`)
+                    "drive_skew": yaml.safe_load(
+                        _skew_literal(
+                            cfg.agent_clock(a).drive_offset_pct,
+                            cfg.agent_clock_period_ts(a),
+                        )
+                    ),
+                    "timescale_unit": cfg.timescale_unit,
                     "config": a.model_dump(
                         mode="json", exclude_defaults=True, exclude_none=True
                     ),
@@ -1210,6 +1228,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 clocked-subenv — the -timescale unit is the clocked leaves' shared unit
             # (or the top's own when none clocked → byte-identical).
             "timescale_unit": cfg.subsystem_timescale_unit,
@@ -1794,16 +1813,21 @@ class Generator:
         Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
         written (unless *backup* is False), keeping every prior version so any
         regen mishap is recoverable.
+
+        A text file gets the line ends of the platform; one that only a shell or make
+        reads always gets LF (`_lf_only`), also in place of a copy that has CRLF.
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        lf = _lf_only(output_path.name)
         if output_path.exists() and output_path.read_text(encoding="utf-8") == merged:
-            return ("unchanged", str(output_path))
+            if not (lf and b"\r\n" in output_path.read_bytes()):
+                return ("unchanged", str(output_path))
 
         existed = output_path.exists()
         if existed and backup:
             shutil.copy2(output_path, _next_backup_path(output_path))
-        output_path.write_text(merged, encoding="utf-8")
+        output_path.write_text(merged, encoding="utf-8", newline="\n" if lf else None)
         return ("updated" if existed else "created", str(output_path))
 
     # ------------------------------------------------------------------

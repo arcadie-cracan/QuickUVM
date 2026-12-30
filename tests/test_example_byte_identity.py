@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from quick_uvm.generator import SECTIONS_RECORD, Generator
+from quick_uvm.generator import SECTIONS_RECORD, Generator, _lf_only
 from quick_uvm.models import ProjectConfig
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -82,10 +82,17 @@ def test_committed_example_regenerates_byte_identical(example: Path, tmp_path: P
     )
 
     # 2) Same bytes for every file.
+    def committed(n: str) -> bytes:
+        data = (committed_gen / n).read_bytes()
+        # Scripts and Makefiles are LF everywhere, in history as in a new checkout
+        # (.gitattributes). A Windows checkout made before that rule keeps its CRLF
+        # copies until they change; the generated ones never have one.
+        return data.replace(b"\r\n", b"\n") if _lf_only(n) else data
+
     drift = [
         n
         for n in sorted(committed_names)
-        if (sandbox / "gen" / n).read_bytes() != (committed_gen / n).read_bytes()
+        if (sandbox / "gen" / n).read_bytes() != committed(n)
     ]
     assert not drift, (
         f"{name}: byte drift vs committed gen/ in {drift} — "

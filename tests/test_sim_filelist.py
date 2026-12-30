@@ -6,6 +6,8 @@ green too); these tests pin the generation contract: what is emitted, the
 portable-core invariants, and the vendor-specific switches each wrapper carries.
 """
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -218,3 +220,21 @@ def test_read_filelist_sources_helper(tmp_path):
     files, incdirs = _read_filelist_sources(f)
     assert files == ["a.sv", "b.sv"]
     assert incdirs == ["inc"]
+
+
+def test_scripts_and_makefile_have_no_carriage_return(tmp_path):
+    """On Windows they had CRLF, and copied to the machine with the simulator
+    `sh sim_xcelium.sh +UVM_TESTNAME=t` started xrun without one option."""
+    cfg = {"sim": {"tools": ["xcelium", "vcs", "questa"]}, "regress": {}}
+    _gen(tmp_path, **cfg)
+    names = ["sim_xcelium.sh", "sim_vcs.sh", "sim_questa.sh", "Makefile"]
+    fresh = {n: (tmp_path / n).read_bytes() for n in names}
+    assert not any(b"\r" in data for data in fresh.values())
+    # a copy from an older generation is put right, and a right one is left alone
+    for n in names[1:]:
+        (tmp_path / n).write_bytes(fresh[n].replace(b"\n", b"\r\n"))
+    config = ProjectConfig.model_validate({**_BASE, **cfg})
+    done = Generator(config).generate_all(tmp_path, backup=False)
+    status = {Path(p).name: s for s, p in done}
+    assert [status[n] for n in names] == ["unchanged"] + ["updated"] * 3
+    assert {n: (tmp_path / n).read_bytes() for n in names} == fresh
