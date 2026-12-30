@@ -2268,8 +2268,9 @@ class ScoreboardSpec(_SchemaModel):
     match_key: str | None = None  # monitor-item field to key on; required iff OOO
     # A2 — latency window: max request→response latency in CLOCK CYCLES. When set,
     # the comparator flags (SB_LATENCY) a response that matches its request but
-    # arrived later than this; a response that never arrives is caught by
-    # SB_LEFTOVER. Two-stream only.
+    # arrived later than this, and at the end of the test one that never arrived
+    # although its window had closed. An expected still inside its window then is
+    # only the SB_LEFTOVER warning (the test may have ended early). Two-stream only.
     # Works with both match modes: the OoO pool stamps each pooled
     # expected; the in-order pair holds expected in a stamped local queue.
     max_latency: int | None = None
