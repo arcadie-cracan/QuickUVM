@@ -259,6 +259,13 @@ def test_the_models_answer_replaces_the_duts(tmp_path, type_, line):
     assert "void'($cast" not in text
 
 
+@pytest.mark.parametrize("type_, out", [("q2", "q2"), ("extr", "z")])
+def test_a_type_named_like_a_variable_of_predict(tmp_path, type_, out):
+    outs = [{"name": "y", "width": 2, "type": type_}, {"name": out, "width": 2}]
+    text = _gen(tmp_path, _bench(outs=outs, analysis=C_MODEL))("d1_reference_model.svh")
+    assert "  if (!$cast(extr.y, y))\n" in text
+
+
 # ---- the flags of the field macros -----------------------------------------
 
 

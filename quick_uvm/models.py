@@ -377,8 +377,15 @@ def _collect_struct_typedefs(members: list[StructMember], prefix: str) -> list[d
     return out
 
 
-# A type a static cast can be written with: `op_t`, `pkg::op_t`, `cls#(4)::t`, `int`.
-_TYPE_NAME_RE = re.compile(r"[A-Za-z_]\w*((\s*#\s*\([^()]*\))?::[A-Za-z_]\w*)*")
+def _is_type_name(text: str) -> bool:
+    """Whether a static cast can be written with it: `op_t`, `pkg::op_t`, `int`,
+    `cls#(.W($clog2(4)))::t`."""
+    while (less := re.sub(r"\([^()]*\)", "@", text)) != text:
+        text = less
+    name = r"[A-Za-z_]\w*"
+    return re.fullmatch(rf"{name}((\s*#\s*@)?::{name})*", text) is not None
+
+
 # The variables of the monitor's sample_dut() and of its class: there `t'(x)` is a cast
 # to the VARIABLE `t`, not to an imported type of that name.
 _MONITOR_NAMES = frozenset("t tr vif cfg ap request_ap m_req_seen".split())
@@ -599,7 +606,9 @@ class PortConfig(_SchemaModel):
         keeps the `$cast`.
         """
         if self.enum or (
-            self.type and _TYPE_NAME_RE.fullmatch(self.type) and self.type not in hidden
+            self.type
+            and _is_type_name(self.type.strip())
+            and self.type.strip() not in hidden
         ):
             return f"{field} = {self.sv_type}'({raw});"
         if self.type:
@@ -3036,8 +3045,10 @@ _ENV_ITSELF = "the environment itself"
 _Scope = tuple[str, list[tuple[str, str]], list[tuple[str, str]]]
 
 
-# In every sequence of an agent: its item, and what UVM's own classes declare.
-_SEQ_NAMES = "tr req rsp m_sequencer"
+# In every sequence of an agent: what UVM's own classes declare, and (not in a nested
+# one, which has no item) the item.
+_UVM_SEQ_NAMES = "req rsp m_sequencer"
+_SEQ_NAMES = f"tr {_UVM_SEQ_NAMES}"
 
 
 def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
@@ -4764,12 +4775,17 @@ class ProjectConfig(_SchemaModel):
         for a in self.generated_agents:
             who, fifo = f"agent '{a.name}'", a.has_request_fifo
             its = [(a.sequence_item, f"the sequence item of {who}")]
-            answers = "req rsp"  # the responder sequence's own variables
+            answers = "req rsp p_sequencer"  # the responder sequence's own variables
             if a.is_pipelined:
-                answers += " in_req id_q outstanding ready pick m_last_id"
+                answers += " in_req id_q outstanding ready pick"
+                if a.reorder_policy == "round_robin":
+                    answers += " m_last_id"
+            asked = " request_ap" if fifo else ""
+            if fifo and not a.request_ready:
+                asked += " m_req_seen"
             # `<item>::type_id::create` under a variable of the class or of its task;
             # `req`, `rsp` and `m_sequencer` are UVM's own members of a sequence
-            watch = "vif cfg ap tr t" + (" request_ap m_req_seen" if fifo else "")
+            watch = "vif cfg ap tr t" + asked
             count = " count" if self.per_test_items else ""
             out.append((f"{a.name}_monitor", itself(watch), its))
             out.append((a.default_seq_name, itself(_SEQ_NAMES + count), its))
@@ -4782,7 +4798,7 @@ class ProjectConfig(_SchemaModel):
                     continue
                 own = " ".join(f"step_{i}" for i, _ in enumerate(q.steps))
                 steps = [(n, f"sequence '{n}' of {who}") for n in q.steps]
-                out.append((q.name, itself(f"{_SEQ_NAMES} {own}"), steps))
+                out.append((q.name, itself(f"{_UVM_SEQ_NAMES} {own}"), steps))
             ports = [(n, f"port '{n}' of {who}") for n in a.coverable_fields]
             fields = ports + [(f.name, f"field '{f.name}' of {who}") for f in a.fields]
             if a.parameters:
@@ -4802,8 +4818,16 @@ class ProjectConfig(_SchemaModel):
                 if a.has_responder_seq:
                     own += f" responder {answers}"
                 if fifo:
-                    own += " request_ap m_req_seen request_fifo request_export"
+                    own += f"{asked} request_fifo request_export"
+                if a.is_pipelined:
                     own += " m_accepted m_answered"
+                if a.is_responder:
+                    own += " m_responses" + (" m_t0" if a.is_prefetch else "")
+                    own += " m_active_drives" if a.idle else ""
+                if a.seq_item_style == "manual":
+                    own += " rhs comparer"
+                nested = [len(q.steps) for q in a.sequences if q.kind == "nested"]
+                own += "".join(f" step_{i}" for i in range(max(nested, default=0)))
                 parts = "agent driver monitor sequencer cfg cov".split()
                 classes = [(f"{a.name}_{s}", who) for s in parts]
                 classes += [*its, (a.default_seq_name, who)]
@@ -4972,7 +4996,8 @@ class ProjectConfig(_SchemaModel):
             types.append((f"{dut}_probe_monitor", _ENV_ITSELF))
         env += [(n, _ENV_ITSELF) for n in own.split()]
         types.append((f"{dut}_env_cfg", _ENV_ITSELF))
-        types.append((f"{dut}_virtual_sequencer", _ENV_ITSELF))
+        if self.effective_virtual_sequences:
+            types.append((f"{dut}_virtual_sequencer", _ENV_ITSELF))
         out: list[_Scope] = [
             (f"{dut}_env", env, types),
             (f"{dut}_env_cfg", cfg, cfg_types),
@@ -5005,11 +5030,14 @@ class ProjectConfig(_SchemaModel):
         if self.layout != "packaged":  # one package: an `enum:` label of any port
             classes = [(t.name, f"test '{t.name}'") for t in self.tests]
             classes += [
-                (v.name, f"virtual sequence '{v.name}'") for v in self.virtual_sequences
+                (v.name, f"virtual sequence '{v.name}'")
+                for v in self.effective_virtual_sequences
             ]
             for ag in self.generated_agents:
                 classes += [(q.name, f"sequence '{q.name}'") for q in ag.sequences]
                 classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
+                default = f"the default sequence of agent '{ag.name}'"
+                classes.append((ag.default_seq_name, default))
             by_name = dict(classes)
             for ag in self.generated_agents:
                 for n, who in _item_declarations(ag):

@@ -72,6 +72,7 @@ def test_the_driver_still_parks_at_all_ones(tmp_path):
         ("p::op_t", "t.d = p::op_t'(vif.d);"),
         ("op_t", "t.d = op_t'(vif.d);"),
         ("pc#(2)::t", "t.d = pc#(2)::t'(vif.d);"),
+        ("p::pc#(.W($clog2(4)))::t", "t.d = p::pc#(.W($clog2(4)))::t'(vif.d);"),
         # no static cast can be written with this
         ("logic signed [1:0]", "void'($cast(t.d, vif.d));"),
         # `t` is a variable there: `t'(...)` would be a cast to it

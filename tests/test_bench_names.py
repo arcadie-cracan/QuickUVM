@@ -13,6 +13,8 @@ dut: {name: b, clock: clk, reset: rst_n}
 reset: {external: true}
 """
 TESTS = "tests: [{name: t1}]\n"
+NO_AUTO = "auto_virtual_sequences: false\n" + TESTS
+_PARAM = ", parameters: [{name: %s, default: 8}]"
 MACROS = ", seq_item_style: field_macros"
 
 
@@ -74,13 +76,27 @@ def _response(name):
     return "agents:\n" + first + second + board + TESTS
 
 
-def _responder(respond, port="rdata", item=None):
+def _responder(respond, port="rdata", item=None, extra=""):
     ports = (
         f"{{inputs: [{{name: gnt}}, {{name: {port}, width: 8}}], "
         "outputs: [{name: rv}, {name: addr, width: 8}]}"
     )
-    mode = f", mode: responder, request_valid: rv, respond: {respond}"
+    mode = f", mode: responder, request_valid: rv, respond: {respond}{extra}"
     return "agents:\n" + _agent("mem", "m", mode, item=item, ports=ports)
+
+
+def _pipelined(item, policy="priority", extra=""):
+    more = f", reorder_by: addr, reorder_policy: {policy}{extra}"
+    return _responder("pipelined", item=item, extra=more) + NO_AUTO
+
+
+def _nested(step):
+    return (
+        _one(
+            f", sequences: [{{name: {step}}}, {{name: n1, kind: nested, steps: [{step}]}}]"
+        )
+        + TESTS
+    )
 
 
 def _reset(agents):
@@ -155,6 +171,35 @@ REFUSED = {
     "parameter 'ag_driver'": _parameter("ag_driver"),
     "parameter 'ag_item'": _parameter("ag_item"),
     "parameter 's1'": _parameter("s1", _library("s1")),
+    # a responder that no scoreboard asks about
+    "port 'copy' of agent 'mem' would": _two()
+    + _responder("on_request", port="copy").removeprefix("agents:\n")
+    + _scoreboard("sbd")
+    + TESTS,
+    **{
+        f"name '{n}', which the generated mem_responder_seq": _pipelined(n)
+        for n in "in_req id_q outstanding ready pick p_sequencer".split()
+    },
+    "name 'm_last_id'": _pipelined("m_last_id", policy="round_robin"),
+    "name 'count', which the generated s1": _two(_library("s1"), item="count") + TESTS,
+    "name 'req', which the generated n1": _nested("req"),
+    "parameter 'step_1'": _parameter(
+        "step_1", ", sequences: [{name: s}, {name: n, kind: nested, steps: [s, s]}]"
+    ),
+    "parameter 'rhs'": _parameter("rhs"),
+    **{
+        f"parameter '{n}' of agent 'mem'": _responder(mode, extra=_PARAM % n) + NO_AUTO
+        for n, mode in (
+            ("request_fifo", "on_request"),
+            ("m_req_seen", "on_request"),
+            ("m_responses", "combinational"),
+            ("mon_cb", "combinational"),
+            ("m_t0", "prefetch"),
+            ("responder", "prefetch"),
+            ("mem_responder_seq", "prefetch"),
+        )
+    },
+    "parameter 'm_answered'": _pipelined(None, extra=_PARAM % "m_answered"),
 }
 LEGAL = {
     "control": _two() + _scoreboard("sbd") + TESTS,
@@ -192,6 +237,21 @@ LEGAL = {
     )
     + "auto_virtual_sequences: false\n"
     + TESTS,
+    "a nested step tr": _nested("tr"),
+    "a prefetch responder with a port copy": _two()
+    + _responder("prefetch", port="copy").removeprefix("agents:\n")
+    + _scoreboard("sbd")
+    + TESTS,
+    "m_last_id, no round robin": _pipelined("m_last_id"),
+    "m_answered, no pipeline": _responder("on_request", extra=_PARAM % "m_answered")
+    + NO_AUTO,
+    "step_1, one step": _parameter(
+        "step_1", ", sequences: [{name: s}, {name: n, kind: nested, steps: [s]}]"
+    ),
+    "rhs, macros": _parameter("rhs", MACROS),
+    "a scoreboard b_virtual_sequencer without one": _one()
+    + _scoreboard("b_virtual_sequencer")
+    + TESTS,
     "an item count, one number of items": _two(item="count") + TESTS,
     "a library sequence step_0 that nothing nests": _two(_library("step_0")) + TESTS,
     "a parameter mon_cb": _parameter("mon_cb"),
@@ -218,6 +278,9 @@ def test_a_value_named_like_a_test(tmp_path):
     with pytest.raises(ValueError, match="value 't1' of port 'd' of agent 'ag'"):
         _load(tmp_path, HEAD + text)
     _load(tmp_path, HEAD + "layout: packaged\n" + text)
+    text = _two(ports=BURST.replace("burst", "bg_seq")) + NO_AUTO
+    with pytest.raises(ValueError, match="'bg_seq' of port 'd' of agent 'ag'"):
+        _load(tmp_path, HEAD + text)
 
 
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])
