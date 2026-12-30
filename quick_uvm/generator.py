@@ -1878,7 +1878,9 @@ class Generator:
         does — its own name, and the project of this configuration or of one of its
         blocks: another project's bench in the same folder is not spoken of, nor a
         file that has no header (the filelists). A body that is still the one
-        QuickUVM wrote (*record*) is not the user's.
+        QuickUVM wrote (*record*) is not the user's; in a folder generated before the
+        record existed the two cannot be told apart, and the notes say no more than
+        "no record of writing".
         """
         found: list[tuple[str, list[str]]] = []
         projects = self._project_names()
