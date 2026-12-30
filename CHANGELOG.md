@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **With `seq_item_style: field_macros`, a scoreboard compares what the DUT answered.**
+  The outputs were registered with `UVM_NOCOMPARE` and the inputs without it, so
+  `compare()` looked at what was driven, which the model copies: every vector passed,
+  whatever the DUT did. It is as in the `manual` style now, whose `do_compare()` was
+  right. **Look at this before you generate such a bench again**: a mismatch it reports
+  now was there before.
+
 ## 1.12.0 — 2026-12-29
 
 A block that is composed more than once, or with `namespace:`, may have its own

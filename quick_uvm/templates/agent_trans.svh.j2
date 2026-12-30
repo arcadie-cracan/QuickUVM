@@ -39,22 +39,22 @@ typedef struct packed {
 {% endfor %}
 class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% if agent.seq_item_style == 'field_macros' %}
-  // Field macro style (transy.svh pattern)
+  // Field macro style. The macros write compare(), so the flags say what a scoreboard
+  // compares: what the DUT answered, never what was driven (as do_compare() of the
+  // `manual` style does).
   `uvm_object_{{ 'param_' if agent.parameters else '' }}utils_begin({{ agent.sequence_item }}{{ agent.param_args }})
 {% for port in agent.output_ports %}
 {% if port.enum %}
-    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
+    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON)
 {% else %}
-    `uvm_field_int({{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
+    `uvm_field_int({{ port.name }}, UVM_ALL_ON)
 {% endif %}
 {% endfor %}
 {% for port in agent.input_ports %}
 {% if port.enum %}
-    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON{% if not port.randomize %} | UVM_NOCOMPARE{% endif %})
-{% elif not port.randomize %}
-    `uvm_field_int({{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
+    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
 {% else %}
-    `uvm_field_int({{ port.name }}, UVM_ALL_ON)
+    `uvm_field_int({{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
 {% endif %}
 {% endfor %}
 {% for port in agent.inout_ports %}
@@ -66,11 +66,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
     `uvm_field_int({{ port.name }},    UVM_ALL_ON)
 {% endfor %}
 {% for fld in agent.fields %}
-{% if fld.kind == 'queue' %}
-    `uvm_field_queue_int({{ fld.name }}, UVM_ALL_ON{% if not fld.randomize %} | UVM_NOCOMPARE{% endif %})
-{% else %}
-    `uvm_field_array_int({{ fld.name }}, UVM_ALL_ON{% if not fld.randomize %} | UVM_NOCOMPARE{% endif %})
-{% endif %}
+    `uvm_field_{{ 'queue' if fld.kind == 'queue' else 'array' }}_int({{ fld.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
 {% endfor %}
   `uvm_object_utils_end
 {% else %}

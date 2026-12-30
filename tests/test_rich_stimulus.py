@@ -146,7 +146,7 @@ def test_dynamic_array_uses_uvm_field_array(tmp_path):
     )
     Generator(cfg).generate_all(tmp_path)
     txt = (tmp_path / "a_seq_item.svh").read_text()
-    assert "`uvm_field_array_int(payload, UVM_ALL_ON)" in txt
+    assert "`uvm_field_array_int(payload, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
 
 
 def test_queue_uses_uvm_field_queue(tmp_path):
@@ -160,7 +160,7 @@ def test_queue_uses_uvm_field_queue(tmp_path):
     )
     Generator(cfg).generate_all(tmp_path)
     txt = (tmp_path / "a_seq_item.svh").read_text()
-    assert "`uvm_field_queue_int(q, UVM_ALL_ON)" in txt
+    assert "`uvm_field_queue_int(q, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
 
 
 # ---- constraints -----------------------------------------------------------

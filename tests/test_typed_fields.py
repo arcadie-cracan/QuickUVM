@@ -89,18 +89,32 @@ def test_enum_field_macro_uses_uvm_field_enum(tmp_path):
         [PortConfig(name="op", width=4, enum=OPS)], seq_item_style="field_macros"
     )
     txt = _trans(tmp_path, agent)
-    assert "`uvm_field_enum(op_e, op, UVM_ALL_ON)" in txt
+    assert "`uvm_field_enum(op_e, op, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
     assert "`uvm_field_int(op," not in txt  # not the int macro
 
 
-def test_enum_output_field_macro_nocompare(tmp_path):
+def test_field_macros_compare_what_the_dut_answered(tmp_path):
+    # the macros write compare(), which the scoreboard calls: with the outputs left out
+    # and the inputs compared, an item agreed with itself whatever the DUT answered
+    agent = _ag(
+        [PortConfig(name="a", width=8), PortConfig(name="k", randomize=False)],
+        outputs=[PortConfig(name="q", width=8)],
+        seq_item_style="field_macros",
+    )
+    txt = _trans(tmp_path, agent)
+    assert "`uvm_field_int(q, UVM_ALL_ON)" in txt
+    assert "`uvm_field_int(a, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+    assert "`uvm_field_int(k, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+
+
+def test_enum_output_field_macro_is_compared(tmp_path):
     agent = _ag(
         [PortConfig(name="a", width=8)],
         outputs=[PortConfig(name="status", width=2, enum={"OK": 0, "ERR": 1})],
         seq_item_style="field_macros",
     )
     txt = _trans(tmp_path, agent)
-    assert "`uvm_field_enum(status_e, status, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+    assert "`uvm_field_enum(status_e, status, UVM_ALL_ON)" in txt
 
 
 # ---- external type (white box opt-in) --------------------------------------
