@@ -377,6 +377,23 @@ def _collect_struct_typedefs(members: list[StructMember], prefix: str) -> list[d
     return out
 
 
+def _four_state(typedefs: list[dict]) -> list[dict]:
+    """`typedefs` with 4-state members, for a struct that is SAMPLED: in a `bit` an X of
+    the design is a 0, so a check against 0 passes and a covergroup counts it."""
+    return [
+        td
+        if td["kind"] == "enum"
+        else {**td, "decls": [re.sub(r"^bit ", "logic ", d) for d in td["decls"]]}
+        for td in typedefs
+    ]
+
+
+def _legal_enum(labels: dict[str, int]) -> str:
+    """The label a field of this enum starts at: the one that is 0, as a plain field
+    starts at 0, else the first one written."""
+    return next((n for n, v in labels.items() if v == 0), next(iter(labels)))
+
+
 def _is_type_name(text: str) -> bool:
     """Whether a static cast can be written with it: `op_t`, `pkg::op_t`, `int`,
     `cls#(.W($clog2(4)))::t`."""
@@ -626,6 +643,42 @@ class PortConfig(_SchemaModel):
         if not self.struct:
             return []
         return _collect_struct_typedefs(self.struct, self.name)
+
+    @property
+    def sampled_typedefs(self) -> list[dict]:
+        """`struct_typedefs` for an OUTPUT, which is sampled: 4-state members."""
+        return _four_state(self.struct_typedefs)
+
+    @property
+    def sampled_type(self) -> str:
+        """`sv_type` for an OUTPUT: 4-state, as a plain-width output is (`logic`). The
+        model compares with `===`, which is there to see an X; a `bit` has none."""
+        if self.packed_dims:
+            return "logic " + "".join(f"[{d - 1}:0]" for d in self.packed_dims)
+        return self.sv_type
+
+    @property
+    def legal_start(self) -> list[str]:
+        """What `new()` assigns to an input that is not randomized and is an enum, or a
+        struct with an enum inside: the rest of the assignment, `` = NOP`` or
+        ``.op = NOP``. Its type is 4-state, so without this it starts at X, which the
+        driver puts on the DUT's pin; a plain input starts at 0."""
+
+        def enums(members: list[StructMember], path: str) -> list[str]:
+            out: list[str] = []
+            for m in members:
+                here = f"{path}.{m.name}"
+                if m.enum:
+                    out.append(f"{here} = {_legal_enum(m.enum)}")
+                out += enums(m.struct or [], here)
+            return out
+
+        if self.randomize and self.rand_mode:
+            return []
+        if self.enum:
+            return [f" = {_legal_enum(self.enum)}"]
+        inside = enums(self.struct or [], "")
+        return [" = '0", *inside] if inside else []
 
     @property
     def dpi_sv_type(self) -> str:
@@ -3353,16 +3406,8 @@ class ProbeConfig(_SchemaModel):
 
     @property
     def struct_typedefs(self) -> list[dict]:
-        """The port's typedefs with 4-state members (a port's are `bit`): in a `bit`
-        an X of the design is a 0, and the covergroup would count it."""
-        if self.real:
-            return []
-        return [
-            td
-            if td["kind"] == "enum"
-            else {**td, "decls": [re.sub(r"^bit ", "logic ", d) for d in td["decls"]]}
-            for td in self._as_port.struct_typedefs
-        ]
+        """The port's typedefs with 4-state members: a probe is sampled."""
+        return [] if self.real else self._as_port.sampled_typedefs
 
     @property
     def coverpoints(self) -> list[tuple[str, str]]:

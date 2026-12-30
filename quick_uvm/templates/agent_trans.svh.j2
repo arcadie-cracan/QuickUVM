@@ -9,6 +9,7 @@
 //----------------------------------------------------------------------
 
 {% for port in agent.output_ports + agent.input_ports %}
+{% set of_output = loop.index <= agent.output_ports | length %}
 {% if port.enum %}
 // TB-owned enum for '{{ port.name }}' (encodes the spec, not the DUT type).
 typedef enum logic [{{ port.width - 1 }}:0] {
@@ -20,7 +21,7 @@ typedef enum logic [{{ port.width - 1 }}:0] {
 {% endif %}
 {% if port.struct %}
 // TB-owned packed struct for '{{ port.name }}' (nested structs/enums → named typedefs).
-{% for td in port.struct_typedefs %}
+{% for td in (port.sampled_typedefs if of_output else port.struct_typedefs) %}
 {% if td.kind == 'enum' %}
 typedef enum logic [{{ td.width - 1 }}:0] {
 {% for name, val in td.labels.items() %}
@@ -47,7 +48,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
   // Output fields (not randomized — sampled from DUT)
 {% for port in agent.output_ports %}
 {% if port.is_typed %}
-       {{ port.sv_type }} {{ port.name }};
+       {{ port.sampled_type }} {{ port.name }};
 {% else %}
        logic {{ port.sv_span }}{{ port.name }};
 {% endif %}
@@ -159,6 +160,9 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
   function new (string name="{{ agent.sequence_item }}");
     super.new(name);
 {% for port in agent.input_ports %}
+{% for start in port.legal_start %}
+    {{ 'this.' if port.name == 'name' }}{{ port.name }}{{ start }};{{ "   // not randomized: a legal value to start from, not X" if loop.first }}
+{% endfor %}
 {% if port.randomize and not port.rand_mode %}
     {{ 'this.' if port.name == 'name' }}{{ port.name }}.rand_mode(0);   // off by default; re-enable: {{ port.name }}.rand_mode(1)
 {% endif %}

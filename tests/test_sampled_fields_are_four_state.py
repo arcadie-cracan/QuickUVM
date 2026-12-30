@@ -1,0 +1,118 @@
+"""An output is SAMPLED: its field must be able to hold the X the check is there to see.
+
+A plain-width output was `logic`; one with `packed_dims`, and the members of a `struct`,
+were `bit`, so an X or a Z of the design was a 0 before the compare read it, and a model
+that expects 0 passed. An input is driven: it stays 2-state, except an enum, whose type is
+4-state and which therefore needs a legal value to start from.
+"""
+
+import re
+
+import pytest
+
+from quick_uvm.generator import Generator
+from quick_uvm.models import ProjectConfig
+
+_BASE = {
+    "project": {"name": "t"},
+    "dut": {"name": "d", "clock": "clk", "reset": "rst_n"},
+    "reset": {"external": True},
+    "tests": [{"name": "t1"}],
+}
+_STRUCT = [
+    {"name": "ok"},
+    {"name": "arr", "packed_dims": [2, 3]},
+    {"name": "n", "struct": [{"name": "v", "width": 3}]},
+]
+
+
+def _gen(tmp_path, **cfg):
+    config = ProjectConfig.model_validate({**_BASE, **cfg})
+    Generator(config).generate_all(tmp_path, backup=False)
+    return config
+
+
+def _item(tmp_path, inputs=(), outputs=(), **cfg):
+    agent = {
+        "name": "a",
+        "interface": "a_if",
+        "sequence_item": "a_item",
+        "ports": {
+            "inputs": [{"name": "x", "width": 8}, *inputs],
+            "outputs": [{"name": "y", "width": 8}, *outputs],
+        },
+    }
+    _gen(tmp_path, agents=[agent], **cfg)
+    return (tmp_path / "a_item.svh").read_text()
+
+
+def _typedefs(sv: str) -> str:
+    return sv[: sv.index("class a_item")]
+
+
+def test_a_packed_or_struct_output_can_hold_an_x(tmp_path):
+    sv = _item(
+        tmp_path,
+        outputs=[
+            {"name": "pd", "packed_dims": [2, 4]},
+            {"name": "so", "struct": _STRUCT},
+        ],
+    )
+    assert re.search(r"logic \[1:0\]\[3:0\] pd;", sv)
+    # one `bit` member would not make the struct 2-state, but it would hide that member
+    assert "bit" not in re.findall(r"^\s*(\w+)", _typedefs(sv), re.M)
+    assert "logic ok;" in _typedefs(sv) and "logic [2:0] v;" in _typedefs(sv)
+
+
+def test_an_input_of_the_same_shape_is_unchanged(tmp_path):
+    sv = _item(
+        tmp_path,
+        inputs=[
+            {"name": "pd", "packed_dims": [2, 4]},
+            {"name": "si", "struct": _STRUCT},
+        ],
+    )
+    assert re.search(r"rand bit \[1:0\]\[3:0\] pd;", sv)
+    assert "bit ok;" in _typedefs(sv) and "logic" not in _typedefs(sv)
+
+
+def test_a_type_the_user_wrote_is_left_alone(tmp_path):
+    sv = _item(
+        tmp_path, outputs=[{"name": "u", "width": 8, "type": "bit signed [7:0]"}]
+    )
+    assert re.search(r"bit signed \[7:0\] u;", sv)
+
+
+@pytest.mark.parametrize("off", [{"randomize": False}, {"rand_mode": False}])
+@pytest.mark.parametrize(
+    "labels, start",
+    [({"ADD": 1, "NOP": 0}, "NOP"), ({"M1": 1, "M2": 2}, "M1")],
+    ids=["the label that is 0", "else the first"],
+)
+def test_an_enum_that_is_not_randomized_starts_at_a_legal_value(
+    tmp_path, off, labels, start
+):
+    sv = _item(tmp_path, inputs=[{"name": "op", "width": 2, "enum": labels, **off}])
+    new = sv[sv.index("function new") :]
+    new = new[: new.index("endfunction")]
+    assert re.search(rf"\bop = {start};", new)
+
+
+def test_so_do_the_enums_inside_a_struct(tmp_path):
+    inner = {"name": "k", "width": 2, "enum": {"KA": 1, "KB": 2}}
+    struct = [{"name": "ok"}, {"name": "n", "struct": [inner]}]
+    sv = _item(tmp_path, inputs=[{"name": "s", "struct": struct, "randomize": False}])
+    new = sv[sv.index("function new") :]
+    assert new.index("s = '0;") < new.index("s.n.k = KA;")
+
+
+def test_nothing_is_assigned_where_nothing_starts_at_x(tmp_path):
+    sv = _item(
+        tmp_path,
+        inputs=[
+            {"name": "op", "width": 2, "enum": {"NOP": 0}},  # randomized
+            {"name": "s", "struct": [{"name": "ok"}], "randomize": False},  # `bit`
+        ],
+        outputs=[{"name": "st", "width": 2, "enum": {"S0": 0}}],  # sampled
+    )
+    assert "a legal value to start from" not in sv
