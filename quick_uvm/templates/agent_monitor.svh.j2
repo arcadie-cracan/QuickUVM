@@ -157,6 +157,9 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
     // Sample DUT outputs #1step before posedge clk
     // Uses clocking block timing
+{% if agent.input_ports and agent.output_ports and not agent.is_responder %}
+    // (one clock after the inputs above: `valid && ready` of an item is no handshake)
+{% endif %}
     //---------------------------------------------
 {% for port in agent.output_ports %}
     {{ port.sampled("t." ~ port.name, "vif.cb1." ~ port.name) }}
