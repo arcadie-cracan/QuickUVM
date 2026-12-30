@@ -42,6 +42,14 @@
   agent's ports (connected twice); an output `r_<x>` next to an output `<x>`, in the
   DUT's stub; a line break in `project.name` or `project.author`. A register model
   whose `bus_agent` has `replicas` is refused: it needs one sequencer.
+- **Two names that become one in an ordinary bench are refused, with both owners named**,
+  as 1.12.0 does for a composition. Each generated and did not compile: a scoreboard
+  `<agent>_agnt`, `env_cfg` or `vsqr`; an agent `env`; an interface `dut`; a library
+  sequence named like a member of the test that starts it (`seq`, `e`, `env_cfg`) or
+  like a handle of a virtual sequence (`<agent>_seq1`); an item `tr`, `t`, `cfg`, `vif`,
+  `ap`, `req` or `rsp`; a port `copy`, `compare`, `randomize`, `create` and the other
+  functions of the item; a parameter named like a port, a member or a class of its
+  agent. An item port named `tr`, `vif` or `name` is not refused: those compile.
 
 ## 1.12.0 — 2026-12-29
 

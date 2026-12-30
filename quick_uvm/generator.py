@@ -742,7 +742,7 @@ class Generator:
         # and a separate reset port only when dut.reset isn't already an agent port (so
         # an agent-driven reset isn't listed twice). Single-agent → the primary's ports.
         _seen: set[str] = set()
-        _dut_ports: list[tuple[str, object]] = []
+        _dut_ports: list[tuple[str, PortConfig]] = []
         for _ag in cfg.agents:
             for _kind, _p in _ag.all_ports:
                 if _p.name not in _seen:

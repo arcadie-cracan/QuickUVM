@@ -3029,6 +3029,55 @@ class LeafView:
 
 # whose the handles are that every generated environment declares (`_composed_handles`)
 _ENV_ITSELF = "the environment itself"
+# One generated class (module, package): (its name, what it DECLARES, the CLASSES it
+# names as `<class>::`), each name with whose it is.
+_Scope = tuple[str, list[tuple[str, str]], list[tuple[str, str]]]
+
+
+def _refuse_meeting_names(scopes: list[_Scope]) -> None:
+    """Refuse a name two owners declare in one scope, and a class that a member of its
+    name hides there."""
+    for where, handles, classes in scopes:
+        seen: dict[str, str] = {}
+        for name, who in handles:
+            if name in seen:
+                pair = {who, seen[name]}
+                if _ENV_ITSELF in pair:
+                    (other,) = pair - {_ENV_ITSELF} or {who}
+                    raise ValueError(
+                        f"{other} would declare '{name}' in the generated {where}, "
+                        f"which uses that name itself. Rename it."
+                    )
+                raise ValueError(
+                    f"{who} and {seen[name]} would both declare '{name}' in the "
+                    f"generated {where}. Rename one of them."
+                )
+            seen[name] = who
+        for name, who in classes:
+            if name in seen:
+                own = who in (seen[name], _ENV_ITSELF)
+                raise ValueError(
+                    f"{seen[name]} would declare '{name}' in the generated "
+                    f"{where}, which hides the class '{name}' of "
+                    f"{'its own' if seen[name] == who else who} there. Rename "
+                    f"{'it' if own else 'one of them'}."
+                )
+
+
+def _refuse_hidden_classes(scopes: list[_Scope]) -> None:
+    """... and, for a bench's own classes, a class the USER named (or that follows from
+    a name of the user's) under a member the template writes: the user's is the one to
+    rename. Then the general rule."""
+    for where, handles, classes in scopes:
+        fixed = {n for n, who in handles if who == _ENV_ITSELF}
+        for name, who in classes:
+            if name in fixed and who != _ENV_ITSELF:
+                raise ValueError(
+                    f"{who} gives a class the name '{name}', which the generated "
+                    f"{where} uses for a member of its own: the class cannot be named "
+                    f"there. Rename it."
+                )
+    _refuse_meeting_names(scopes)
 
 
 def _apply_namespace_prefix(cfg: ProjectConfig, prefix: str) -> None:
@@ -4663,31 +4712,207 @@ class ProjectConfig(_SchemaModel):
                     f"Rename the interface."
                 )
         scopes = [sc for lv in self.composition_levels for sc in lv._class_handles()]
-        for where, handles, classes in [*scopes, (self.top_name, self._top_nets(), [])]:
-            seen: dict[str, str] = {}
-            for name, who in handles:
-                if name in seen:
-                    pair = {who, seen[name]}
-                    if _ENV_ITSELF in pair:
-                        (other,) = pair - {_ENV_ITSELF} or {who}
-                        raise ValueError(
-                            f"{other} would declare '{name}' in the generated {where}, "
-                            f"which uses that name itself. Rename it."
-                        )
-                    raise ValueError(
-                        f"{who} and {seen[name]} would both declare '{name}' in the "
-                        f"generated {where}. Rename one of them."
-                    )
-                seen[name] = who
-            for name, who in classes:
-                if name in seen:
-                    own = who in (seen[name], _ENV_ITSELF)
-                    raise ValueError(
-                        f"{seen[name]} would declare '{name}' in the generated "
-                        f"{where}, which hides the class '{name}' of "
-                        f"{'its own' if seen[name] == who else who} there. Rename "
-                        f"{'it' if own else 'one of them'}."
-                    )
+        _refuse_meeting_names([*scopes, (self.top_name, self._top_nets(), [])])
+        # a leaf block's own environment, under the names (and prefix) it has here
+        blocks = {id(lv.sv.cfg): lv.sv.cfg for lv in self.leaf_views}.values()
+        own = [sc for cfg in blocks for sc in cfg._bench_scopes()]
+        base: list[tuple[str, str]] = [(n, _ENV_ITSELF) for n in ("e", "env_cfg")]
+        uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
+        for cfg in blocks:
+            uses += [(f"{a.name}_cfg", f"agent '{a.name}'") for a in cfg.agents]
+        own.append((f"{self.dut.name}_base_test", base, uses))
+        _refuse_hidden_classes([*own, *self._agent_scopes(), *self._vseq_scopes()])
+
+    def _agent_scopes(self) -> list[_Scope]:
+        """The classes of each agent that is generated here, and its interface."""
+        out: list[_Scope] = []
+        for a in self.generated_agents:
+            who = f"agent '{a.name}'"
+            its = [(a.sequence_item, f"the sequence item of {who}")]
+
+            def itself(names: str) -> list[tuple[str, str]]:
+                return [(n, _ENV_ITSELF) for n in names.split()]
+
+            # `<item>::type_id::create` under a variable of the class or of its task;
+            # `req`, `rsp` and `m_sequencer` are UVM's own members of a sequence
+            out.append((f"{a.name}_monitor", itself("vif cfg ap tr t"), its))
+            if not a.is_zero_slack:
+                uvm = itself("req rsp m_sequencer")
+                out.append((a.default_seq_name, uvm, its))
+            fields = [(n, f"port '{n}' of {who}") for n in a.coverable_fields]
+            fields += [(f.name, f"field '{f.name}' of {who}") for f in a.fields]
+            if a.parameters:
+                decl = [
+                    (p.name, f"parameter '{p.name}' of {who}") for p in a.parameters
+                ]
+                out.append((a.interface, decl + fields + self._interface_ports(a), []))
+                # each class of the agent has the parameters, beside its own members,
+                # and names the others with their values: `a_driver#(W)`
+                own = "vif cfg ap cg tr t phase seq_item_port is_active sqr drv mon cb1"
+                own += " type_id" + (" req rsp" if a.has_responder_seq else "")
+                parts = "agent driver monitor sequencer cfg cov".split()
+                classes = [(f"{a.name}_{s}", who) for s in parts]
+                classes += [*its, (a.default_seq_name, who)]
+                classes += [(s.name, f"sequence '{s.name}'") for s in a.sequences]
+                mine = [(n, w) for n, w in decl if n not in {c for c, _ in classes}]
+                out.append((f"{a.name}_agent", mine + itself(own), []))
+                for n, w in decl:
+                    if n in dict(classes):
+                        out.append((f"{a.name}_agent", [(n, w)], [(n, who)]))
+            # the item: `uvm_object_utils` and the template declare these beside its
+            # fields, and the scoreboard calls `copy()` and `compare()`
+            own = "create type_id type_name get_type get_type_name get_object_type"
+            own += " convert2string do_print input2string output2string copy compare"
+            own += " randomize srandom rand_mode constraint_mode pre_randomize"
+            own += " post_randomize"
+            if a.seq_item_style == "manual":
+                own += " do_copy do_compare"
+            # `tr.randomize() with {tr.x == ...}`: the field `tr` is found first
+            steps = any(q.kind == "incrementing" for q in a.sequences)
+            if steps or self.agent_driven_reset(a) is not None:
+                own += " tr"
+            out.append((a.sequence_item, fields + itself(own), []))
+            labels = {s.name: f"sequence '{s.name}'" for s in a.sequences}
+            labels |= dict([*its, (a.default_seq_name, who)])
+            for kind, p in a.all_ports:
+                for n in p.enum if kind != "inout" and p.enum else ():
+                    if n in labels:
+                        both = [(n, labels[n]), (n, f"port '{p.name}' of {who}")]
+                        out.append((f"package of {who}", both, []))
+        return out
+
+    def _interface_ports(self, agent: AgentConfig) -> list[tuple[str, str]]:
+        """What the agent's interface takes from the testbench top."""
+        reset = self.agent_reset(agent)
+        ports = ["clk", *([reset.name] if reset is not None else [])]
+        return [(n, _ENV_ITSELF) for n in ports]
+
+    def _vseq_scopes(self) -> list[_Scope]:
+        """A virtual sequence has a handle `<agent>_seq<N>` per step, above the
+        `<sequence>::type_id::create` of each."""
+        out: list[_Scope] = []
+        for v in self.effective_virtual_sequences:
+            steps = [
+                (f"{s.agent}_seq{i}", _ENV_ITSELF) for i, s in enumerate(v.body, 1)
+            ]
+            uses = [
+                (s.sequence, f"sequence '{s.sequence}' of agent '{s.agent}'")
+                for s in v.body
+            ]
+            # `p_sequencer` and UVM's members of a sequence are in its class too
+            uvm = [(n, _ENV_ITSELF) for n in "p_sequencer m_sequencer req rsp".split()]
+            out.append((v.name, [*dict(steps).items(), *uvm], uses))
+        return out
+
+    def _bench_scopes(self) -> list[_Scope]:
+        """`_class_handles` of an ORDINARY bench, or of a composed block, whose
+        environment is the same: the environment and its configuration (`env.svh.j2`,
+        `env_config.svh.j2`), the monitors and the virtual sequences. A handle added
+        there is added here."""
+        dut, rm, views = self.dut.name, self.register_model, self.instance_views
+        agent = {a.name: f"agent '{a.name}'" for a in self.agents}
+        # what the class itself declares: its phases, and `uvm_component_utils`
+        own = "env_cfg phase build_phase connect_phase type_id type_name get_type"
+        own += " get_type_name get_object_type"
+        if self.effective_virtual_sequences:
+            own += " vsqr"
+        if self.unchecked_stimulus_agents or self.uncovered_agents:
+            own += " end_of_elaboration_phase"
+        env: list[tuple[str, str]] = []
+        types = [(f"{a.name}_cfg", agent[a.name]) for a in self.agents]
+        cfg: list[tuple[str, str]] = []
+        cfg_types: list[tuple[str, str]] = []
+        if views:
+            for iv in views:
+                who = f"instance '{iv.name}'"
+                env += [(iv.handle, who), (iv.sb_handle, who)]
+                cfg.append((iv.cfg_field, who))
+                if len(views) > 1:
+                    cfg_types.append((f"{iv.agent.name}_cfg", agent[iv.agent.name]))
+        else:
+            env += [(f"{a.name}_agnt", agent[a.name]) for a in self.agents]
+            types += [(f"{a.name}_agent", agent[a.name]) for a in self.agents]
+            if self.analysis is None:
+                own += " sbd cov"
+            else:
+                boards = self.analysis.scoreboards
+                for sb in boards:
+                    who = f"scoreboard '{sb.name}'"
+                    env.append((sb.name, who))
+                    mid = f"_{sb.name}" if len(boards) > 1 else ""
+                    types.append((f"{dut}{mid}_scoreboard", who))
+                for n in self.analysis.coverage:
+                    env.append((f"{n}_cov_h", f"the coverage collector of agent '{n}'"))
+                    types.append((f"{n}_cov", agent[n]))
+        if rm is not None:
+            own += " bus_adapter" + (" reg_predictor" if rm.use_predictor else "")
+            own += " reg_cov_h" if rm.coverage else ""
+            types.append((rm.adapter, "`register_model.adapter`"))
+        if any(p.coverage for p in self.probes):
+            own += " probe_mon"
+        env += [(n, _ENV_ITSELF) for n in own.split()]
+        types.append((f"{dut}_env_cfg", _ENV_ITSELF))
+        types.append((f"{dut}_virtual_sequencer", _ENV_ITSELF))
+        out: list[_Scope] = [
+            (f"{dut}_env", env, types),
+            (f"{dut}_env_cfg", cfg, cfg_types),
+        ]
+        return out + self._agent_scopes() + self._vseq_scopes()
+
+    def _check_bench_handles(self) -> None:
+        """`_check_composed_handles` for an ordinary bench: a scoreboard `ag_agnt` is a
+        second handle of agent `ag`; an agent `env` has a class `env_cfg`, which the
+        environment and the base test have a member of; a library sequence `seq` is
+        hidden by the local `seq` of the test that starts it. `generate` exited 0.
+
+        Two things are asked: two declarations of one name in one scope, and
+        `<class>::` under a variable of that name. A class hidden where it is used as
+        a type ALONE is not refused, here or in `_agent_scopes`: slang refuses that
+        too, Xcelium took it where it was tried (`tests/test_no_type_shadowing.py`)."""
+        scopes, dut, views = self._bench_scopes(), self.dut.name, self.instance_views
+        base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory")]
+        uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
+        scopes.append((f"{dut}_base_test", base, uses))
+        drives = not (self.responder_only or self.passive_only)
+        for t in self.tests if drives else []:
+            local = [(f"{iv.name}_seq", f"instance '{iv.name}'") for iv in views]
+            seq: list[tuple[str, str]] = []
+            if views:
+                a = views[0].agent
+                seq = [(a.default_seq_name, f"agent '{a.name}'")]
+            else:
+                local = [("seq", _ENV_ITSELF)]
+                if t.vseq is not None:
+                    seq = [(t.vseq, f"virtual sequence '{t.vseq}'")]
+                elif t.sequence is not None:
+                    seq = [(t.sequence.name, f"sequence '{t.sequence.name}'")]
+            scopes.append((t.name, [*base, *local], seq))
+        if self.layout != "packaged":  # one package: an `enum:` label of any port
+            classes = [(t.name, f"test '{t.name}'") for t in self.tests]
+            classes += [
+                (v.name, f"virtual sequence '{v.name}'") for v in self.virtual_sequences
+            ]
+            for ag in self.generated_agents:
+                classes += [(q.name, f"sequence '{q.name}'") for q in ag.sequences]
+                classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
+            by_name = dict(classes)
+            for ag in self.generated_agents:
+                for kind, p in ag.all_ports:
+                    who = f"port '{p.name}' of agent '{ag.name}'"
+                    for n in p.enum if kind != "inout" and p.enum else ():
+                        if n in by_name:
+                            both = [(n, by_name[n]), (n, who)]
+                            scopes.append((f"{dut}_tb_pkg", both, []))
+        nets = [
+            (f"{a.interface}_inst", f"the interface of agent '{a.name}'")
+            for a in self.agents
+            if not views
+        ]
+        if not self.is_selftest and not views:
+            nets.append(("dut_inst", _ENV_ITSELF))
+        if self.probes:
+            nets.append(("probe_if", _ENV_ITSELF))
+        _refuse_hidden_classes([*scopes, (self.top_name, nets, [])])
 
     def validate_subenv_composition(self) -> None:
         """Cross-child checks run by the loader once child configs are loaded.
@@ -6425,6 +6650,10 @@ class ProjectConfig(_SchemaModel):
         self._check_one_file_per_definition()
         if self.subenvs:
             self._check_composed_handles()
+        elif self.is_vip:
+            _refuse_hidden_classes(self._agent_scopes())
+        else:
+            self._check_bench_handles()
 
     def _check_parameter_widths(self, path: str) -> None:
         """The rules about a port's width, for a port whose width is a parameter: they
