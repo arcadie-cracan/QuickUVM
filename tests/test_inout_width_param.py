@@ -99,7 +99,8 @@ def test_an_open_drain_bus_too(tmp_path):
     ],
 )
 def test_the_loop_does_not_hide_a_name_it_uses(tmp_path, port, genvar):
-    agent = _agent(params=[{"name": k, "default": 8} for k in "Wi"])
+    params = [{"name": k, "default": 8} for k in "Wi" if k != port["name"]]
+    agent = _agent(params=params)
     agent["ports"]["inouts"] = [port]
     text = _gen(agent, tmp_path)["a_if.sv"]
     n, g = port["name"], genvar

@@ -742,7 +742,7 @@ class Generator:
         # and a separate reset port only when dut.reset isn't already an agent port (so
         # an agent-driven reset isn't listed twice). Single-agent → the primary's ports.
         _seen: set[str] = set()
-        _dut_ports: list[tuple[str, object]] = []
+        _dut_ports: list[tuple[str, PortConfig]] = []
         for _ag in cfg.agents:
             for _kind, _p in _ag.all_ports:
                 if _p.name not in _seen:
@@ -753,6 +753,17 @@ class Generator:
         base_ctx["dut_ports_in"] = [p for k, p in _dut_ports if k == "input"]
         base_ctx["dut_ports_inout"] = [p for k, p in _dut_ports if k == "inout"]
         # what the placeholder echoes on each output: an input, if one looks like it
+        # The stub's register of output `q` is `r_q`, unless the DUT has a port of that
+        # name: then every register takes the first prefix that gives none.
+        taken = {p.name for _, p in _dut_ports} | {cfg.dut.clock, cfg.dut.reset}
+        taken |= {port for port, _ in cfg.dut_clock_ports}
+        taken |= {r.name for r in cfg.effective_resets}
+        taken |= {q.name for a in cfg.agents for q in a.parameters}
+        base_ctx["dut_stub_reg"] = next(
+            pre
+            for pre in ("r_", *(f"stub{n or ''}_r_" for n in range(len(taken) + 1)))
+            if not any(pre + p.name in taken for p in base_ctx["dut_ports_out"])
+        )
         base_ctx["dut_stub_sources"] = {
             p.name: self._stub_source(p, [q.name for q in base_ctx["dut_ports_in"]])
             for p in base_ctx["dut_ports_out"]
@@ -1542,15 +1553,19 @@ class Generator:
         for spec in specs:
             if spec.template == "reg_test.svh.j2":
                 hidden["reg_test"] = spec.output
-            elif spec.template == "reg_cov.svh.j2" and not a_package_per_agent:
+            elif spec.template == "reg_cov.svh.j2":
                 hidden[f"{top}_reg_cg"] = spec.output
                 hidden[f"{top}_reg_cb"] = spec.output
         for spec in specs:
             stem, _, ext = spec.output.rpartition(".")
             if ext != "svh" or stem not in hidden:
                 continue
-            if a_package_per_agent and spec.template != "test.svh.j2":
-                continue  # another package than the register test's
+            if a_package_per_agent:
+                # the register test is in the tests' package, its coverage in the
+                # environment's, with the virtual sequences
+                here = "test.svh.j2" if stem == "reg_test" else "env_vseq.svh.j2"
+                if spec.template != here:
+                    continue
             return (
                 f"'{stem}' ({_spec_text(spec, top)}) is also the name of a class "
                 f"the register model generates, in '{hidden[stem]}': the bench "

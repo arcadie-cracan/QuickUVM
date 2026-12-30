@@ -84,7 +84,8 @@ class pkt_seq_item extends uvm_sequence_item;
   virtual function string input2string();
     string s = "";
     s = {s, $sformatf("in_valid=%b  ", in_valid)};
-    s = {s, $sformatf("in_addr=%s  ", in_addr.name())};
+    s = {s, $sformatf("in_addr=%s  ", in_addr.name() != ""
+        ? in_addr.name() : $sformatf("%b", in_addr))};
     s = {s, $sformatf("in_data=%0h  ", in_data)};
     return(s);
   endfunction

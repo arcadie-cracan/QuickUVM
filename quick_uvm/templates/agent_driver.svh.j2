@@ -111,7 +111,9 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
         // the next edge. Nothing here is generatable: no generator emits protocol logic.
         // pragma quickuvm custom response_logic begin
         // pragma quickuvm custom response_logic end
+{% if agent.idle %}
         if (!driving_idle()) m_active_drives++;
+{% endif %}
       end
       else drive_idle();
     end
@@ -310,11 +312,7 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
     //   if (<tr is a read>) begin
     //     @vif.cb1;                                  // the DUT's read latency
 {% for port in read_ports %}
-{% if port.enum or port.type %}
-    //     void'($cast(tr.{{ port.name }}, vif.cb1.{{ port.name }}));
-{% else %}
-    //     tr.{{ port.name }} = vif.cb1.{{ port.name }};
-{% endif %}
+    //     {{ port.sampled("tr." ~ port.name, "vif.cb1." ~ port.name) }}
 {% endfor %}
     //   end
     // (keep the ports that carry the read data).

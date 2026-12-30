@@ -65,7 +65,7 @@ The DPI layer under the register backdoor (`uvm_hdl_read`/`_deposit`/`_force`/`_
 | Verilator (free CI) | ✅ (public dotted refs) | ⚠️ module-type only | ❌ no backend |
 | Xcelium / Questa / VCS | ✅ (`-access`/`+acc`) | ✅ | ✅ (`-access`) |
 | Matches "one exact path per net" | ✅ | ✗ (needs module-type + local name) | ✅ |
-| Typed / enum symbolic coverage | ✅ (interface field + `$cast`) | ✅ | ✗ (loses type) |
+| Typed / enum symbolic coverage | ✅ (interface field + a cast) | ✅ | ✗ (loses type) |
 | `real` signals | ✅ | ✅ | ✗ (logic-vector API only) |
 | Multi-instance | one `assign` per const index | type-bind auto-all (one `config_db` key ⇒ clobber) | full-path per instance |
 | Perf per sample | native scan (cheapest) | native scan | DPI + string lookup (slowest) |

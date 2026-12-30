@@ -7,7 +7,7 @@
 //----------------------------------------------------------------------
 // K2 — passive whitebox probe monitor: samples the observed internal signals off
 // the probe interface and covers them. OBSERVE-only (no driving). Symbolic coverage
-// of an enum probe comes from $cast-ing the raw bits to the enum typedef below.
+// of an enum probe comes from casting the raw bits to the enum typedef below.
 //----------------------------------------------------------------------
 
 class wbx_probe_monitor extends uvm_monitor;
@@ -46,7 +46,7 @@ class wbx_probe_monitor extends uvm_monitor;
     forever begin
       @vif.mon_cb;
       s_fifo_lvl = vif.mon_cb.fifo_lvl;
-      void'($cast(s_fsm_state, vif.mon_cb.fsm_state));
+      s_fsm_state = fsm_state_e'(vif.mon_cb.fsm_state);   // the bits, also of an unnamed state
       wbx_probe_cg.sample();
       // pragma quickuvm custom probe_sample_additional begin
       // pragma quickuvm custom probe_sample_additional end

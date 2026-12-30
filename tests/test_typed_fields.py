@@ -89,18 +89,32 @@ def test_enum_field_macro_uses_uvm_field_enum(tmp_path):
         [PortConfig(name="op", width=4, enum=OPS)], seq_item_style="field_macros"
     )
     txt = _trans(tmp_path, agent)
-    assert "`uvm_field_enum(op_e, op, UVM_ALL_ON)" in txt
+    assert "`uvm_field_enum(op_e, op, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
     assert "`uvm_field_int(op," not in txt  # not the int macro
 
 
-def test_enum_output_field_macro_nocompare(tmp_path):
+def test_field_macros_compare_what_the_dut_answered(tmp_path):
+    # the macros write compare(), which the scoreboard calls: with the outputs left out
+    # and the inputs compared, an item agreed with itself whatever the DUT answered
+    agent = _ag(
+        [PortConfig(name="a", width=8), PortConfig(name="k", randomize=False)],
+        outputs=[PortConfig(name="q", width=8)],
+        seq_item_style="field_macros",
+    )
+    txt = _trans(tmp_path, agent)
+    assert "`uvm_field_int(q, UVM_ALL_ON)" in txt
+    assert "`uvm_field_int(a, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+    assert "`uvm_field_int(k, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+
+
+def test_enum_output_field_macro_is_compared(tmp_path):
     agent = _ag(
         [PortConfig(name="a", width=8)],
         outputs=[PortConfig(name="status", width=2, enum={"OK": 0, "ERR": 1})],
         seq_item_style="field_macros",
     )
     txt = _trans(tmp_path, agent)
-    assert "`uvm_field_enum(status_e, status, UVM_ALL_ON | UVM_NOCOMPARE)" in txt
+    assert "`uvm_field_enum(status_e, status, UVM_ALL_ON)" in txt
 
 
 # ---- external type (white box opt-in) --------------------------------------
@@ -311,7 +325,7 @@ def test_monitor_casts_enum_field_combinational(tmp_path):
     )
     Generator(_cfg(agent)).generate_all(tmp_path)
     mon = (tmp_path / "alu_monitor.svh").read_text()
-    assert "void'($cast(t.op, vif.mon_cb.op));" in mon
+    assert "t.op = op_e'(vif.mon_cb.op);" in mon
     assert "t.op = vif.mon_cb.op;" not in mon  # no bare logic->enum assignment
     # plain fields keep the bare assignment (byte-identical)
     assert "t.a = vif.mon_cb.a;" in mon
@@ -339,4 +353,4 @@ def test_enum_coverpoint_uses_auto_bins(tmp_path):
 def test_enum_printed_by_name(tmp_path):
     agent = _ag([PortConfig(name="op", width=4, enum=OPS)])
     txt = _trans(tmp_path, agent)
-    assert 'op=%s  ", op.name())' in txt
+    assert 'op=%s ", op.name() != "" ? op.name() : ' in " ".join(txt.split())

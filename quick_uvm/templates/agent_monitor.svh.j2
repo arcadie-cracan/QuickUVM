@@ -113,11 +113,7 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
     @vif.mon_cb;
 {% for kind, port in agent.all_ports %}
-{% if port.enum or port.type %}
-    void'($cast(t.{{ port.name }}, vif.mon_cb.{{ port.name }}));
-{% else %}
-    t.{{ port.name }} = vif.mon_cb.{{ port.name }};
-{% endif %}
+    {{ port.sampled("t." ~ port.name, "vif.mon_cb." ~ port.name) }}
 {% endfor %}
 {% for port in agent.inout_ports %}
     t.{{ port.name }}_o  = vif.mon_cb.{{ port.name }}_o;    // what we were driving
@@ -129,11 +125,7 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     // Sample DUT inputs now (on posedge clk)
     //---------------------------------------------
 {% for port in agent.input_ports %}
-{% if port.enum or port.type %}
-    void'($cast(t.{{ port.name }}, vif.{{ port.name }}));
-{% else %}
-    t.{{ port.name }} = vif.{{ port.name }};
-{% endif %}
+    {{ port.sampled("t." ~ port.name, "vif." ~ port.name) }}
 {% endfor %}
 
     @vif.cb1;
@@ -141,18 +133,17 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     // Re-test async reset and re-assign if asserted
     //---------------------------------------------
 {% if agent_driven_reset %}
-    if ({% if agent_driven_reset.active_low %}!{% endif %}vif.{{ agent_driven_reset.name }}) t.{{ agent_driven_reset.name }} = {% if agent_driven_reset.active_low %}'0{% else %}'1{% endif %};
+{% set rst = agent_driven_reset %}
+{% set rp = agent.all_ports | map(attribute=1) | selectattr("name", "equalto", rst.name) | first %}
+{% set asserted = "0" if rst.active_low else "1" %}
+    if ({{ "!" if rst.active_low }}vif.{{ rst.name }}) {{ rp.sampled("t." ~ rst.name, "1'b" ~ asserted) if rp.enum or rp.type else "t." ~ rst.name ~ " = '" ~ asserted ~ ";" }}
 {% endif %}
     //---------------------------------------------
     // Sample DUT outputs #1step before posedge clk
     // Uses clocking block timing
     //---------------------------------------------
 {% for port in agent.output_ports %}
-{% if port.enum or port.type %}
-    void'($cast(t.{{ port.name }}, vif.cb1.{{ port.name }}));
-{% else %}
-    t.{{ port.name }} = vif.cb1.{{ port.name }};
-{% endif %}
+    {{ port.sampled("t." ~ port.name, "vif.cb1." ~ port.name) }}
 {% endfor %}
 {% for port in agent.inout_ports %}
     // A shared line and BOTH drivers' states must be observed at the SAME INSTANT, or a
@@ -168,7 +159,8 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     // it with the DUT-output request_valid. Re-sample it HERE (raw net, with the outputs) so
     // both qualifiers are co-observed at THIS edge — otherwise the split sampling reads it a
     // cycle early and a back-to-back transfer is dropped.
-    t.{{ agent.request_ready }} = vif.{{ agent.request_ready }};
+{% set rdy = agent.input_ports | selectattr("name", "equalto", agent.request_ready) | first %}
+    {{ rdy.sampled("t." ~ rdy.name, "vif." ~ rdy.name) }}
 {% endif %}
 {% endif %}
 

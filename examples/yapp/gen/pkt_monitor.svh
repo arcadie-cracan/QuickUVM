@@ -54,7 +54,7 @@ class pkt_monitor extends uvm_monitor;
     // Sample DUT inputs now (on posedge clk)
     //---------------------------------------------
     t.in_valid = vif.in_valid;
-    void'($cast(t.in_addr, vif.in_addr));
+    t.in_addr = in_addr_e'(vif.in_addr);
     t.in_data = vif.in_data;
 
     @vif.cb1;
