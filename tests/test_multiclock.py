@@ -34,7 +34,6 @@ def _two_clock_yaml(tmp_path, **overrides):
     p.write_text(
         "project: {name: m}\n"
         "dut: {name: m, reset: rst_sys_n}\n"
-        "reset: {external: true}\n"
         + body["clocks"]
         + body["resets"]
         + body["agents"]

@@ -86,8 +86,10 @@ The survey explicitly could not find a modal default for these; QuickUVM's choic
 deliberate, and each stays **opt-in / simple-by-default**:
 
 - **Reset modeling** — sources split between a dedicated reset *agent*, a reset
-  *interface*, and a reset *sequence*. QuickUVM offers `external_reset` (reset interface +
-  generator) **and** agent-port reset; pick per design.
+  *interface*, and a reset *sequence*. QuickUVM offers a reset the testbench top generates and
+  passes into every interface (`reset: {external: true}`, the default when no agent
+  declares the port) **and** agent-port reset; pick per design. The port is `dut.reset`,
+  `rst_n` when the key is left out; a DUT with no reset port says `dut: {reset: ''}`.
 - **Coverage policy** — "functional coverage on by default" was **refuted**; no modal
   per-agent-vs-central default exists. QuickUVM ships a light generic covergroup and a rich
   opt-in model (V1) — defensible precisely *because* the field hasn't converged.

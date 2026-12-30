@@ -98,14 +98,19 @@ quick-uvm generate --config my_dut.yaml --output tb/
 | `quick-uvm list` | List files that would be generated (dry-run table) |
 | `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`) |
 | `quick-uvm manifest` | Print a JSON map of each configuration element to the files it generates |
-| `quick-uvm add-test` | Append a new test to the config and regenerate test files |
-| `quick-uvm status` | Classify each file: user-modified / orphaned / out-of-band / malformed markers |
+| `quick-uvm add-test` | Write a new test at the end of `tests:` (comments and layout stay) and regenerate the files that list the tests |
+| `quick-uvm status` | What a regeneration would do to each file: create it, change it, keep your code; code that would be lost, malformed markers, and files no longer generated that hold code of yours |
 
 Run `quick-uvm <command> --help` for full option details.
 
 ---
 
 ## Config format
+
+The file is YAML, in UTF-8 (with or without a byte-order mark). A key written twice in
+one block is refused, and an error names the line and the entry it is about. YAML reads
+`on`, `off`, `yes` and `no` as true / false: a name spelled like that is written in
+quotes (`enum: {"OFF": 0, "ON": 1}`).
 
 ```yaml
 project:
@@ -117,7 +122,9 @@ project:
 dut:
   name: simple_reg
   clock: clk
-  reset: rst_n
+  reset: rst_n           # the reset PORT. Left out, it is `rst_n`: a DUT that has no
+                         # reset port must say so with `reset: ""`, or the testbench
+                         # top connects a port the DUT does not have.
   combinational: false   # opt-in: the DUT is purely combinational (no clock/reset).
                          # The clock is kept as a TB cadence (one vector/cycle) but
                          # NOT connected to the DUT; the stub is always_comb; and the
@@ -183,9 +190,10 @@ tests:
 # Optional — declarative analysis routing (multi-agent). When omitted, a single
 # scoreboard + coverage collector are wired to the first agent (legacy behaviour).
 analysis:
-  coverage: [reg]                 # one <agent>_cover per listed agent
+  coverage: [reg]                 # one <agent>_cov collector per listed agent
   scoreboards:
-    - {name: sbd, source: reg}    # tb_scoreboard fed by <source>.ap
+    - {name: sbd, source: reg}    # <dut>_scoreboard, fed by the source agent's `ap`
+                                  # (<dut>_<name>_scoreboard when there are several)
 
 # Optional — front-door register model (RAL). The uvm_reg_block is generated
 # externally (e.g. reggen/SystemRDL); QuickUVM generates the adapter skeleton
