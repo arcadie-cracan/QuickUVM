@@ -4,6 +4,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -152,7 +155,7 @@ def test_cov_zero_skips_coverage_instead_of_aborting(tmp_path):
     with 'no coverage runs'."""
     _gen(tmp_path, regress={})
     mk = (tmp_path / "Makefile").read_text()
-    assert 'if [ "$(COV)" = 1 ]; then $(MAKE) --no-print-directory cov; fi' in mk
+    assert 'if [ "$(COV)" = 1 ]; then $(MAKE) --no-print-directory cov ||' in mk
 
 
 def test_snapshot_rebuilds_when_sources_change(tmp_path):
@@ -347,15 +350,27 @@ printf '%s\\n' 'Report counts by severity' "UVM_ERROR :    $errors" \\
 """
 
 
-@pytest.mark.skipif(
+_needs_make = pytest.mark.skipif(
     not (shutil.which("make") and shutil.which("bash")), reason="needs make and bash"
 )
-def test_the_makefile_runs_them(tmp_path, monkeypatch):
-    if " " in str(tmp_path):
+
+
+def _short(path: Path) -> Path:
+    """`path` without a space, which make cannot take: on Windows, its 8.3 name."""
+    if " " in str(path) and sys.platform == "win32":
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, 1024)
+        path = Path(buf.value or path)
+    if " " in str(path):
         pytest.skip("make takes no path with a space")
-    _gen(tmp_path / "gen", regress={"coverage": False, "runs": [_RUN]})
-    (tmp_path / "sim").mkdir()
-    (tmp_path / "sim" / "xrun.f").write_text("-timescale 1ns/1ps\n")
+    return path
+
+
+def _maker(tmp_path, monkeypatch):
+    """`make` in tmp_path/gen, with a stand-in for the simulator that records its calls
+    in tmp_path/calls."""
     xrun = tmp_path / "bin" / "xrun"
     xrun.parent.mkdir()
     xrun.write_bytes(_XRUN.encode())
@@ -371,7 +386,19 @@ def test_the_makefile_runs_them(tmp_path, monkeypatch):
             cwd=tmp_path / "gen",
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
+
+    return make
+
+
+@_needs_make
+def test_the_makefile_runs_them(tmp_path, monkeypatch):
+    tmp_path = _short(tmp_path)
+    _gen(tmp_path / "gen", regress={"coverage": False, "runs": [_RUN]})
+    (tmp_path / "sim").mkdir()
+    (tmp_path / "sim" / "xrun.f").write_text("-timescale 1ns/1ps\n")
+    make = _maker(tmp_path, monkeypatch)
 
     done = make("regress", "PLUSARGS=+X=1 +Y=2")
     calls = (tmp_path / "calls").read_text()
@@ -417,3 +444,79 @@ def test_the_users_variables_see_the_test_that_runs(tmp_path):
     assert mk.index("override TEST := $(or $(RUN_TEST_$(RUN)),$(RUN))") < section
     # a default of the user's for PLUSARGS comes first, so it holds
     assert section < mk.index("PLUSARGS  ?=")
+
+
+# --- the snapshot is of the sources as they are -------------------------------
+
+
+def _elaborations(tmp_path):
+    calls = tmp_path / "calls"
+    lines = calls.read_text().splitlines() if calls.exists() else []
+    return [c for c in lines if "-elaborate" in c]
+
+
+def _touch(path, ahead):
+    """`path` changed `ahead` seconds from now: no wait for the clock of the disk"""
+    when = time.time() + ahead
+    os.utime(path, (when, when))
+
+
+@_needs_make
+@pytest.mark.parametrize("filelist", ["wrap.f", "run.f", "compile.f"])
+def test_an_edit_of_any_generated_source_elaborates_again(
+    tmp_path, monkeypatch, filelist
+):
+    """`-f run.f` in a list of one's own, or run.f itself, named none of the classes:
+    an edited driver gave PASS for the code before the edit."""
+    tmp_path = _short(tmp_path)
+    regress = {"filelist": filelist, "coverage": False}
+    _gen(tmp_path / "gen", regress=regress, sim={"tools": ["xcelium"]})
+    # line ends of Windows: generated there, or by an editor there
+    (tmp_path / "gen" / "wrap.f").write_bytes(b"-uvm\r\n-top tb_top\r\n-f run.f\r\n")
+    make = _maker(tmp_path, monkeypatch)
+    assert make("build").returncode == 0
+    assert len(_elaborations(tmp_path)) == 1
+    make("build")
+    assert len(_elaborations(tmp_path)) == 1  # nothing changed: the snapshot serves
+    names = ["io_driver.svh", "io_if.sv", "pkg.f", "Makefile"]
+    for n, name in enumerate(names, start=1):
+        for p in (tmp_path / "gen").iterdir():
+            if p.is_file():
+                _touch(p, -1000)
+        _touch(tmp_path / "gen" / name, 0)
+        _touch(tmp_path / "gen" / "out" / ".elaborated", -100)
+        done = make("build")
+        assert done.returncode == 0, done.stderr
+        assert len(_elaborations(tmp_path)) == 1 + n, name
+
+
+@_needs_make
+def test_a_pass_without_coverage_leaves_no_snapshot_to_one_with(tmp_path, monkeypatch):
+    tmp_path = _short(tmp_path)
+    _gen(tmp_path / "gen", regress={"filelist": "run.f"})
+    make = _maker(tmp_path, monkeypatch)
+    make("build", "COV=0")
+    make("build")
+    make("build")
+    without, with_cov = _elaborations(tmp_path)
+    assert "-coverage" not in without and "-coverage all" in with_cov
+    one, other = (re.search(r"-xmlibdirname (\S+)", c)[1] for c in (without, with_cov))
+    assert one != other
+    # and a run is of the snapshot of its own kind
+    make("run", "TEST=rand_test", "COV=0")
+    assert f"-R -xmlibdirname {one} " in (tmp_path / "calls").read_text()
+
+
+@_needs_make
+def test_the_results_are_printed_when_the_coverage_step_fails(tmp_path, monkeypatch):
+    """the stand-in writes no coverage: the regression fails, with its table"""
+    tmp_path = _short(tmp_path)
+    _gen(tmp_path / "gen", regress={"filelist": "run.f"})
+    make = _maker(tmp_path, monkeypatch)
+    done = make("regress")
+    assert "no coverage runs under" in done.stdout
+    assert "---- 1/1 passed" in done.stdout and "COVERAGE FAILED" in done.stdout
+    assert done.returncode != 0
+    quick = make("regress", "COV=0")
+    assert "---- 1/1 passed" in quick.stdout and "COVERAGE" not in quick.stdout
+    assert quick.returncode == 0
