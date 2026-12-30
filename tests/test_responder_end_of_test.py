@@ -1,0 +1,109 @@
+"""What a responder is held to when the test ends.
+
+* A pipelined responder whose DUT still asks at the end always has a request in flight;
+  only the requests that had the time to be answered are judged.
+* `idle:` lowers a response the cycle after it is taken, for a pipelined responder too.
+"""
+
+import re
+
+from quick_uvm.generator import Generator
+from quick_uvm.models import ProjectConfig
+
+_BASE = {
+    "project": {"name": "t"},
+    "dut": {"name": "d", "clock": "clk", "reset": "rst_n"},
+    "reset": {"external": True},
+    "tests": [{"name": "t1"}],
+}
+_HOST = {
+    "name": "h",
+    "interface": "h_if",
+    "sequence_item": "h_item",
+    "ports": {
+        "inputs": [{"name": "a", "width": 8}],
+        "outputs": [{"name": "b", "width": 8}],
+    },
+}
+
+
+def _mem(**over):
+    return {
+        "name": "mem",
+        "interface": "mem_if",
+        "sequence_item": "mem_item",
+        "mode": "responder",
+        "request_valid": "req",
+        "ports": {
+            "inputs": [{"name": "rv"}, {"name": "rid", "width": 2}],
+            "outputs": [{"name": "req"}, {"name": "id", "width": 2}],
+        },
+        **over,
+    }
+
+
+_PIPELINED = {"respond": "pipelined", "reorder_by": "id"}
+
+
+def _gen(tmp_path, **cfg):
+    config = ProjectConfig.model_validate({**_BASE, **cfg})
+    Generator(config).generate_all(tmp_path, backup=False)
+    return config
+
+
+def _function(sv: str, head: str) -> str:
+    body = sv[sv.index(head) :]
+    return body[: re.search(r"end(function|task)", body).start()]
+
+
+def test_what_was_accepted_before_the_end_is_waited_for(tmp_path):
+    _gen(tmp_path, agents=[_mem(**_PIPELINED)])
+    sqr = (tmp_path / "mem_sequencer.svh").read_text()
+    ready = _function(sqr, "function void phase_ready_to_end")
+    # what is owed is fixed at the end of the stimulus: later requests are not judged
+    assert "m_owed   = m_accepted;" in ready
+    assert "phase.raise_objection(this" in ready
+    # once, and in the run phase only: the hook is called for every phase, again and again
+    assert "if (m_ending || !phase.is(uvm_run_phase::get())) return;" in ready
+    settle = _function(sqr, "protected task settle")
+    # bounded: a real strand must end the test and fail it
+    assert "waited < m_patience" in settle
+    assert "phase.drop_objection(this);" in settle
+    check = _function(sqr, "function void check_phase")
+    assert "if (m_answered < m_owed)" in check
+    assert '`uvm_error("STRANDED_REQUESTS"' in check
+    # a bench whose run phase ended another way is judged on all it accepted
+    assert "if (!m_ending) m_owed = m_accepted;" in check
+
+
+def test_the_wait_does_not_stand_on_a_clock_the_dut_may_have_stopped(tmp_path):
+    _gen(
+        tmp_path,
+        agents=[
+            {**_HOST, "clock": "clk", "reset": "rst_n"},
+            _mem(clock="sck", **_PIPELINED),
+        ],
+        clock=[
+            {"name": "clk", "period": 10},
+            {"name": "sck", "period": 40, "source": "dut"},
+        ],
+        reset=[{"name": "rst_n", "active_low": True, "clock": "clk"}],
+    )
+    settle = _function((tmp_path / "mem_sequencer.svh").read_text(), "task settle")
+    assert "#40;" in settle and "@(posedge" not in settle
+
+
+def test_a_responder_that_is_not_pipelined_waits_for_nothing(tmp_path):
+    _gen(tmp_path, agents=[_mem()])
+    sqr = tmp_path / "mem_sequencer.svh"
+    assert not sqr.exists() or "phase_ready_to_end" not in sqr.read_text()
+
+
+def test_idle_on_a_pipelined_responder_is_driven(tmp_path):
+    _gen(tmp_path / "idle", agents=[_mem(idle={"rv": 0}, **_PIPELINED)])
+    drv = (tmp_path / "idle/mem_driver.svh").read_text()
+    assert "try_next_item" in drv and "drive_idle();" in drv
+    # without `idle:` the last response is held, as before
+    _gen(tmp_path / "held", agents=[_mem(**_PIPELINED)])
+    held = (tmp_path / "held/mem_driver.svh").read_text()
+    assert "try_next_item" not in held and "drive_idle" not in held

@@ -1058,6 +1058,10 @@ class Generator:
             # the agent templates render byte-identical.
             "agent_clock": cfg.agent_clock(agent),
             "agent_reset": cfg.agent_reset(agent),
+            "agent_clock_period_ts": cfg.agent_clock_period_ts(agent),
+            # a VIP is generated before the bench that uses it, which may have a
+            # register model although this file has none
+            "bench_kind": cfg.kind,
             # M1 multi agent-driven reset — this agent's own reset port + polarity (None
             # on the external/combinational path). Falls back to dut.reset.
             "agent_driven_reset": cfg.agent_driven_reset(agent),

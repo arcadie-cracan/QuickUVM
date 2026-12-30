@@ -1142,7 +1142,11 @@ class AgentConfig(_SchemaModel):
     @property
     def is_continuous(self) -> bool:
         """The CONTINUOUS responder shape — non-blocking driver + drive-idle-on-miss."""
-        return self.is_responder and bool(self.idle) and self.respond == "on_request"
+        return (
+            self.is_responder
+            and bool(self.idle)
+            and self.respond in ("on_request", "pipelined")
+        )
 
     @property
     def is_proactive(self) -> bool:
@@ -1621,7 +1625,8 @@ class AgentConfig(_SchemaModel):
                     f"agent '{self.name}': request_ready='{self.request_ready}' must "
                     f"be 1 bit (a handshake qualifier), got {rr.bit_width}."
                 )
-        # idle composes with on_request (the CONTINUOUS shape) and combinational
+        # idle composes with on_request and pipelined (the CONTINUOUS shape: the driver
+        # lowers a response the cycle after it is taken) and with combinational
         # (zero-slack parking values) — but prefetch has NO per-cycle drive path, so
         # idle+prefetch validated and then generated a bench whose SILENT_RESPONDER
         # check can never be satisfied (it always fails; the request_ready validator
@@ -4821,7 +4826,8 @@ class ProjectConfig(_SchemaModel):
                 if fifo:
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
-                    own += " m_accepted m_answered"
+                    own += " m_accepted m_answered m_patience m_ending m_owed"
+                    own += " answered waited"
                 if a.is_responder:
                     own += " m_responses" + (" m_t0" if a.is_prefetch else "")
                     own += " m_active_drives" if a.idle else ""
