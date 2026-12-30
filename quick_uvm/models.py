@@ -4164,6 +4164,43 @@ class ProjectConfig(_SchemaModel):
         return clock.period * (_UNIT_MAG[clock.unit] // _UNIT_MAG[ts])
 
     @property
+    def generated_clocks(self) -> list[tuple[str, ClockConfig, int]]:
+        """Every clock the generated top makes with a `clkgen`: (whose it is, for a
+        message; the clock; its period in the unit of the bench's -timescale).
+
+        A VIP generates no top, and a clock the DUT drives has no `clkgen`. A
+        subsystem top makes its clocked blocks' clocks, and the shared one only for
+        the boundary agents and the combinational blocks that sit on it — whose own
+        `clock:` is not used there."""
+        if self.is_vip:
+            return []
+        if not self.subenvs:
+            return [
+                ("", c, self.clock_period_ts(c))
+                for c in self.effective_clocks
+                if not c.observed
+            ]
+        out = [
+            (
+                f"block '{'.'.join(lv.path)}': ",
+                lv.sv.cfg.effective_clocks[0],
+                lv.clock_period_ts,
+            )
+            for lv in self.leaf_views
+            if lv.clocked
+        ]
+        if self.has_shared_clock:
+            out.append(("", self.clock, self.clock_period_ts(self.clock)))
+        return out
+
+    @property
+    def odd_clock_period(self) -> bool:
+        """Does any generated clock have an odd period? Its two halves then differ by
+        one time unit, and `clkgen` writes them apart. Even periods alone keep the
+        one-line generator."""
+        return any(p % 2 for _, _, p in self.generated_clocks)
+
+    @property
     def subsystem_timescale_unit(self) -> str:
         """M1 clocked-subenv — the `-timescale` unit for a SUBSYSTEM tb_top: the single
         (validated) time unit shared by its clocked leaves, so a non-`ns` clocked
@@ -6785,6 +6822,7 @@ class ProjectConfig(_SchemaModel):
         self._check_enum_value_names()
         self._check_passive_reset()
         self._check_num_items_read()
+        self._check_clock_halves()
         if not self.is_vip:  # its width is the consumer's to set, and is asked there
             self._check_parameter_widths("")
         if self.subenvs:
@@ -6798,6 +6836,28 @@ class ProjectConfig(_SchemaModel):
             _refuse_hidden_classes(self._agent_scopes())
         else:
             self._check_bench_handles()
+
+    def _check_clock_halves(self) -> None:
+        """A clock of ONE unit of the bench's -timescale has no half: `clkgen` would
+        write `#0`, a loop that never lets time advance. Asked of the bench that is
+        generated, because a finer unit elsewhere in it makes the period longer in
+        time units, and because a VIP or a combinational block generates no clock from
+        its own `clock:`."""
+        for who, c, period in self.generated_clocks:
+            if period != 1:
+                continue
+            finer = [u for u in _UNIT_MAG if _UNIT_MAG[u] * 1000 == _UNIT_MAG[c.unit]]
+            way_out = (
+                f"Write the same clock in the next smaller unit: `period: 1000, "
+                f"unit: {finer[0]}`"
+                if finer
+                else "Give it a longer period (`fs` is the smallest unit)"
+            )
+            raise ValueError(
+                f"{who}clock '{c.name}': a period of 1 {c.unit} cannot be generated: "
+                f"the bench runs in whole {c.unit}, so half a period is no time at all "
+                f"and the simulation would hang at time 0. {way_out}."
+            )
 
     def _check_parameter_widths(self, path: str) -> None:
         """The rules about a port's width, for a port whose width is a parameter: they

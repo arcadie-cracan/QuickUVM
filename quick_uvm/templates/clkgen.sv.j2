@@ -12,10 +12,20 @@ module clkgen #(longint PERIOD = {{ clock_periods_ts[clocks[0].name] }}) (
 
   // Clock half-period = PERIOD/2 (time units set by the sim filelist's -timescale).
   // Each {{ top_name }} instance sets its own PERIOD. Customize the generator below as needed.
+{% if odd_clock_period %}
+  // An odd PERIOD is kept exactly: the clock is high one time unit longer than it is low.
+{% endif %}
   // pragma quickuvm custom clock_generator begin
   initial begin
     clk <= '0;
+{% if odd_clock_period %}
+    forever begin
+      #(PERIOD / 2) clk = ~clk;
+      #(PERIOD - PERIOD / 2) clk = ~clk;
+    end
+{% else %}
     forever #(PERIOD / 2) clk = ~clk;
+{% endif %}
   end
   // pragma quickuvm custom clock_generator end
 endmodule
@@ -25,10 +35,20 @@ module clkgen (
 
   // Clock period = {{ clock.period }} (time units set by the sim filelist's
   // -timescale, i.e. {{ clock.unit }}). Customize the generator below as needed.
+{% if odd_clock_period %}
+  // The period is odd, and kept exactly: the clock is high one {{ clock.unit }} longer than it is low.
+{% endif %}
   // pragma quickuvm custom clock_generator begin
   initial begin
     clk <= '0;
+{% if odd_clock_period %}
+    forever begin
+      #{{ clock.period // 2 }} clk = ~clk;
+      #{{ clock.period - clock.period // 2 }} clk = ~clk;
+    end
+{% else %}
     forever #{{ clock.period // 2 }} clk = ~clk;
+{% endif %}
   end
   // pragma quickuvm custom clock_generator end
 endmodule

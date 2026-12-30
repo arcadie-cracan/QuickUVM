@@ -543,6 +543,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 — per-agent resolved clock net + external reset, keyed by agent name,
             # for the multi-domain tb_top wiring.
             "agent_clocks": {a.name: cfg.agent_clock(a).name for a in cfg.agents},
@@ -1206,6 +1207,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 clocked-subenv — the -timescale unit is the clocked leaves' shared unit
             # (or the top's own when none clocked → byte-identical).
             "timescale_unit": cfg.subsystem_timescale_unit,
