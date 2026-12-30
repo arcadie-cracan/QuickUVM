@@ -508,6 +508,9 @@ class Generator:
             "sb_in_reset": cfg.agent_driven_reset(in_agent),
             # does the source agent's monitor start only after a reset?
             "sb_in_waits": cfg.agent_reset(in_agent) is not None,
+            # do their monitors pair inputs and outputs as an active agent's does?
+            "sb_in_pairs": Generator._pairs_at_cb1(cfg, in_agent),
+            "sb_out_pairs": Generator._pairs_at_cb1(cfg, out_agent),
             "sb_two_stream": sb.monitor is not None,
             "sb_match": sb.match,
             "sb_match_key": sb.match_key,
@@ -542,6 +545,8 @@ class Generator:
             "sb_out_agent": iv.agent,
             "sb_in_reset": cfg.agent_driven_reset(iv.agent),
             "sb_in_waits": cfg.agent_reset(iv.agent) is not None,
+            "sb_in_pairs": Generator._pairs_at_cb1(cfg, iv.agent),
+            "sb_out_pairs": Generator._pairs_at_cb1(cfg, iv.agent),
             "sb_two_stream": False,
             "sb_match": "in_order",
             "sb_match_key": None,
@@ -779,6 +784,8 @@ class Generator:
         # M1 — the reference model excludes the source agent's agent-driven reset input.
         base_ctx["sb_in_reset"] = cfg.agent_driven_reset(sb_in_agent)
         base_ctx["sb_in_waits"] = cfg.agent_reset(sb_in_agent) is not None
+        base_ctx["sb_in_pairs"] = self._pairs_at_cb1(cfg, sb_in_agent)
+        base_ctx["sb_out_pairs"] = self._pairs_at_cb1(cfg, sb_out_agent)
         base_ctx["sb_two_stream"] = two_stream_sb is not None
         base_ctx["sb_match"] = two_stream_sb.match if two_stream_sb else "in_order"
         base_ctx["sb_match_key"] = two_stream_sb.match_key if two_stream_sb else None
@@ -1138,6 +1145,30 @@ class Generator:
         boards = cfg.analysis.scoreboards if cfg.analysis else []
         return any(agent.name in (sb.source, sb.monitor) for sb in boards)
 
+    @staticmethod
+    def _pairs_at_cb1(cfg: ProjectConfig, agent: AgentConfig) -> bool:
+        """Whether the monitor of a PASSIVE agent reads the inputs through `cb1`, so
+        that an item pairs the inputs the DUT takes at one edge with the outputs it
+        shows at the next. Only where that pair is what is compared: the agent is the
+        source of a SINGLE-stream scoreboard of its own bench or block. A two-stream
+        scoreboard (a composition's too) compares it with another agent's stream, so
+        WHEN the item is published counts, and the raw read has the inputs of the edge
+        it is published at. A VIP does not know who uses it, and keeps the raw read."""
+        if (
+            agent.active
+            or cfg.is_vip
+            or agent.is_reference
+            or not agent.input_ports
+            or not (agent.output_ports or agent.inout_ports)
+        ):
+            return False
+        if any(iv.agent.name == agent.name for iv in cfg.instance_views):
+            return True  # one single-stream scoreboard per instance
+        if cfg.implicit_analysis_wired:
+            return agent.name == cfg.agents[0].name
+        boards = cfg.analysis.scoreboards if cfg.analysis and not cfg.subenvs else []
+        return any(sb.source == agent.name and not sb.monitor for sb in boards)
+
     def _agent_source_specs(self, agent: AgentConfig, base_ctx: dict) -> list[FileSpec]:
         """The interface + TB-component source of ONE agent (the reusable VIP body).
         Shared by the ordinary bench path and the F2' VIP-only path, so an agent's files
@@ -1153,6 +1184,7 @@ class Generator:
             "agent_clock": cfg.agent_clock(agent),
             "agent_reset": cfg.agent_reset(agent),
             "stream_compared": self._stream_compared(agent),
+            "pairs_at_cb1": self._pairs_at_cb1(cfg, agent),
             "agent_clock_period_ts": cfg.agent_clock_period_ts(agent),
             # a VIP is generated before the bench that uses it, which may have a
             # register model although this file has none
@@ -1375,6 +1407,9 @@ class Generator:
                 # so the cross-block reference model has no agent-driven reset.
                 "sb_in_reset": None,
                 "sb_in_waits": cfg.agent_reset(sagent) is not None,
+                # asked by the stub of a clocked DUT only; a top is combinational
+                "sb_in_pairs": False,
+                "sb_out_pairs": False,
                 "sb_two_stream": True,
                 "sb_match": "in_order",
                 "sb_match_key": None,

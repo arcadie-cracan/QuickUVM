@@ -140,24 +140,27 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
     // Assumption: sample_dut() is already sync-ed to posedge clk
     // Sample DUT inputs now (on posedge clk)
-{# A PASSIVE agent whose item has an output too: both halves belong to one edge each, so
-   the input is the value from BEFORE its edge. With inputs only there is no pair, and the
-   raw read stays: a line a register moves on this edge is read with its new value, the
-   one the DUT takes at the next edge, where the item is published. A read through the
-   clocking block at this edge publishes it a clock late (an out-of-order scoreboard gets
-   the answer first); one at the next edge loses the first item of a line that moves
-   later in the cycle, behind another block's combinational path. #}
-{% set through_cb1 = not agent.active and agent.input_ports
-   and (agent.output_ports or agent.inout_ports) %}
-{% if through_cb1 %}
+{# A PASSIVE agent that a single-stream scoreboard compares (`pairs_at_cb1`): its item is
+   an input and the output that answers it, so the input is the value from BEFORE this
+   edge. Everywhere else the raw read stays: a line a register moves on this edge is read
+   with its new value, the one the DUT takes at the next edge, where the item is
+   published. A read through the clocking block at this edge publishes it a clock late (an
+   out-of-order scoreboard gets the answer first); one at the next edge loses the first
+   item of a line that moves later in the cycle, behind another block's combinational
+   path. #}
+{% set split = agent.input_ports and agent.output_ports and not agent.is_responder %}
+{% if pairs_at_cb1 %}
     // Through the clocking block: this agent is PASSIVE, so other logic drives these
     // lines, and it may do so on this very edge (another block's register). The value
     // the DUT takes is the one from BEFORE the edge.
+{% elif split and not agent.active %}
+    // This agent is PASSIVE: a line that other logic moves on this very edge (another
+    // block's register) is read with its new value, the one the DUT takes at the NEXT edge.
 {% endif %}
     //---------------------------------------------
 {# our own driver changes its lines some time after the edge, so an ACTIVE agent reads the
    same value either way (and its clocking block has them as outputs) #}
-{% set at_edge = "vif.cb1." if through_cb1 else "vif." %}
+{% set at_edge = "vif.cb1." if pairs_at_cb1 else "vif." %}
 {% for port in agent.input_ports %}
     {{ port.sampled("t." ~ port.name, at_edge ~ port.name) }}
 {% endfor %}
@@ -175,7 +178,10 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
     // Sample DUT outputs #1step before posedge clk
     // Uses clocking block timing
-{% if agent.input_ports and agent.output_ports and not agent.is_responder %}
+{% if split and not agent.active and not pairs_at_cb1 %}
+    // (with an input that a register moved on the edge above: the DUT takes it at this
+    // edge, so `valid && ready` of an item is the handshake)
+{% elif split %}
     // (one clock after the inputs above: `valid && ready` of an item is no handshake)
 {% endif %}
     //---------------------------------------------

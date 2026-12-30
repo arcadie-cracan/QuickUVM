@@ -43,7 +43,7 @@ Q = {"name": "q", "width": 2, "enum": {"IDLE": 0, "BUSY": 1}}
     "dut, agent, d, q",
     [
         (None, {}, "vif.d", "vif.cb1.q"),
-        (None, {"active": False}, "vif.cb1.d", "vif.cb1.q"),
+        (None, {"active": False}, "vif.d", "vif.cb1.q"),
         (
             {"name": "b", "combinational": True, "reset": ""},
             {},
