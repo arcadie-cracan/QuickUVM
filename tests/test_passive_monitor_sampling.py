@@ -5,6 +5,8 @@ there is the value from AFTER the edge. That is right for a line this agent's ow
 moves (it moves it later in the cycle) and wrong for a line that a register moves on the
 edge itself, which is what feeds a passive agent: another block of a subsystem. The value
 the DUT takes is the one from before the edge, `vif.cb1.x`.
+That is for an item with inputs AND outputs. An agent with inputs only has no pair to
+align, and keeps the raw read.
 """
 
 import re
@@ -134,6 +136,26 @@ def test_a_monitor_on_the_duts_own_clock_loses_no_edge(tmp_path):
     assert "@vif.cb1" not in _before_the_loop(
         (tmp_path / "spi_monitor.svh").read_text()
     )
+
+
+def test_a_passive_agent_with_inputs_only_is_sampled_as_before(tmp_path):
+    """No output, so no pair to align. The raw value after the edge is the one the DUT
+    takes at the NEXT edge, where the item is published: through the clocking block it
+    came a clock late, and an out-of-order scoreboard got the answer before the request.
+    """
+    _gen(
+        tmp_path / "in",
+        agents=[_agent("a", active=False, ports={"inputs": _INPUTS, "outputs": []})],
+    )
+    mon = (tmp_path / "in/a_monitor.svh").read_text()
+    assert _raw_inputs(mon) == ["op", "s", "pd", "ty", "x"]
+    assert _through_cb1(mon) == []
+    assert "Through the clocking block" not in mon
+    # a shared line is an output too: it is read with the inputs of its edge
+    ports = {"inputs": _INPUTS, "inouts": [{"name": "sda"}]}
+    _gen(tmp_path / "io", agents=[_agent("a", active=False, ports=ports)])
+    mon = (tmp_path / "io/a_monitor.svh").read_text()
+    assert _raw_inputs(mon) == []
 
 
 def test_the_priming_clock_stays_where_an_item_needs_it(tmp_path):
