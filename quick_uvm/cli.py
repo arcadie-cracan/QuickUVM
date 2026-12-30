@@ -189,7 +189,7 @@ def main() -> None:
     "--output",
     default=None,
     metavar="DIR",
-    help="Output directory (default: value of project.output_dir or ./tb).",
+    help="Output directory (default: ./tb).",
 )
 @click.option(
     "--dry-run", is_flag=True, help="Show what would be written without writing."
