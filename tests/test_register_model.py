@@ -9,7 +9,10 @@ hw_reset/bit_bash register test. Omitting `register_model` changes nothing.
 import re
 
 import pytest
+import yaml
+from click.testing import CliRunner
 
+from quick_uvm.cli import main
 from quick_uvm.generator import Generator
 from quick_uvm.models import (
     AgentConfig,
@@ -547,3 +550,44 @@ def test_the_adapter_of_any_other_item_is_as_it_was(tmp_path):
     adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
     assert "bus_tr_t" not in adapter
     assert 'spi_trans tr = spi_trans::type_id::create("reg2bus_tr");' in adapter
+
+
+# ---- what register coverage counts -------------------------------------------
+
+
+def _bus(tmp_path, emit_when=None, **over):
+    """`generate` on a bench with a register model: its output, and the collector"""
+    agent = _ag().model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    agent["ports"]["inputs"].append({"name": "vld", "width": 1})
+    if emit_when:
+        agent["emit_when"] = emit_when
+    model = _rm(**over).model_dump(mode="json", exclude_defaults=True)
+    cfg = {"project": {"name": "t"}, "dut": {"name": "d"}, "agents": [agent]}
+    config = tmp_path / "c.yaml"
+    config.write_text(yaml.safe_dump(cfg | {"register_model": model}))
+    out = tmp_path / "tb"
+    done = CliRunner().invoke(main, ["generate", "-c", str(config), "-o", str(out)])
+    assert done.exit_code == 0, done.output
+    cov = out / "d_reg_cov.svh"
+    return done.output, cov.read_text() if cov.exists() else ""
+
+
+def test_register_coverage_says_that_idle_cycles_count(tmp_path):
+    """the monitor publishes on every clock and the predictor takes every item"""
+    said, cov = _bus(tmp_path, coverage=True)
+    assert "counts idle bus cycles: agent 'spi' has no `emit_when:`" in said
+    assert "The monitor publishes one on EVERY clock" in cov
+
+
+@pytest.mark.parametrize(
+    "over, header",
+    [
+        ({"coverage": True, "emit_when": "vld"}, "only the items with `vld` set"),
+        ({"coverage": True, "use_predictor": False}, "made through the register model"),
+        ({}, ""),  # no coverage
+    ],
+)
+def test_no_note_where_idle_cycles_do_not_count(tmp_path, over, header):
+    said, cov = _bus(tmp_path, **over)
+    assert "idle bus cycles" not in said
+    assert header in cov and "EVERY clock" not in cov

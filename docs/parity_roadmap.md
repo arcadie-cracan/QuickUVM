@@ -1140,8 +1140,13 @@ un-exercised register. **Access-aware** — a read-only register is not expected
 is reachable and a `never written` line is a real hole. Built on `examples/regfile/` and proved to
 have teeth by *differentiating the CSR tests*: `rw`/`bit_bash` → 4/4 read + 4/4 written; `hw_reset`
 (read-only) → 4/4 read, **0/4 written** with all four registers named. Opt-in and byte-identical when
-off. *Scope:* counts PREDICTED (RAL-initiated front-door) accesses — raw bus sequences that bypass the
-RAL aren't counted; it is access coverage, not field-value coverage (UVM_CVR_FIELD_VALS).
+off. *Scope:* counts PREDICTED accesses. With `use_predictor` (the default) that is every item the bus
+agent's monitor publishes at a register's address, whoever started it: raw bus sequences count, and
+on an agent without `emit_when:` — whose monitor publishes on every clock — so do idle cycles, as
+reads of the register whose address is still on the bus (`generate` says so). For figures that mean
+something, give the bus agent `emit_when: <valid>`, or let `bus2reg` give an idle item an address that
+is no register's. With `use_predictor: false` only the register model's own reads and writes count. It
+is access coverage, not field-value coverage (UVM_CVR_FIELD_VALS).
 
 **Registered-read bus — RESOLVED** *(the T2 spi_host frontdoor gap, closed on `examples/ahb_regs`)*.
 A pipelined bus returns read data one cycle after the address; T2 concluded this "needs a custom

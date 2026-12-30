@@ -2707,9 +2707,13 @@ class RegisterModelConfig(_SchemaModel):
     # with any external RAL, built with UVM_CVR covergroups or not) plus a per-register
     # covergroup, and at end of test reports "N/M read, N/M written" — access-aware (a
     # read-only register is not expected to be written, so 100% is reachable and a
-    # `never written` line is a real hole). Scope: it counts PREDICTED accesses, i.e.
-    # RAL-initiated (reg.read/write) front-door traffic; raw bus sequences bypassing the
-    # RAL are not counted. It is access coverage, not field-VALUE (UVM_CVR_FIELD_VALS).
+    # `never written` line is a real hole). Scope: it counts PREDICTED accesses. With
+    # `use_predictor` (the default) that is every item the bus agent's monitor publishes
+    # at a register's address: raw bus sequences too, and — without `emit_when:` on the
+    # agent, when the monitor publishes on every clock — idle cycles, which an adapter
+    # maps to reads (`reg_coverage_counts_idle`). Without the predictor it is the
+    # register model's own reads and writes. It is access coverage, not field-VALUE
+    # (UVM_CVR_FIELD_VALS).
     coverage: bool = False
     backdoor_root: str | None = None  # absolute HDL path to the regfile instance;
     # set to enable backdoor (model.add_hdl_path)
@@ -6626,6 +6630,16 @@ class ProjectConfig(_SchemaModel):
             return None
         return next(
             (a for a in self.agents if a.name == self.register_model.bus_agent), None
+        )
+
+    @property
+    def reg_coverage_counts_idle(self) -> bool:
+        """Does `register_model.coverage` count the bus's idle cycles as accesses? The
+        predictor takes every item of the bus agent's monitor, and without `emit_when:`
+        that is one on every clock."""
+        rm, bus = self.register_model, self.reg_bus_agent
+        return bool(
+            rm and rm.coverage and rm.use_predictor and bus and not bus.emit_when
         )
 
     @classmethod

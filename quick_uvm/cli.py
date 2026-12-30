@@ -49,6 +49,19 @@ def _echo_ignored_num_items(cfg: ProjectConfig) -> None:
         )
 
 
+def _echo_idle_register_accesses(cfg: ProjectConfig) -> None:
+    """`register_model.coverage` counts what the bus agent's monitor publishes."""
+    if cfg.reg_coverage_counts_idle and cfg.reg_bus_agent is not None:
+        click.echo(
+            f"\n  [!]  register_model.coverage counts idle bus cycles: agent "
+            f"'{cfg.reg_bus_agent.name}' has no `emit_when:`, so its monitor publishes "
+            f"an item on every clock and each is an access to the register whose "
+            f"address is on the bus. Give the agent `emit_when: <its valid>`, or an "
+            f"idle item an address that is no register's in the adapter's bus2reg.",
+            err=True,
+        )
+
+
 def _echo_missing_filelist(
     cfg: ProjectConfig, out_dir: Path, results: list[tuple[str, str]]
 ) -> None:
@@ -224,6 +237,8 @@ def generate(
     _echo_section_notes(gen)
 
     _echo_ignored_num_items(cfg)
+
+    _echo_idle_register_accesses(cfg)
 
     _echo_missing_filelist(cfg, out_dir, results)
 
