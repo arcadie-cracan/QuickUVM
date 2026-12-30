@@ -99,7 +99,7 @@ quick-uvm generate --config my_dut.yaml --output tb/
 | `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`) |
 | `quick-uvm manifest` | Print a JSON map of each configuration element to the files it generates |
 | `quick-uvm add-test` | Write a new test at the end of `tests:` (comments and layout stay) and regenerate the files that list the tests |
-| `quick-uvm status` | What a regeneration would do to each file: create it, change it, keep your code; code that would be lost, malformed markers, and files no longer generated that hold code of yours |
+| `quick-uvm status` | What a regeneration would do to each file: create it, change it, keep your code; code that would be lost, malformed markers, and files this configuration does not generate that may hold code of yours |
 
 Run `quick-uvm <command> --help` for full option details.
 
