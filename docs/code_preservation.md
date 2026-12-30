@@ -282,6 +282,8 @@ In the Makefile `TEST` is the test that runs and `RUN` the name of the run.
 
 `sb_enable` is there for a test that must not be checked: `uvm_config_db#(bit)::set(this,
 "*", "sb_enable", 0)` in `build_phase_additional` stops the comparators. The predictor
-still runs.
+still runs. On a bench with a register model, or with a responder from a VIP, the same
+setting also stops the responder's `DEAD_RESPONDER` check (a responder that never
+answered).
 
 If a value does not arrive, add `+UVM_CONFIG_DB_TRACE`: it lists every `set` and `get`.
