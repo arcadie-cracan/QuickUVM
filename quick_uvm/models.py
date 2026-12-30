@@ -3153,6 +3153,59 @@ _UVM_SEQ_NAMES = "req rsp m_sequencer"
 _SEQ_NAMES = f"tr {_UVM_SEQ_NAMES}"
 
 
+# What every sequence class has from UVM (`uvm_sequence` and its bases, the names that
+# 1.2 and IEEE 1800.2 have in common) and from the language.
+_UVM_SEQ_VARIABLES = frozenset("req rsp m_sequencer".split())
+_UVM_SEQ_METHODS = frozenset(
+    """
+    accept_tr begin_child_tr begin_tr body clear_response_queue clone compare
+    constraint_mode convert2string copy create create_item disable_recording
+    do_accept_tr do_begin_tr do_compare do_copy do_end_tr do_kill do_pack do_print
+    do_record do_unpack enable_recording end_tr finish_item get_accept_time
+    get_automatic_phase_objection get_begin_time get_current_item get_depth
+    get_end_time get_event_pool get_full_name get_initiator get_inst_count get_inst_id
+    get_name get_object_type get_parent_sequence get_priority get_randstate
+    get_response get_root_sequence get_root_sequence_name get_sequence_id
+    get_sequence_path get_sequence_state get_sequencer get_starting_phase
+    get_tr_handle get_transaction_id get_type get_type_name get_use_sequence_info
+    grab has_lock is_active is_blocked
+    is_item is_recording_enabled is_relevant kill lock mid_do pack pack_bytes
+    pack_ints pack_longints post_body post_do post_randomize post_start pre_body
+    pre_do pre_randomize pre_start print put_response rand_mode randomize record
+    response_handler send_request set_automatic_phase_objection set_depth set_id_info
+    set_initiator set_item_context set_name set_parent_sequence set_priority
+    set_randstate set_sequence_id set_sequencer set_starting_phase
+    set_transaction_id set_use_sequence_info sprint srandom start start_item ungrab
+    unlock unpack
+    unpack_bytes unpack_ints unpack_longints use_response_handler
+    wait_for_grant wait_for_item_done wait_for_relevant wait_for_sequence_state
+    """.split()
+)
+
+
+# `<agent>_<one of these>`: the classes each agent has whatever its configuration says.
+_AGENT_CLASSES = "agent driver monitor sequencer cfg cov".split()
+
+
+def _check_sequence_member(name: str, what: str, own: dict[str, str]) -> None:
+    """A class cannot be named like a member it has: inside the class the name is the
+    member's, and `uvm_object_utils(<class>)` says it there. `own` is what the
+    generated class declares itself, each name with its kind."""
+    kind, whose = "", "that every sequence has from UVM's `uvm_sequence`"
+    if name in _UVM_SEQ_VARIABLES:
+        kind = "variable"
+    elif name in _UVM_SEQ_METHODS:
+        kind = "method"
+    elif name in own:
+        kind, whose = own[name], "of the generated sequence itself"
+    if kind:
+        raise ValueError(
+            f"{what} '{name}': `{name}` is a {kind} {whose}, so inside the class "
+            f"`{name}` that name is the {kind} and not the class "
+            f"(`uvm_object_utils({name})` does not compile). Rename the sequence."
+        )
+
+
 def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
     """What the item's file declares in its package beside the class, with its owner:
     the typedefs of the `enum:` and `struct:` ports, and the names of the values."""
@@ -4892,6 +4945,10 @@ class ProjectConfig(_SchemaModel):
                 local = itself(answers + " m_sequencer")
                 out.append((a.responder_seq_name, local, its))
             for q in a.sequences:
+                has = {"type_id": "type"}
+                if q.kind in ("random", "incrementing"):
+                    has["do_item"] = "method"
+                _check_sequence_member(q.name, f"{who}: sequence", has)
                 if q.kind != "nested":
                     out.append((q.name, itself(_SEQ_NAMES + " count"), its))
                     continue
@@ -5032,6 +5089,8 @@ class ProjectConfig(_SchemaModel):
         `<sequence>::type_id::create` of each."""
         out: list[_Scope] = []
         for v in self.effective_virtual_sequences:
+            has = {"type_id": "type", "p_sequencer": "variable"}
+            _check_sequence_member(v.name, "virtual sequence", has)
             steps = [
                 (f"{s.agent}_seq{i}", _ENV_ITSELF) for i, s in enumerate(v.body, 1)
             ]
