@@ -302,6 +302,33 @@ _HEADER_FILE = re.compile(r"\bThis File: +(\S+)[ \t]*$", re.MULTILINE)
 _HEADER_PROJECT = re.compile(r"\bProject: +(.*?)[ \t]*$", re.MULTILINE)
 _HEADER_SUFFIXES = {".sv", ".svh", ".c"}
 
+# The one generated body that names its agent: elsewhere the same section holds the
+# same text whatever the agent, and one file's record tells another's.
+_DEFAULT_BODY = re.compile(r"\s*`uvm_declare_p_sequencer\([^\n]*\)\s*")
+
+# The sections that QuickUVM fills with code (`reset_generator_<reset>` too). In any
+# other section code is the user's, whatever the record knows of the file.
+_FILLED_SECTIONS = {
+    "body",
+    "class_item_additional",
+    "clock_generator",
+    "convert2string_additional",
+    "dut_connections",
+    "dut_logic",
+    "prediction_logic",
+    "reference_model",
+    "window_verdict",
+}
+
+
+def _is_filled(section: str) -> bool:
+    return section in _FILLED_SECTIONS or section.startswith("reset_generator")
+
+
+# The filelists that compile nothing by themselves, by a section each has: an agent's
+# `<agent>_pkg.f` and a flat bench's `pkg.f`.
+_PART_OF_A_LIST = ("custom agent_pkg_extra_files", "custom extra_pkg_files")
+
 
 def _header(text: str) -> tuple[str, str] | None:
     """(file name, project) from the header QuickUVM writes on a file, or None."""
@@ -456,7 +483,7 @@ class Generator:
         self.untracked_sections: list[tuple[str, str]] = []
         # Files a whole generation found that it no longer writes, with the
         # sections of them that hold the user's code (`leftover_files`).
-        self.leftovers: list[tuple[str, list[str]]] = []
+        self.leftovers: list[tuple[str, list[str], bool]] = []
 
     # ------------------------------------------------------------------
     # Build the ordered list of files to generate
@@ -1409,7 +1436,7 @@ class Generator:
             f"configuration the names do not have it.)"
         )
 
-    def _vip_agents(self) -> list[tuple[AgentConfig, list[str]]]:
+    def vip_agents(self) -> list[tuple[AgentConfig, list[str]]]:
         """Every agent of the bench that is consumed by reference (`from_vip`), a
         composed block's included, with the names of its files."""
         cfgs = [self.config]
@@ -1617,7 +1644,7 @@ class Generator:
         # here, so no second spec names it — but the bench's folder is first on the
         # include path (`+incdir+.`): a file of that name here is what the VIP's
         # package includes, and an interface of that name is defined twice.
-        for agent, names in self._vip_agents():
+        for agent, names in self.vip_agents():
             for name in names:
                 mine = first.get(name.casefold())
                 if mine is not None:
@@ -1682,7 +1709,7 @@ class Generator:
         """
         if not output_dir.is_dir():
             return
-        for agent, names in self._vip_agents():
+        for agent, names in self.vip_agents():
             if agent.ref_filelist and Path(agent.ref_filelist).parent.resolve() == (
                 output_dir.resolve()
             ):
@@ -1907,31 +1934,94 @@ class Generator:
             todo.extend(cfg.subenv_configs.values())
         return names
 
+    def _in_use(
+        self, output_dir: Path, here: list[Path], produced: set[str]
+    ) -> set[str]:
+        """The files of the folder that a filelist in it names, or that such a file
+        `include`s: another bench's, or a VIP's that was generated into this folder.
+
+        A file of this configuration (*produced*) is asked only what the user wrote in
+        its sections: the rest is about to be, or has just been, written anew. And an
+        agent's own filelist (`_PART_OF_A_LIST`) counts where another list or a manifest
+        names it. Alone, it is as much left behind as the agent's other files.
+        """
+        folder = output_dir.resolve()
+        there = {p.name: p for p in here}
+        used = {name for _, names in self.vip_agents() for name in names}
+        todo = sorted(used)
+        texts: dict[str, str] = {}
+
+        def text_of(name: str) -> str:
+            if name not in texts:
+                try:
+                    text = there[name].read_text(encoding="utf-8", errors="replace")
+                except (OSError, KeyError):
+                    text = ""
+                if name in produced:
+                    text = "\n".join(extract_user_sections(text).values())
+                texts[name] = text
+            return texts[name]
+
+        for path in here:
+            if path.suffix == ".f":
+                text = text_of(path.name)
+                if not any(mark in text for mark in _PART_OF_A_LIST):
+                    todo.append(path.name)
+            elif path.suffix == ".qvip" and path.name not in produced:
+                todo += re.findall(r"^ +filelist: *(\S+)", text_of(path.name), re.M)
+        while todo:
+            name = todo.pop()
+            text = re.sub(r"//.*|^[ \t]*#.*", "", text_of(name), flags=re.M)
+            if name.endswith(".f"):
+                named = []
+                for word in text.split():
+                    if word[0] in "-+":
+                        continue
+                    path = Path(os.path.normpath(folder / word.strip("\"'")))
+                    if path.parent == folder:
+                        named.append(path.name)
+            else:
+                named = re.findall(r'`include\s+"([^"/]+)"', text)
+            for one in named:
+                if one in there and one not in used:
+                    used.add(one)
+                    todo.append(one)
+        return used
+
     def leftover_files(
         self,
         output_dir: Path,
         produced: set[str],
         record: dict[str, dict[str, str]] | None,
-    ) -> list[tuple[str, list[str]]]:
-        """(file, sections) of what an EARLIER configuration generated here, this one
-        does not, and holds code the user wrote.
+    ) -> list[tuple[str, list[str], bool]]:
+        """(file, sections, known?) of what an EARLIER configuration generated here,
+        this one does not, and holds code that is not the one QuickUVM wrote.
 
         An agent renamed in the YAML gets new files, with the default bodies: the
-        code written in the old `<agent>_driver.svh` stayed there, in a file nothing
-        compiles, and nothing said so. A file counts as this bench's when its header
-        does — its own name, and the project of this configuration or of one of its
+        code written in the old `<agent>_driver.svh` stayed there, in a file this bench
+        no longer compiles, and nothing said so. A file is looked at when its header
+        says its own name, and the project of this configuration or of one of its
         blocks: another project's bench in the same folder is not spoken of, nor a
-        file that has no header (the filelists). A body that is still the one
-        QuickUVM wrote (*record*) is not the user's; in a folder generated before the
-        record existed the two cannot be told apart, and the notes say no more than
-        "no record of writing".
+        file that has no header (the filelists). Nor one that is in use (`_in_use`).
+
+        What is left may still be another bench's of the same project, whose filelists
+        this one has replaced: the notes must say so. A body that is still the one
+        QuickUVM wrote (*record*) is not the user's. Where the record has no entry for
+        the file (a folder generated before the record existed, a file that 1.12 or
+        older took out of it, one with nothing but empty sections) and the section is
+        one QuickUVM fills, the two cannot be told apart, and `known` is False.
         """
-        found: list[tuple[str, list[str]]] = []
+        found: list[tuple[str, list[str], bool]] = []
         projects = self._project_names()
         try:
             here = sorted(Path(output_dir).iterdir())
         except OSError:
             return found
+        # a body QuickUVM wrote in the section of that name of any file here
+        written: dict[str, set[str]] = {}
+        for sections in (record or {}).values():
+            for section, mark in sections.items():
+                written.setdefault(section, set()).add(mark)
         for path in here:
             if path.name in produced or path.suffix not in _HEADER_SUFFIXES:
                 continue
@@ -1942,14 +2032,21 @@ class Generator:
             header = _header(text)
             if header is None or header[0] != path.name or header[1] not in projects:
                 continue
-            generated = (record or {}).get(path.name, {})
+            recorded = path.name in (record or {})
             mine = [
                 name
                 for name, body in extract_user_sections(text).items()
-                if fingerprint(body) != generated.get(name)
+                if fingerprint(body) not in written.get(name, ())
+                and not _DEFAULT_BODY.fullmatch(body)
+                # comments alone: an example QuickUVM wrote there, most often
+                and (recorded or re.sub(r"//.*", "", body).strip())
             ]
             if mine:
-                found.append((path.name, mine))
+                known = recorded or not any(_is_filled(name) for name in mine)
+                found.append((path.name, mine, known))
+        if found:
+            used = self._in_use(Path(output_dir), here, produced)
+            found = [one for one in found if one[0] not in used]
         return found
 
     def manifest(self, output_dir: Path | None = None) -> dict:

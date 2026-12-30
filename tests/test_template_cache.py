@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from jinja2 import Environment, FileSystemLoader
 from jinja2.bccache import bc_magic
 
 from quick_uvm import __version__, template_cache
@@ -59,7 +60,6 @@ def test_a_second_run_compiles_nothing(base, monkeypatch):
     _bench()
     written = {p: p.stat().st_mtime_ns for p in _files(base)}
     assert written
-    from jinja2 import Environment
 
     def compiled(*args, **kwargs):
         raise AssertionError("a template was compiled again")
@@ -105,6 +105,59 @@ def test_a_folder_others_can_write_in_is_not_used(base):
     (base / "quick-uvm").mkdir(parents=True)
     (base / "quick-uvm").chmod(0o777)
     assert template_cache.template_cache("x") is None
+
+
+DIR, LINK, FILE = 0o040000, 0o120000, 0o100000
+
+
+@pytest.mark.parametrize(
+    "mode, owner, ours",
+    [
+        (DIR | 0o700, 1000, True),
+        (DIR | 0o755, 1000, True),  # others may look
+        (DIR | 0o775, 1000, False),  # the group may write
+        (DIR | 0o757, 1000, False),
+        (DIR | 0o700, 0, False),  # somebody else's, root's included
+        (LINK | 0o777, 1000, False),  # `lstat`: the link, not where it leads
+        (FILE | 0o600, 1000, False),
+    ],
+)
+def test_whose_folder_it_is_on_posix(base, monkeypatch, mode, owner, ours):
+    """The rule of a shared machine, asked on every platform with a faked `lstat`."""
+    real = os.stat_result
+
+    def lstat(self):
+        return real((mode, 1, 1, 1, owner, 1000, 0, 0, 0, 0))
+
+    monkeypatch.setattr(os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(Path, "lstat", lstat)
+    assert template_cache._is_ours(base) is ours
+    assert (template_cache.template_cache("x") is not None) is ours
+
+
+def test_an_edited_template_and_a_moved_package(base, tmp_path):
+    """Jinja looks a template up by its path and a checksum of its text."""
+    here = tmp_path / "one"
+    here.mkdir()
+
+    def render(folder: Path) -> str:
+        env = Environment(
+            loader=FileSystemLoader(folder),
+            bytecode_cache=template_cache.template_cache("x"),
+        )
+        return env.get_template("t.j2").render()
+
+    (here / "t.j2").write_text("before")
+    assert render(here) == render(here) == "before"
+    times = os.stat(here / "t.j2")
+    (here / "t.j2").write_text("edited")  # as long, and as old
+    os.utime(here / "t.j2", ns=(times.st_atime_ns, times.st_mtime_ns))
+    assert render(here) == "edited"
+    moved = here.rename(tmp_path / "two")
+    assert render(moved) == "edited"
+    here.mkdir()  # another package where the first one was
+    (here / "t.j2").write_text("other")
+    assert (render(here), render(moved)) == ("other", "edited")
 
 
 def test_a_relative_folder_is_not_used(monkeypatch):

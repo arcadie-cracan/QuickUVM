@@ -9,6 +9,7 @@ round, the one edit QuickUVM makes to a file the user wrote (`add-test`).
 from __future__ import annotations
 
 import codecs
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -54,13 +55,36 @@ _BOMS = (
 )
 
 
+# A UTF-8 character of several bytes. Not one that begins with C9, D6 or DC to DF: in
+# the code page those bytes are É, Ö, Ü, Ý, Þ and ß, a word ends with them, and with a
+# closing quote or a no-break space after it (`É»`) the two bytes are, by accident, a
+# character of an alphabet nobody writes a configuration in.
+_UTF8_CHARACTER = re.compile(
+    rb"[\xc2-\xc8\xca-\xd5\xd7-\xdb][\x80-\xbf]"
+    rb"|\xe0[\xa0-\xbf][\x80-\xbf]"
+    rb"|[\xe1-\xef][\x80-\xbf]{2}"
+    rb"|[\xf0-\xf4][\x80-\xbf]{3}"
+)
+
+
+def _word_at(raw: bytes, at: int, encoding: str) -> str:
+    """The word that holds the byte `at`, as `encoding` reads it. A byte that is no
+    character there is written as its number, `\\xe9`."""
+    before = re.search(rb"[^ \t\r\n]*\Z", raw[:at])
+    after = re.match(rb"[^ \t\r\n]*", raw[at:])
+    assert before and after  # an empty match at the least
+    return (before[0] + after[0]).decode(encoding, "backslashreplace")
+
+
 def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
     """(text, encoding, byte-order mark, notes) of a configuration file.
 
     A YAML file is UTF-8, whatever the machine: read with the locale's encoding, as it
     was, the same file gave another author's name on Windows, or none at all. One that
     is not UTF-8 was saved by an editor in the Windows code page. It is read as that,
-    since on Windows it always was, and said, since the code page is a guess.
+    since on Windows it always was, and said, since the code page is a guess. Not where
+    the file has UTF-8 characters too: that is a UTF-8 file with a damaged character,
+    and read in the code page every other accented letter of it would come out wrong.
     """
     for bom, encoding in _BOMS:
         if raw.startswith(bom):
@@ -68,6 +92,8 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
             try:
                 return body.decode(encoding), encoding, bom, []
             except UnicodeDecodeError as exc:
+                if encoding == "utf-8":
+                    raise _damaged(raw, exc.start + len(bom), path) from exc
                 raise ConfigFileError(
                     f"{path.name} starts as {encoding.upper()} and is not: "
                     f"{exc.reason} at byte {exc.start + len(bom)}. Save it as UTF-8."
@@ -76,6 +102,8 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
         return raw.decode("utf-8"), "utf-8", b"", []
     except UnicodeDecodeError as exc:
         bad = exc.start
+    if _UTF8_CHARACTER.search(raw):
+        raise _damaged(raw, bad, path)
     line = raw.count(b"\n", 0, bad) + 1
     try:
         text = raw.decode("cp1252")
@@ -84,13 +112,26 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
             f"{path.name} is not a UTF-8 file (line {line} has a byte that is no "
             f"UTF-8 character). Save it as UTF-8 in your editor."
         ) from None
-    word = text[max(text.rfind(c, 0, bad) for c in " \t\n") + 1 :].split()[0]
+    word = _word_at(raw, bad, "cp1252")
+    # a no-break space alone would be shown as nothing between two quotes
+    given = f"`{word}`" if word.strip() else f"a blank (U+{ord(word[0]):04X})"
     note = (
         f"{path.name} is not a UTF-8 file: it is read as Windows-1252, which gives "
-        f"`{word}` on line {line}. Save it as UTF-8 in your editor, so that every "
+        f"{given} on line {line}. Save it as UTF-8 in your editor, so that every "
         f"tool reads the same."
     )
     return text, "cp1252", b"", [note]
+
+
+def _damaged(raw: bytes, bad: int, path: Path) -> ConfigFileError:
+    """What to say of a UTF-8 file with a byte that is no UTF-8 character."""
+    line = raw.count(b"\n", 0, bad) + 1
+    word = _word_at(raw, bad, "utf-8").removeprefix("\ufeff")
+    return ConfigFileError(
+        f"line {line}: `{word}` has the byte \\x{raw[bad]:02x}, which is no UTF-8 "
+        f"character, and {path.name} is a UTF-8 file. Type that character again and "
+        f"save the file as UTF-8."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -98,9 +139,27 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
 # ---------------------------------------------------------------------------
 
 
+_KINDS = {"timestamp": "a date", "int": "a whole number", "float": "a number"}
+
+
 class _Loader(yaml.SafeLoader):
     """`yaml.SafeLoader`, less one YAML 1.1 surprise: `7:0` is text, not 420 (the
-    number in base 60), so that `width: 7:0` is refused as what was written."""
+    number in base 60), so that `width: 7:0` is refused as what was written. And what
+    cannot be read as the date or number it looks like (`2020-13-45`) says its line."""
+
+    def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:
+        try:
+            return super().construct_object(node, deep=deep)
+        except (ValueError, OverflowError) as exc:
+            word = node.value if isinstance(node, yaml.ScalarNode) else "a value"
+            kind = node.tag.rpartition(":")[2]
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                f"`{word}` is read as {_KINDS.get(kind, kind)} and is none ({exc}). "
+                f"If it is a text, write it in quotes",
+                node.start_mark,
+            ) from exc
 
     def _number(self, node: yaml.ScalarNode, plain: Any) -> Any:
         return node.value if ":" in node.value else plain(self, node)
@@ -148,6 +207,8 @@ def _refuse_repeated_keys(loader: _Loader, root: yaml.Node) -> None:
                 continue
             line = key.start_mark.line + 1
             name = loader.construct_object(key)
+            if isinstance(name, (list, dict, set)):  # `!!set x`: refused as data
+                continue
             if name not in first:
                 first[name] = line
                 continue
@@ -168,6 +229,9 @@ def _refuse_repeated_keys(loader: _Loader, root: yaml.Node) -> None:
         raise ConfigFileError(min(repeated)[1])
 
 
+_CONTROLS = {0x08: "a backspace", 0x0C: "a form feed", 0x1B: "an escape"}
+
+
 def _syntax_error(exc: yaml.YAMLError, source: str) -> str:
     """A YAML syntax error as one sentence with its line, then the line itself."""
     if isinstance(exc, yaml.MarkedYAMLError) and exc.problem_mark is not None:
@@ -186,9 +250,19 @@ def _syntax_error(exc: yaml.YAMLError, source: str) -> str:
         return f"{text}\n{snippet}" if snippet else text
     if isinstance(exc, yaml.reader.ReaderError):
         line = source.count("\n", 0, exc.position) + 1
+        # an int for a text, whatever the class says of itself
+        given: Any = exc.character
+        code = given if isinstance(given, int) else ord(given)
+        if code == 0:
+            return (
+                f"line {line}: not valid YAML, it has the character U+0000. Delete it, "
+                f"or, where the file has many of them (it was saved as UTF-16 or "
+                f"UTF-32), save it as UTF-8 in your editor."
+            )
+        name = _CONTROLS.get(code, "a character that is not printed")
         return (
-            f"line {line}: not valid YAML, it has the character "
-            f"U+{ord(exc.character):04X}, which no text has. Delete it."
+            f"line {line}: not valid YAML, it has U+{code:04X}, {name}, which YAML "
+            f"does not allow. Delete it."
         )
     return f"not valid YAML: {exc}"
 
@@ -213,6 +287,11 @@ def read_config_file(path: str | Path) -> ConfigFile:
             loader.dispose()
     except yaml.YAMLError as exc:
         raise ConfigFileError(_syntax_error(exc, text)) from exc
+    except RecursionError:
+        raise ConfigFileError(
+            f"{path.name} has lists or blocks one inside the other, too many levels "
+            f"deep to be read: look for a `[` or a `{{` that is never closed."
+        ) from None
     return ConfigFile(path, data, text, encoding, bom, notes)
 
 

@@ -9,6 +9,7 @@ QuickUVM's own validators are left as they are; only the place is put before the
 
 from __future__ import annotations
 
+import datetime
 import difflib
 import re
 import types
@@ -59,6 +60,9 @@ _WRITTEN: dict[tuple, tuple] = {
     ("dut", "external_reset"): ("reset", "external"),
     ("analysis", "coverage_models"): ("analysis", "coverage"),
 }
+
+# The one list of the schema whose length is given: a coverage bin's `range:`.
+_PAIR = "a list of two whole numbers, the lowest and the highest (`[0, 3]`)"
 
 # How pydantic names one of the ways an entry may be written, in a location:
 # `list[str]`, `function-after[_check(), CrossSpec]`. No key looks like that.
@@ -216,13 +220,20 @@ def _written(node: yaml.Node | None, given: object) -> str:
 
 def _unquoted(node: yaml.Node | None, given: object) -> str:
     """The advice for a text YAML read as something else."""
+    if isinstance(node, yaml.ScalarNode) and not node.value:
+        return "it is empty"
     word = node.value if isinstance(node, yaml.ScalarNode) else str(given)
     if isinstance(given, bool):
         return (
             f"YAML reads {word} without quotes as {str(given).lower()} (as it does on, "
             f'off, yes and no) — write "{word}", in quotes'
         )
-    return f'YAML reads {word} without quotes as a number — write "{word}", in quotes'
+    if given is None:
+        return (
+            f'YAML reads {word} without quotes as nothing — write "{word}", in quotes'
+        )
+    what = "a date" if isinstance(given, datetime.date) else "a number"
+    return f'YAML reads {word} without quotes as {what} — write "{word}", in quotes'
 
 
 def _unknown(name: str, under: str, known: list[str]) -> str:
@@ -244,6 +255,10 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
     under = f" under `{place.under}:`" if place.under else ""
     if kind == "extra_forbidden":
         return _unknown(str(err["loc"][-1]), under, _known_keys(model, err["loc"]))
+    if kind in ("too_long", "tuple_type") or (
+        kind == "missing" and isinstance(err["loc"][-1], int)
+    ):
+        return f"{key} must be {_PAIR}, not {_written(node, given)}."
     if kind == "missing":
         return f"`{err['loc'][-1]}:` is missing{under}."
     if err["loc"] and err["loc"][-1] == "[key]" and kind == "literal_error":
@@ -252,13 +267,11 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
         return _unknown(str(given), under, names)
     if kind == "invalid_key" or (err["loc"] and err["loc"][-1] == "[key]"):
         # a key YAML does not read as text: `enum: {OFF: 0}`
-        value = err["loc"][-1] if kind == "invalid_key" else given
         where = f" under `{place.key}:`" if place.key else ""
         for k, _ in _pairs(place.node):
-            if k.tag != "tag:yaml.org,2002:str" and _same(k, value):
+            if k.tag != "tag:yaml.org,2002:str" and _same(k, given):
                 place.line = k.start_mark.line + 1
-                read = given if isinstance(given, bool) else value
-                return f"a name{where} must be text: {_unquoted(k, read)}."
+                return f"a name{where} must be text: {_unquoted(k, given)}."
         return f"a name{where} must be text, not `{given}`."
     if given is None:
         if not err["loc"]:
@@ -269,7 +282,7 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
             return "this entry is empty (a dash with nothing after it)."
         return f"{key} has no value. Give it one, or leave the key out."
     if kind == "string_type":
-        if isinstance(given, (bool, int, float)):
+        if isinstance(given, (bool, int, float, datetime.date)):
             return f"{key} must be text: {_unquoted(node, given)}."
         return f"{key} must be text, not {_written(node, given)}."
     if kind.startswith("int_"):
@@ -281,10 +294,16 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
         return f"{key} must be true or false, not {_written(node, given)}."
     if kind == "literal_error":
         expected = str(err["ctx"]["expected"])
+        word = node.value if isinstance(node, yaml.ScalarNode) else str(given)
+        if not isinstance(given, str) and f"'{word}'" in expected:
+            # `uvm_version: 1.2`: the right value, read as a number
+            return f"{key} must be text: {_unquoted(node, given)}."
         text = f"{key} must be {expected}, not {_written(node, given)}."
         near = difflib.get_close_matches(
             str(given), re.findall(r"'([^']*)'", expected), n=1
         )
+        if near and not isinstance(given, str):
+            return f'{text} Did you mean "{near[0]}", in quotes?'
         return text + (f" Did you mean '{near[0]}'?" if near else "")
     if kind in ("model_type", "dict_type", "model_attributes_type"):
         what = key if place.key or place.owners else "the file"
@@ -292,7 +311,7 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
             f"{what} must be a block of `key: value` lines, not "
             f"{_written(node, given)}."
         )
-    if kind in ("list_type", "tuple_type"):
+    if kind == "list_type":
         return (
             f"{key} must be a list, each entry after a dash (`- `), not "
             f"{_written(node, given)}."
@@ -311,7 +330,19 @@ def _same(node: yaml.Node, value: object) -> bool:
         read = yaml.safe_load(node.value)
     except yaml.YAMLError:
         return False
-    return isinstance(read, (bool, int, float)) and read == value
+    return type(read) is type(value) and read == value
+
+
+def _location(err: Any) -> Sequence[int | str]:
+    """Where to look for an error. Of a bad key pydantic says the mapping, the key and
+    (for some mappings) `[key]`: a key that is no text (`NULL:`, `1.5:`) is found in
+    the mapping by what it reads as, not by the text pydantic makes of it."""
+    loc: tuple[int | str, ...] = err["loc"]
+    if err["type"] == "invalid_key":
+        return loc[:-1]
+    if not loc or loc[-1] != "[key]":
+        return loc
+    return loc[:-1] if err["type"] == "literal_error" else loc[:-2]
 
 
 def _is_aside(err: Any, place: _Place, root: yaml.Node | None) -> bool:
@@ -345,7 +376,7 @@ def explain(
     said: list[str] = []
     for err in exc.errors(include_url=False):
         loc = err["loc"]
-        place = _place(root, loc[:-1] if loc and loc[-1] == "[key]" else loc)
+        place = _place(root, _location(err))
         if _is_aside(err, place, root):
             continue
         if source is None:  # no names to read: the location is all there is
