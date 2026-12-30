@@ -1229,15 +1229,16 @@ def test_block_is_refused_where_it_cannot_say_anything(tmp_path, kw, match):
 
 
 def _agent_driven_consumer(tmp_path):
-    # the consumer's reset is driven by its own agent: no `reset: {external:
-    # true}`, the reset among the agent's inputs
+    # the consumer's reset is driven by an agent of its own (an active one: `ca` is
+    # passive): no `reset: {external: true}`, the reset among that agent's inputs
     c = tmp_path / "consumer.yaml"
     c.write_text(
         c.read_text()
         .replace("reset: {external: true}\n", "")
         .replace(
-            "inputs:  [{name: din,  width: 8}]",
-            "inputs:  [{name: din,  width: 8}, {name: rst_n, width: 1}]",
+            "tests:",
+            "  - {name: ra, interface: ra_if, sequence_item: ra_item, "
+            "ports: {inputs: [{name: rst_n}], outputs: [{name: up}]}}\ntests:",
         )
     )
 

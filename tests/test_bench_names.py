@@ -125,6 +125,11 @@ REFUSED = {
     "'seq'": _two(_library("seq")) + _runs("seq"),
     "name 'env_cfg', which": _two(_library("env_cfg")) + _runs("env_cfg"),
     "'factory'": _two(_library("factory")) + _runs("factory"),
+    # the argument of the test's run_phase
+    "sequence 'phase'": _two(_library("phase")) + _runs("phase"),
+    "virtual sequence 'phase'": _two()
+    + _virtual("ag_seq").replace("v1", "phase")
+    + "tests: [{name: t1, vseq: phase}]\n",
     "'burst'": _one(_library("burst"), ports=BURST) + TESTS,
     "value 'burst' of port 's'": _one(_library("burst"), ports=STRUCT) + TESTS,
     "typedef 's_k_e' of port 's'": _one(_library("s_k_e"), ports=STRUCT) + TESTS,
@@ -229,6 +234,10 @@ LEGAL = {
     + _virtual("ag_seq9")
     + TESTS,
     "a library sequence seq that no test starts": _two(_library("seq")) + TESTS,
+    "a library sequence phase that no test starts": _two(_library("phase"))
+    + _virtual("phase")
+    + "tests: [{name: t1, vseq: v1}]\n",
+    "a nested step phase": _nested("phase"),
     "a test seq": _two() + "tests: [{name: seq}]\n",
     "a port tr": _port("tr"),
     "a port tr, macros": _port("tr", MACROS),
@@ -365,7 +374,7 @@ def test_the_blocks_of_a_composition(tmp_path):
         run = f"tests: [{{name: t1, sequence: {{agent: bd, name: {lib}}}}}]\n"
         return top("one").replace(TESTS, ag + run)
 
-    for name in ("seq", "e", "env_cfg"):
+    for name in ("seq", "e", "env_cfg", "phase"):
         with pytest.raises(ValueError, match=f"name '{name}'"):
             _load(tmp_path, boundary(name))
     with pytest.raises(ValueError, match="'tr'"):

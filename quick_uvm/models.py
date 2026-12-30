@@ -3299,6 +3299,17 @@ def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
     return out
 
 
+def _undriven_line(port: str, agent: str, remove: str, top: str) -> str:
+    """The refusal of a DUT reset that is an `inouts` line nobody holds."""
+    return (
+        f"the DUT's reset is driven by nobody: '{port}' is dut.reset and an `inouts` "
+        f"port of agent '{agent}', which is passive and never drives the line, and the "
+        f"line has no pullup. {remove} {top}, or write `pullup: true` on the port if "
+        f"the board has one, or make the agent active. If the DUT drives the line "
+        f"itself, it is not the DUT's reset input: write `dut.reset: ''`."
+    )
+
+
 def _refuse_meeting_names(scopes: list[_Scope]) -> None:
     """Refuse a name two owners declare in one scope, and a class that a member of its
     name hides there."""
@@ -3339,8 +3350,8 @@ def _refuse_hidden_classes(scopes: list[_Scope]) -> None:
             if name in fixed and who != _ENV_ITSELF:
                 raise ValueError(
                     f"{who} gives a class the name '{name}', which the generated "
-                    f"{where} uses for a member of its own: the class cannot be named "
-                    f"there. Rename it."
+                    f"{where} uses for a variable of its own: the class cannot be "
+                    f"named there. Rename it."
                 )
     _refuse_meeting_names(scopes)
 
@@ -5329,9 +5340,9 @@ class ProjectConfig(_SchemaModel):
 
     def _test_scopes(self, own: str) -> list[_Scope]:
         """A test starts `seq = <sequence>::type_id::create("seq")`; `own` is what the
-        base test it extends has."""
+        base test it extends has. (`phase`: the argument of the test's `run_phase`.)"""
         views = self.instance_views
-        base = [(n, _ENV_ITSELF) for n in own.split()]
+        base = [(n, _ENV_ITSELF) for n in f"{own} phase".split()]
         out: list[_Scope] = []
         for t in self.tests:
             local = [(f"{iv.name}_seq", f"instance '{iv.name}'") for iv in views]
@@ -5446,7 +5457,7 @@ class ProjectConfig(_SchemaModel):
         (`tests/test_no_type_shadowing.py`). The environment's classes are asked about
         without that distinction, as a composition's are."""
         scopes, dut, views = self._bench_scopes(), self.dut.name, self.instance_views
-        base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory")]
+        base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory", "phase")]
         uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
         if (rm := self.register_model) is not None:
             uses.append((rm.block, "`register_model.block`"))
@@ -7094,6 +7105,7 @@ class ProjectConfig(_SchemaModel):
                 a.ref_filelist, a.ref_reset = ref.filelist, ref.reset
                 a.ref_reset_active_low = ref.reset_active_low
                 a.ref_drive_skew = ref.drive_skew
+        cfg.load_notes += cfg._unsized_types(_child)
         cfg._check_vip_coverage()
         # a subsystem top's VIP resets are judged once its blocks are loaded: a
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
@@ -7160,6 +7172,23 @@ class ProjectConfig(_SchemaModel):
         # a block composed twice is read twice, and says it once
         cfg.load_notes = list(dict.fromkeys([*source.notes, *cfg.load_notes]))
         return cfg
+
+    def _unsized_types(self, block: bool) -> list[str]:
+        """A note per port whose `type:` cannot be sized from here (a type of a package,
+        `logic [N-1:0]`) and that has no `width:`: the item has the whole type, and the
+        interface and the DUT stub one wire. Not refused, because the type may be one
+        bit. A VIP's ports are the VIP's to write. `block`: this file is a block of a
+        composition, and the note says which."""
+        whose = f"block '{self.dut.name}': " if block else ""
+        return [
+            f"{whose}agent '{a.name}', port '{p.name}': the width of `type: {p.type}` "
+            f"cannot be read from it and `width:` is not written, so one wire is "
+            f"generated. Write `width:`, the number of bits of the type (`width: 1` if "
+            f"it has one)."
+            for a in self.generated_agents
+            for _, p in a.all_ports
+            if p.type and "width" not in p.model_fields_set
+        ]
 
     def _check_vip_coverage(self) -> None:
         """The collector of a VIP's agent is the VIP's own class: coverpoints written
@@ -7373,6 +7402,17 @@ class ProjectConfig(_SchemaModel):
                 if finer
                 else "Give it a longer period (`fs` is the smallest unit)"
             )
+            others = [
+                f"{whose or 'the clock of this file '}`period: {o.period * 1000}, "
+                f"unit: {finer[0]}`"
+                for whose, o, _ in self.generated_clocks
+                if self.subenvs and finer and (whose, o) != (who, c)
+            ]
+            if others:
+                way_out += (
+                    f", and the other clocks of this composition with it, because "
+                    f"composed blocks share one time unit: {'; '.join(others)}"
+                )
             raise ValueError(
                 f"{who}clock '{c.name}': a period of 1 {c.unit} cannot be generated: "
                 f"the bench runs in whole {c.unit}, so half a period is no time at all "
@@ -7385,8 +7425,10 @@ class ProjectConfig(_SchemaModel):
         more of the clock the agent runs on, the stimulus reaches the DUT a cycle or
         more late — under another unit, a thousand times later: never within the test,
         which then compares the pins' parked values and passes. The same rule as
-        `drive_offset_pct: 0..99` on an ordinary agent. A smaller number is right
-        whatever its unit was, so units are not compared. Nothing is asked of a passive
+        `drive_offset_pct: 0..99` on an ordinary agent. The generated scripts compile
+        with a precision of one unit, so the delay is judged as the simulator rounds it:
+        `#1.6` is 2. A smaller number is right whatever its unit was, so units are not
+        compared. Nothing is asked of a passive
         agent (it drives nothing), where the DUT drives the clock (its `period:` is only
         a hint), or of an older manifest."""
         unit = self.subsystem_timescale_unit
@@ -7407,18 +7449,20 @@ class ProjectConfig(_SchemaModel):
             if a.ref_drive_skew is None or c.observed or not a.active:
                 continue
             skew, vip_unit = a.ref_drive_skew
-            if skew < period:
+            delay = int(skew + 0.5)
+            if delay < period:
                 continue
+            rounded = "" if delay == skew else ", rounded to whole units,"
             raise ValueError(
                 f"{who}agent '{a.name}' comes from a VIP whose interface drives its "
                 f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
-                f"{a.interface}.sv). This bench runs in {unit}, where that is {skew} "
-                f"{unit}: not less than the period of its clock '{c.name}', {period} "
-                f"{unit}, so the stimulus would reach the DUT a cycle or more late, or "
-                f"never. Generate the VIP again with a clock like this bench's "
-                f"(`clock: {{period: {c.period}, unit: {c.unit}}}` in its `kind: vip` "
-                f"configuration). A VIP for several benches takes the fastest clock of "
-                f"theirs."
+                f"{a.interface}.sv). This bench runs in {unit}, where that is{rounded} "
+                f"{delay} {unit}: not less than the period of its clock '{c.name}', "
+                f"{period} {unit}, so the stimulus would reach the DUT a cycle or more "
+                f"late, or never. Generate the VIP again with a clock like this "
+                f"bench's (`clock: {{period: {c.period}, unit: {c.unit}}}` in its "
+                f"`kind: vip` configuration). A VIP for several benches takes the "
+                f"fastest clock of theirs."
             )
 
     def _check_parameter_widths(self, path: str) -> None:
@@ -7621,10 +7665,12 @@ class ProjectConfig(_SchemaModel):
         on a null sequencer, and wait now); then the usual pair, an agent that drives
         beside one that watches, where the watching one lists the reset too.
 
-        An `inouts` port is left alone beside an active agent: a pullup, or the DUT,
-        may hold such a line. Asked of the generated bench only: the same block composed
-        in a subsystem may take that port from another block."""
+        An `inouts` port with a `pullup` is held by it, and left alone beside an active
+        agent. Asked of the generated bench only: the same block composed in a subsystem
+        may take that port from another block (`_check_composed_resets`)."""
         d = self.dut
+        if self.subenvs:
+            self._check_composed_resets()
         if self.kind != "bench" or self.subenvs:
             return
         if not d.reset or d.external_reset or d.combinational or self.resets:
@@ -7659,6 +7705,54 @@ class ProjectConfig(_SchemaModel):
                     f"sequences then drive it). If the DUT does drive a port of that "
                     f"name, name its reset in `dut.reset`, or write `dut.reset: ''` if "
                     f"it has none."
+                )
+            line = next((p for p in owner.inout_ports if p.name == d.reset), None)
+            if line is not None and not owner.active and not line.pullup:
+                raise ValueError(_undriven_line(d.reset, owner.name, remove, top))
+
+    def _check_composed_resets(self) -> None:
+        """`_check_passive_reset` for the blocks of a composition, at every depth. A
+        block's DUT takes its reset from the interface of the agent that lists it (port
+        names are unique in a block, so that is one agent), and here a `connections:`
+        entry of any level may feed that input."""
+        fed = {c["dst"] for c in self.all_resolved_connections}
+        for lv in self.leaf_views:
+            cfg, path = lv.sv.cfg, ".".join(lv.path)
+            d, port = cfg.dut, cfg.dut.reset
+            if not port or d.external_reset or d.combinational or cfg.resets:
+                continue
+            for a in cfg.agents:
+                name = a.original_name or a.name
+                kind, p = next(
+                    ((k, p) for k, p in a.all_ports if p.name == port), ("", None)
+                )
+                remove = f"Remove '{port}' from the agent's ports in the block's file"
+                top = "(the testbench top then generates the reset)"
+                if p is None or (a.active and kind != "output"):
+                    continue
+                if kind == "inout":
+                    if p.pullup:
+                        continue
+                    raise ValueError(
+                        f"block '{path}': {_undriven_line(port, name, remove, top)}"
+                    )
+                if kind == "output":
+                    raise ValueError(
+                        f"block '{path}': the DUT's reset is driven by nobody: "
+                        f"'{port}' is dut.reset, an input of the DUT, and agent "
+                        f"'{name}' lists it under `outputs`, the ports the DUT drives. "
+                        f"{remove} {top}, or move it to the agent's `inputs`: an "
+                        f"active agent then drives it, and a passive one takes it from "
+                        f"a `connections:` entry."
+                    )
+                if f"{lv.pathname}_{a.interface}_inst.{port}" in fed:
+                    continue
+                raise ValueError(
+                    f"block '{path}': the DUT's reset is driven by nobody: '{port}' is "
+                    f"an input of agent '{name}', which is passive and has no driver, "
+                    f"and no `connections:` entry feeds it. {remove} {top}, or connect "
+                    f"it (`connections: [{{from: <block>.<port>, to: {path}.{port}}}]`)"
+                    f", or make the agent active."
                 )
 
     def _check_subsystem_top(self) -> None:

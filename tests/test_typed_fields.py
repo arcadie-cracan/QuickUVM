@@ -7,8 +7,13 @@ The `type` escape hatch references an EXTERNAL SV type (white box, powerful when
 needed) and is imported via project.imports. A plain field stays byte-identical.
 """
 
-import pytest
+import json
 
+import pytest
+import yaml
+from click.testing import CliRunner
+
+from quick_uvm.cli import main
 from quick_uvm.generator import Generator
 from quick_uvm.models import (
     AgentConfig,
@@ -403,3 +408,77 @@ def test_the_widths_that_are_not_judged():
     for type_ in ("pkg::t", "logic [pkg::W-1:0]"):
         assert PortConfig(name="p", type=type_, width=5).width == 5
         assert PortConfig(name="p", type=type_).width == 1
+
+
+@pytest.mark.parametrize("type_", ["byte", "int", "integer"])
+def test_one_wire_of_a_wider_type_is_width_1(tmp_path, type_):
+    """what such a port was without `width:` before the width was the type's"""
+    agent = _ag([PortConfig(name="a", type=type_, width=1)])
+    Generator(_cfg(agent)).generate_all(tmp_path)
+    assert "  logic a;\n" in (tmp_path / "alu_if.sv").read_text()
+    assert f"  rand {type_} a;\n" in (tmp_path / "alu_seq_item.svh").read_text()
+
+
+# ---- ... and of one that cannot be sized -------------------------------------
+
+
+def _ports(*inputs, name="a", dut="d", **over):
+    agent = {
+        "name": name,
+        "interface": f"{name}_if",
+        "sequence_item": f"{name}_item",
+        "ports": {"inputs": list(inputs), "outputs": [{"name": f"{name}_q"}]},
+    }
+    return {"project": {"name": "t"}, "dut": {"name": dut}, "agents": [agent]} | over
+
+
+def _notes(folder, cfg, name="c.yaml"):
+    (folder / name).write_text(yaml.safe_dump(cfg, sort_keys=False))
+    return ProjectConfig.from_yaml(folder / name).load_notes
+
+
+@pytest.mark.parametrize("type_", ["my_pkg::t", "op_t", "logic [8-1:0]"])
+def test_a_type_without_a_width_that_cannot_be_read_is_said(tmp_path, type_):
+    # one wire for a field of any width, exit 0, and not a word
+    (note,) = _notes(tmp_path, _ports({"name": "x", "type": type_}, {"name": "y"}))
+    assert note.startswith(f"agent 'a', port 'x': the width of `type: {type_}`")
+    assert "one wire is generated. Write `width:`" in note
+
+
+@pytest.mark.parametrize(
+    "port",
+    [
+        {"type": "my_pkg::t", "width": 8},
+        {"type": "my_pkg::t", "width": 1},
+        {"type": "byte"},
+        {"type": "logic [7:0]"},
+        {"width": 8},
+        {},
+    ],
+)
+def test_nothing_is_said_of_a_width_that_is_known(tmp_path, port):
+    assert _notes(tmp_path, _ports({"name": "x", **port})) == []
+
+
+def test_a_block_composed_twice_says_it_once(tmp_path):
+    shape = {"layout": "packaged"}
+    block = _ports({"name": "x", "type": "p::t"}, **shape)
+    block["dut"] |= {"combinational": True, "reset": ""}
+    (tmp_path / "b.yaml").write_text(yaml.safe_dump(block))
+    top = {
+        "project": {"name": "s"},
+        "dut": {"name": "soc", "reset": "", "combinational": True},
+        "subenvs": [{"name": n, "config": "b.yaml"} for n in ("u0", "u1")],
+        **shape,
+    }
+    (note,) = _notes(tmp_path, top)
+    assert note.startswith("block 'd': agent 'a', port 'x': ")
+
+
+def test_the_note_is_not_in_the_json(tmp_path):
+    assert _notes(tmp_path, _ports({"name": "x", "type": "p::t"}))
+    for command in ("resolve", "manifest"):
+        done = CliRunner().invoke(main, [command, "-c", str(tmp_path / "c.yaml")])
+        assert done.exit_code == 0, done.output
+        json.loads(done.stdout)
+        assert "port 'x': the width of" in done.stderr

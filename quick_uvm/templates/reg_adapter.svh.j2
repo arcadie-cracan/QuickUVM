@@ -10,9 +10,9 @@
 // pragma sections below (field names, opcodes, paging, byte ordering).
 //----------------------------------------------------------------------
 {% set ba = reg_bus_agent %}
-{# The names UVM gives the arguments of the two methods, which an override keeps, and the
-   local `tr`: they hide a class of that name. #}
-{% set hidden = ba.sequence_item in ['bus_item', 'rw', 'tr'] %}
+{# The names UVM gives the arguments of the two methods, which an override keeps: they
+   hide a class of that name. (An item `tr`, the local, is refused: the monitor.) #}
+{% set hidden = ba.sequence_item in ['bus_item', 'rw'] %}
 {% set item = 'bus_tr_t' if hidden else ba.sequence_item %}
 
 class {{ register_model.adapter }} extends uvm_reg_adapter;

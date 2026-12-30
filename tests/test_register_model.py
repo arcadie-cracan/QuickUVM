@@ -545,14 +545,27 @@ def test_a_passive_bus_agent_is_refused():
 # ---- an item named like a variable of the adapter's methods ------------------
 
 
-@pytest.mark.parametrize("item", ["bus_item", "rw", "tr"])
+def _load_with_item(folder, item):
+    """from a file, as a user writes it: every rule about the name is asked"""
+    agent = _ag().model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    agent["sequence_item"] = item
+    model = _rm().model_dump(mode="json", exclude_defaults=True)
+    cfg = {"project": {"name": "t"}, "dut": {"name": "d"}, "agents": [agent]}
+    (folder / "c.yaml").write_text(yaml.safe_dump(cfg | {"register_model": model}))
+    return ProjectConfig.from_yaml(folder / "c.yaml")
+
+
+def test_an_item_tr_is_the_monitors_to_refuse(tmp_path):
+    with pytest.raises(ValueError, match="'tr', which the generated spi_monitor"):
+        _load_with_item(tmp_path, "tr")
+
+
+@pytest.mark.parametrize("item", ["bus_item", "rw"])
 def test_the_adapter_reaches_an_item_its_arguments_hide(tmp_path, item):
     """`bus2reg(uvm_sequence_item bus_item, ...)` hid the class `bus_item`: exit 0, and
     a bench that did not compile. UVM's argument names stay, for they are the
     override's; the class is reached by another name."""
-    agent = _ag()
-    agent.sequence_item = item
-    Generator(_cfg(_rm(), [agent])).generate_all(tmp_path)
+    Generator(_load_with_item(tmp_path, item)).generate_all(tmp_path)
     adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
     assert f"  typedef {item} bus_tr_t;\n" in adapter
     assert 'bus_tr_t tr = bus_tr_t::type_id::create("reg2bus_tr");' in adapter
