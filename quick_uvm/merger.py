@@ -389,6 +389,18 @@ def list_modified_sections(existing_path: Path) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def lf_only(name: str) -> bool:
+    """Is this generated file read by a shell or by make alone? They take a carriage
+    return for a character of the last word of the line, so a bench generated on Windows
+    and copied to the machine with the simulator started it without one option."""
+    return name == "Makefile" or name.endswith(".sh")
+
+
+def has_wrong_line_ends(path: Path) -> bool:
+    """A file for a shell or make that has CRLF: a regeneration writes it with LF."""
+    return lf_only(path.name) and b"\r\n" in path.read_bytes()
+
+
 @dataclass
 class FileStatus:
     """How an on-disk file relates to what the generator would now produce."""
@@ -401,6 +413,7 @@ class FileStatus:
     refreshable: list[str] = field(default_factory=list)  # generated body, new default
     stale: list[str] = field(default_factory=list)  # edited, and the default changed
     emptied: list[str] = field(default_factory=list)  # empty here, a body is generated
+    wrong_line_ends: bool = False  # CRLF in a file for a shell or make
 
     @property
     def clean(self) -> bool:
@@ -411,6 +424,7 @@ class FileStatus:
             or self.structure_changed
             or self.refreshable
             or self.emptied
+            or self.wrong_line_ends
         )
 
 
@@ -483,4 +497,5 @@ def analyze(
         refreshable=refreshable,
         stale=stale,
         emptied=emptied,
+        wrong_line_ends=has_wrong_line_ends(existing_path),
     )

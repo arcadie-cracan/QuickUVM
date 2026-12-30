@@ -23,6 +23,8 @@ from .merger import (
     extract_user_sections,
     fingerprint,
     has_marker_lines,
+    has_wrong_line_ends,
+    lf_only,
     merge,
     section_fingerprints,
 )
@@ -190,13 +192,6 @@ def _skew_literal(pct: int, period_ts: int) -> str:
         return str(num // 100)
     q, r = divmod(num, 100)
     return f"{q}.{r:02d}".rstrip("0").rstrip(".")
-
-
-def _lf_only(name: str) -> bool:
-    """Is this generated file read by a shell or by make alone? They take a carriage
-    return for a character of the last word of the line, so a bench generated on Windows
-    and copied to the machine with the simulator started it without one option."""
-    return name == "Makefile" or name.endswith(".sh")
 
 
 # ---------------------------------------------------------------------------
@@ -1861,13 +1856,13 @@ class Generator:
         regen mishap is recoverable.
 
         A text file gets the line ends of the platform; one that only a shell or make
-        reads always gets LF (`_lf_only`), also in place of a copy that has CRLF.
+        reads always gets LF (`lf_only`), also in place of a copy that has CRLF.
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        lf = _lf_only(output_path.name)
+        lf = lf_only(output_path.name)
         if output_path.exists() and output_path.read_text(encoding="utf-8") == merged:
-            if not (lf and b"\r\n" in output_path.read_bytes()):
+            if not has_wrong_line_ends(output_path):
                 return ("unchanged", str(output_path))
 
         existed = output_path.exists()
