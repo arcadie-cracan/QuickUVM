@@ -181,6 +181,68 @@ def _param_type_ok(type_: str) -> bool:
     return not any(n in _SV_KEYWORDS for n in names)
 
 
+class _BuiltinType(NamedTuple):
+    """What the text of a built-in integral type says: its bits, and what it holds."""
+
+    bits: int
+    low: int
+    high: int
+    ranged: bool  # written with a range, `logic [7:0]`, or a name alone (`byte`)
+
+
+_TYPE_BITS = {
+    "byte": 8,
+    "shortint": 16,
+    "int": 32,
+    "integer": 32,
+    "longint": 64,
+    "time": 64,
+}
+_BUILTIN_RE = re.compile(
+    r"(?P<base>[a-z]+)?\s*(?P<sign>\b(?:signed|unsigned)\b)?\s*"
+    r"(?P<dims>(?:\[\s*\d+\s*:\s*\d+\s*\]\s*)*)"
+)
+
+
+def _builtin_type(text: str) -> _BuiltinType | None:
+    """The size of `byte`, `int unsigned`, `logic signed [7:0]`, `[3:0]` — None for
+    what the YAML cannot size: a type of a package, a range that is not two numbers,
+    `real`, and a parameter without a type or a range, which takes its value's."""
+    m = _BUILTIN_RE.fullmatch(text.strip())
+    if m is None:
+        return None
+    base, sign, dims = m["base"], m["sign"], m["dims"]
+    if base in ("signed", "unsigned"):
+        base, sign = None, base
+    bits = _TYPE_BITS.get(base or "", 1)
+    if base in _TYPE_BITS:
+        if dims:
+            return None  # not legal; not this rule's to say
+        signed = sign == "signed" or (sign is None and base != "time")
+    elif base in ("bit", "logic", "reg") or (base is None and dims):
+        signed = sign == "signed"
+        for left, right in re.findall(r"(\d+)\s*:\s*(\d+)", dims):
+            bits *= abs(int(left) - int(right)) + 1
+    else:
+        return None
+    low, high = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if signed else (0, 0)
+    return _BuiltinType(bits, low, high if signed else (1 << bits) - 1, bool(dims))
+
+
+def _check_fits_type(type_: str, value: int, what: str) -> None:
+    """A parameter's value must be one its type holds: `parameter bit W = 9` is 1."""
+    t = _builtin_type(type_)
+    if t is None or t.low <= value <= t.high:
+        return
+    got = value % (1 << t.bits)
+    got -= (1 << t.bits) if got > t.high else 0
+    raise ValueError(
+        f"{what} is {value}, and its type `{type_.strip()}` holds {t.low}..{t.high}: "
+        f"the generated bench would have {got}. Give the parameter a type that holds "
+        f"the value (`int` for a width), or correct the value."
+    )
+
+
 def _check_sv_identifier(
     name: str, what: str, *, keywords: frozenset[str] = _SV_KEYWORDS
 ) -> None:
@@ -426,7 +488,9 @@ class PortConfig(_SchemaModel):
     # WHITE BOX escape hatch (powerful when needed): reference an EXTERNAL SV type
     # (e.g. a DUT/spec package type). The package must be compiled (present in the
     # filelist); a fully-qualified `pkg::type` works as-is, or add the package to
-    # project.imports to also use its names unqualified in tb_pkg.
+    # project.imports to also use its names unqualified in tb_pkg. Write its `width:`
+    # too — the width of a type that is only named here cannot be read from it; a
+    # built-in type (`byte`, `logic signed [7:0]`) says its own.
     type: str | None = None
     # Packed composite fields (still interface wires, fixed-width). A multi-dim
     # packed array `bit [d0-1:0]..[dn-1:0]` (packed_dims = [d0,..,dn]) or a packed
@@ -505,7 +569,30 @@ class PortConfig(_SchemaModel):
                 raise ValueError(
                     f"port '{self.name}': set width_param OR width, not both."
                 )
+        self._take_type_width()
         return self
+
+    def _take_type_width(self) -> None:
+        """A built-in `type:` says how wide the port is: that is its `width`, unless one
+        is written. (`width` was 1 without a word: `type: byte` gave the item a byte and
+        the interface one wire.) A type of a package cannot be sized from here, and
+        needs its `width:`.
+
+        A written width must be the type's. One difference is let through: a type that
+        is a name alone and wider than the port (`int` for 8 wires), which holds every
+        value of the lines."""
+        size = _builtin_type(self.type) if self.type else None
+        if size is None or self.width_param:
+            return
+        if "width" not in self.model_fields_set:
+            self.width = size.bits
+        elif self.width > size.bits or (self.width != size.bits and size.ranged):
+            raise ValueError(
+                f"port '{self.name}': `type: {self.type}` is {size.bits} bit(s) and "
+                f"`width:` says {self.width} — the interface would have {self.width} "
+                f"wire(s) for a field of {size.bits} bit(s). Remove `width:` (the "
+                f"type's is taken), or correct one of the two."
+            )
 
     @model_validator(mode="after")
     def _check_enum_values(self) -> PortConfig:
@@ -880,6 +967,9 @@ class ParamConfig(_SchemaModel):
                 f"parameter is declared in the interface's header, where a type "
                 f"imported into the agent's package is not visible."
             )
+        _check_fits_type(
+            self.type, self.default, f"parameter '{self.name}': the default"
+        )
         return self
 
 
@@ -1831,6 +1921,13 @@ class AgentConfig(_SchemaModel):
                         f"agent '{self.name}': sequence '{s.name}' steps field "
                         f"'{s.field}', which is not a randomizable input port."
                     )
+                if not fld.rand_mode:
+                    raise ValueError(
+                        f"agent '{self.name}': sequence '{s.name}' steps field "
+                        f"'{s.field}', which has `rand_mode: false`: randomize() keeps "
+                        f"the field at 0, so the second item, which must be 1, fails. "
+                        f"Remove `rand_mode: false`, or step another field."
+                    )
                 if fld.is_typed:
                     raise ValueError(
                         f"agent '{self.name}': sequence '{s.name}' steps field "
@@ -1904,6 +2001,11 @@ class AgentConfig(_SchemaModel):
                             f"agent '{self.name}': instance '{inst.name}' sets unknown "
                             f"parameter '{k}' (parameters: {pnames})."
                         )
+                    _check_fits_type(
+                        next(p.type for p in self.parameters if p.name == k),
+                        inst.values[k],
+                        f"agent '{self.name}': instance '{inst.name}': parameter '{k}'",
+                    )
         # I-9 — count: N identical replicas sharing one vectored DUT.
         if self.replicas < 1:
             raise ValueError(f"agent '{self.name}': `replicas` must be >= 1.")
@@ -3051,6 +3153,59 @@ _UVM_SEQ_NAMES = "req rsp m_sequencer"
 _SEQ_NAMES = f"tr {_UVM_SEQ_NAMES}"
 
 
+# What every sequence class has from UVM (`uvm_sequence` and its bases, the names that
+# 1.2 and IEEE 1800.2 have in common) and from the language.
+_UVM_SEQ_VARIABLES = frozenset("req rsp m_sequencer".split())
+_UVM_SEQ_METHODS = frozenset(
+    """
+    accept_tr begin_child_tr begin_tr body clear_response_queue clone compare
+    constraint_mode convert2string copy create create_item disable_recording
+    do_accept_tr do_begin_tr do_compare do_copy do_end_tr do_kill do_pack do_print
+    do_record do_unpack enable_recording end_tr finish_item get_accept_time
+    get_automatic_phase_objection get_begin_time get_current_item get_depth
+    get_end_time get_event_pool get_full_name get_initiator get_inst_count get_inst_id
+    get_name get_object_type get_parent_sequence get_priority get_randstate
+    get_response get_root_sequence get_root_sequence_name get_sequence_id
+    get_sequence_path get_sequence_state get_sequencer get_starting_phase
+    get_tr_handle get_transaction_id get_type get_type_name get_use_sequence_info
+    grab has_lock is_active is_blocked
+    is_item is_recording_enabled is_relevant kill lock mid_do pack pack_bytes
+    pack_ints pack_longints post_body post_do post_randomize post_start pre_body
+    pre_do pre_randomize pre_start print put_response rand_mode randomize record
+    response_handler send_request set_automatic_phase_objection set_depth set_id_info
+    set_initiator set_item_context set_name set_parent_sequence set_priority
+    set_randstate set_sequence_id set_sequencer set_starting_phase
+    set_transaction_id set_use_sequence_info sprint srandom start start_item ungrab
+    unlock unpack
+    unpack_bytes unpack_ints unpack_longints use_response_handler
+    wait_for_grant wait_for_item_done wait_for_relevant wait_for_sequence_state
+    """.split()
+)
+
+
+# `<agent>_<one of these>`: the classes each agent has whatever its configuration says.
+_AGENT_CLASSES = "agent driver monitor sequencer cfg cov".split()
+
+
+def _check_sequence_member(name: str, what: str, own: dict[str, str]) -> None:
+    """A class cannot be named like a member it has: inside the class the name is the
+    member's, and `uvm_object_utils(<class>)` says it there. `own` is what the
+    generated class declares itself, each name with its kind."""
+    kind, whose = "", "that every sequence has from UVM's `uvm_sequence`"
+    if name in _UVM_SEQ_VARIABLES:
+        kind = "variable"
+    elif name in _UVM_SEQ_METHODS:
+        kind = "method"
+    elif name in own:
+        kind, whose = own[name], "of the generated sequence itself"
+    if kind:
+        raise ValueError(
+            f"{what} '{name}': `{name}` is a {kind} {whose}, so inside the class "
+            f"`{name}` that name is the {kind} and not the class "
+            f"(`uvm_object_utils({name})` does not compile). Rename the sequence."
+        )
+
+
 def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
     """What the item's file declares in its package beside the class, with its owner:
     the typedefs of the `enum:` and `struct:` ports, and the names of the values."""
@@ -3286,14 +3441,11 @@ class ProbeConfig(_SchemaModel):
 
     @property
     def _as_port(self) -> PortConfig:
-        return PortConfig(
-            name=self.name,
-            width=self.width,
-            enum=self.enum,
-            type=self.type,
-            packed_dims=self.packed_dims,
-            struct=self.struct,
-        )
+        said = {k: getattr(self, k) for k in ("name", "enum", "type", "packed_dims")}
+        # the interface declares a probe of a `type:` with it, whatever `width` says
+        if not self.type:
+            said["width"] = self.width
+        return PortConfig.model_validate({**said, "struct": self.struct})
 
     @property
     def is_typed(self) -> bool:
@@ -4764,6 +4916,7 @@ class ProjectConfig(_SchemaModel):
         for lv in self.composition_levels:
             own += lv._scoreboard_scopes()
         _refuse_hidden_classes(own)
+        self._check_imported_names()
 
     def _agent_scopes(self) -> list[_Scope]:
         """The classes of each agent that is generated here, and its interface."""
@@ -4793,6 +4946,10 @@ class ProjectConfig(_SchemaModel):
                 local = itself(answers + " m_sequencer")
                 out.append((a.responder_seq_name, local, its))
             for q in a.sequences:
+                has = {"type_id": "type"}
+                if q.kind in ("random", "incrementing"):
+                    has["do_item"] = "method"
+                _check_sequence_member(q.name, f"{who}: sequence", has)
                 if q.kind != "nested":
                     out.append((q.name, itself(_SEQ_NAMES + " count"), its))
                     continue
@@ -4828,8 +4985,7 @@ class ProjectConfig(_SchemaModel):
                     own += " rhs comparer"
                 nested = [len(q.steps) for q in a.sequences if q.kind == "nested"]
                 own += "".join(f" step_{i}" for i in range(max(nested, default=0)))
-                parts = "agent driver monitor sequencer cfg cov".split()
-                classes = [(f"{a.name}_{s}", who) for s in parts]
+                classes = [(f"{a.name}_{s}", who) for s in _AGENT_CLASSES]
                 classes += [*its, (a.default_seq_name, who)]
                 if a.has_responder_seq:
                     classes.append((a.responder_seq_name, who))
@@ -4863,17 +5019,19 @@ class ProjectConfig(_SchemaModel):
                 )
             labels = {s.name: f"sequence '{s.name}'" for s in a.sequences}
             labels |= dict([*its, (a.default_seq_name, who)])
+            for s in _AGENT_CLASSES:
+                labels[f"{a.name}_{s}"] = f"a class of {who}"
+            if a.has_responder_seq:
+                labels[a.responder_seq_name] = f"a class of {who}"
             for n, w in _item_declarations(a):
                 if n in labels:
                     where = f"package that holds {who}"
                     out.append((where, [(n, labels[n]), (n, w)], []))
         return out
 
-    def _scoreboard_scopes(self) -> list[_Scope]:
-        """What a scoreboard asks of an item: the comparator calls `compare()` on the
-        item it compares, and a model that starts from a copy calls `copy()`. A port of
-        that name hides the function. Asked of a VIP's agent too: whether its item is
-        compared is this bench's to say."""
+    def _scoreboard_items(self) -> list[tuple[AgentConfig, AgentConfig, bool]]:
+        """Per scoreboard of this level: the agent it predicts from, the one it
+        compares, and whether they are two streams."""
         pairs: list[tuple[AgentConfig, AgentConfig, bool]] = []
         if self.subenvs:
             for sb in self.subenv_scoreboards:
@@ -4888,8 +5046,15 @@ class ProjectConfig(_SchemaModel):
                 pairs.append((source, seen, board.monitor is not None))
             if not boards:  # the files are generated all the same, for the first agent
                 pairs.append((self.agents[0], self.agents[0], False))
+        return pairs
+
+    def _scoreboard_scopes(self) -> list[_Scope]:
+        """What a scoreboard asks of an item: the comparator calls `compare()` on the
+        item it compares, and a model that starts from a copy calls `copy()`. A port of
+        that name hides the function. Asked of a VIP's agent too: whether its item is
+        compared is this bench's to say."""
         out: list[_Scope] = []
-        for _, item, two_stream in pairs:
+        for _, item, two_stream in self._scoreboard_items():
             who = f"agent '{item.name}'"
             called = "compare" if two_stream else "compare copy"
             own = [(n, _ENV_ITSELF) for n in called.split()]
@@ -4900,6 +5065,127 @@ class ProjectConfig(_SchemaModel):
             its = (item.sequence_item, f"the sequence item of {who}")
             out.append((f"{self.dut.name}_predictor", local, [its]))
         return out
+
+    def _environment_uses(self) -> dict[str, str]:
+        """The classes of an agent's package that the generated environment package
+        names (`layout: packaged`), each with whose it is."""
+        uses: dict[str, str] = {}
+        for a in self.agents:
+            who = f"agent '{a.name}'"
+            parts = ["agent", "cfg"]
+            if a.active and self.effective_virtual_sequences:
+                parts.append("sequencer")
+            wired = [self.agents[0].name]
+            if self.analysis is not None:
+                wired = self.analysis.coverage
+            if a.name in wired:
+                parts.append("cov")
+            uses |= {f"{a.name}_{s}": f"a class of {who}" for s in parts}
+        items = [a for pair in self._scoreboard_items() for a in pair[:2]]
+        if (bus := self.reg_bus_agent) is not None:
+            items.append(bus)
+        for a in items:
+            uses[a.sequence_item] = f"the sequence item of agent '{a.name}'"
+        for v in self.effective_virtual_sequences:
+            uses |= self._step_uses(v)
+        return uses | self._register_block()
+
+    def _step_uses(self, vseq: VseqConfig) -> dict[str, str]:
+        return {
+            s.sequence: f"sequence '{s.sequence}' of agent '{s.agent}'"
+            for s in vseq.body
+        }
+
+    def _register_block(self) -> dict[str, str]:
+        rm = self.register_model
+        return {rm.block: "`register_model.block`"} if rm is not None else {}
+
+    def _test_package_uses(self) -> dict[str, str]:
+        """... and what the test package names of the packages it imports: the
+        environment's and the agents'."""
+        dut, rm = self.dut.name, self.register_model
+        uses = {f"{a.name}_cfg": f"a class of agent '{a.name}'" for a in self.agents}
+        for n in f"{dut}_env", f"{dut}_env_cfg":
+            uses[n] = f"the class '{n}' of the environment"
+        uses |= self._register_block()
+        if rm is not None and rm.frontdoor:
+            uses[rm.frontdoor] = "`register_model.frontdoor`"
+        if self.passive_only or self.responder_only:
+            return uses  # their tests start no sequence
+        for t in self.tests:
+            if t.vseq is None and t.sequence is not None:
+                n, ag = t.sequence.name, t.sequence.agent
+                uses[n] = f"sequence '{n}' of agent '{ag}'"
+            elif (n := t.vseq or self.auto_vseq_name or "") != "":
+                uses[n] = f"virtual sequence '{n}'"
+            elif (first := self.stimulus_primary) is not None:
+                uses[first.default_seq_name] = (
+                    f"the default sequence of agent '{first.name}'"
+                )
+        return uses
+
+    def _composition_uses(self) -> dict[str, str]:
+        """The same for the one package of a composition's own classes and tests."""
+        uses: dict[str, str] = {}
+
+        def of(a: AgentConfig, *parts: str) -> None:
+            who = f"a class of agent '{a.name}'"
+            uses.update({f"{a.name}_{s}": who for s in parts})
+            if "sequencer" in parts and not a.is_responder:
+                uses[a.default_seq_name] = f"the default sequence of agent '{a.name}'"
+
+        for level in self.composition_levels:
+            for sv in level.subenv_views:
+                if sv.is_subsystem:
+                    continue  # its classes are declared in this package
+                for n in sv.env_class, sv.env_cfg_class:
+                    uses[n] = f"the class '{n}' of block '{sv.name}'"
+                for a in sv.agents:
+                    of(a, "cfg", *(["sequencer"] if a.active else []))
+            for a in level.agents:
+                of(a, "cfg", "agent", *(["sequencer"] if a.active else []))
+            if level.subenv_scoreboards:
+                for source, monitor, _ in level._scoreboard_items():
+                    for a in source, monitor:
+                        uses[a.sequence_item] = f"the sequence item of agent '{a.name}'"
+            for v in level.virtual_sequences:
+                uses |= level._step_uses(v)
+        for t in self.tests:
+            if t.vseq is None and t.sequence is not None:
+                n, ag = t.sequence.name, t.sequence.agent
+                uses[n] = f"sequence '{n}' of agent '{ag}'"
+        return uses
+
+    def _check_imported_names(self) -> None:
+        """A name that two packages have, where the code imports both with `::*`.
+
+        `layout: packaged`, and every composition: an agent's package exports, beside
+        its classes, the values and the typedefs of its `enum:` and `struct:` ports. The
+        environment's package and the tests' import all of them, so a value named like
+        ANOTHER agent's class (or the environment's) makes the class ambiguous there —
+        when that package names it. A name nobody writes there is no clash."""
+        packages: list[tuple[str, dict[str, str], list[AgentConfig]]] = []
+        tests = f"{self.dut.name}_test_pkg"
+        if self.subenvs:
+            leaves = list({id(v.sv.cfg): v.sv.cfg for v in self.leaf_views}.values())
+            top = [a for lv in self.composition_levels for a in lv.agents]
+            top += [a for cfg in leaves for a in cfg.agents]
+            packages.append((tests, self._composition_uses(), top))
+        else:
+            leaves = [self]
+            packages.append((tests, self._test_package_uses(), self.agents))
+        for cfg in leaves:
+            env = f"{cfg.dut.name}_env_pkg"
+            packages.append((env, cfg._environment_uses(), cfg.agents))
+        for where, uses, agents in packages:
+            for a in agents:
+                for n, who in _item_declarations(a):
+                    if n in uses:
+                        raise ValueError(
+                            f"{who} has the name of {uses[n]}: the generated "
+                            f"{where} imports the packages of both, and '{n}' is "
+                            f"ambiguous there. Rename one of them."
+                        )
 
     def _test_scopes(self, own: str) -> list[_Scope]:
         """A test starts `seq = <sequence>::type_id::create("seq")`; `own` is what the
@@ -4933,6 +5219,8 @@ class ProjectConfig(_SchemaModel):
         `<sequence>::type_id::create` of each."""
         out: list[_Scope] = []
         for v in self.effective_virtual_sequences:
+            has = {"type_id": "type", "p_sequencer": "variable"}
+            _check_sequence_member(v.name, "virtual sequence", has)
             steps = [
                 (f"{s.agent}_seq{i}", _ENV_ITSELF) for i, s in enumerate(v.body, 1)
             ]
@@ -5038,6 +5326,19 @@ class ProjectConfig(_SchemaModel):
                 classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
                 default = f"the default sequence of agent '{ag.name}'"
                 classes.append((ag.default_seq_name, default))
+                own = f"a class of agent '{ag.name}'"
+                classes += [(f"{ag.name}_{s}", own) for s in _AGENT_CLASSES]
+            boards = self.analysis.scoreboards if self.analysis is not None else []
+            sets = [f"{dut}_{iv.name}" for iv in views]
+            if len(boards) > 1:
+                sets = [f"{dut}_{sb.name}" for sb in boards]
+            made = [f"{dut}_{s}" for s in ("env", "env_cfg", "base_test")]
+            if self.effective_virtual_sequences:
+                made += [f"{dut}_virtual_sequencer", f"{dut}_base_vseq"]
+            for one in sets or [dut]:
+                parts = ("predictor", "comparator", "scoreboard")
+                made += [f"{one}_{s}" for s in parts]
+            classes += [(n, f"the class '{n}' of the environment") for n in made]
             by_name = dict(classes)
             for ag in self.generated_agents:
                 for n, who in _item_declarations(ag):
@@ -5054,6 +5355,8 @@ class ProjectConfig(_SchemaModel):
         if self.probes:
             nets.append(("probe_if", _ENV_ITSELF))
         _refuse_hidden_classes([*scopes, (self.top_name, nets, [])])
+        if self.layout == "packaged":
+            self._check_imported_names()
 
     def validate_subenv_composition(self) -> None:
         """Cross-child checks run by the loader once child configs are loaded.
@@ -6031,6 +6334,13 @@ class ProjectConfig(_SchemaModel):
                     f"sequencer per replica. Remove `replicas`, or the register "
                     f"model."
                 )
+            if not ral_ag.active:
+                raise ValueError(
+                    f"register_model.bus_agent '{ral_ag.name}' is passive: it has no "
+                    f"sequencer, and register reads and writes are sent through it. "
+                    f"Set `active: true` on it (for an agent of a VIP, in the VIP's "
+                    f"configuration), or name the agent that drives the bus."
+                )
             if ral_ag.is_responder and not ral_ag.is_proactive:
                 raise ValueError(
                     f"register_model.bus_agent targets RESPONDER agent "
@@ -6185,8 +6495,18 @@ class ProjectConfig(_SchemaModel):
         # agent port sharing a clock/reset net name would double-drive it. (Legacy path
         # allows an agent-driven reset port named `dut.reset` — so multi-domain only.)
         multi = self.multi_domain
+        clock_ports = {n for n, _ in self.dut_clock_ports}
+        if self.kind == "bench" and not self.subenvs and not multi:
+            for a in self.agents:
+                for _, p in a.all_ports:
+                    if p.name in clock_ports:
+                        raise ValueError(
+                            f"agent '{a.name}' port '{p.name}' is also dut.clock — "
+                            f"the testbench top drives that DUT port from the clock it "
+                            f"generates, and would connect it twice. Remove the port "
+                            f"from the agent, or correct dut.clock."
+                        )
         if multi:
-            clock_ports = {n for n, _ in self.dut_clock_ports}
             if clock_ports & reset_set:
                 raise ValueError(
                     f"dut.clock '{self.dut.clock}' is also the name of a reset domain "
@@ -6247,6 +6567,21 @@ class ProjectConfig(_SchemaModel):
             if a.reset_port_active_low is not None and a.reset_port is None:
                 raise ValueError(
                     f"agent '{a.name}': reset_port_active_low requires reset_port."
+                )
+            # The sequences hold the reset released: `randomize() with {tr.rst_n==1}`.
+            # A field that is not random stays 0 — released only when active high.
+            held = self.agent_driven_reset(a)
+            if held is None or not held.active_low or a not in self.stimulus_agents:
+                continue
+            port = next(p for p in a.input_ports if p.name == held.name)
+            if not (port.randomize and port.rand_mode):
+                key = "rand_mode" if port.randomize else "randomize"
+                raise ValueError(
+                    f"agent '{a.name}' drives the DUT's reset '{held.name}', which has "
+                    f"`{key}: false`: its sequences hold the reset released through "
+                    f"randomize(), and a field that is not random stays 0, so the "
+                    f"first item would fail. Remove `{key}: false` — the reset is "
+                    f"not left to chance."
                 )
         # A FLAT bench binds EVERY agent's ports to ONE DUT instance, so two agents
         # sharing a port name would double-bind that DUT port (illegal SV). Per-instance
@@ -6605,6 +6940,7 @@ class ProjectConfig(_SchemaModel):
                 a.ref_filelist, a.ref_reset, a.ref_reset_active_low = ref_filelists[
                     a.name
                 ]
+        cfg._check_vip_coverage()
         # a subsystem top's VIP resets are judged once its blocks are loaded: a
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
         if not cfg.subenvs:
@@ -6654,6 +6990,11 @@ class ProjectConfig(_SchemaModel):
                                 f"'{child.original_dut_name or child.dut.name}' "
                                 f"(declared: {sorted(declared)})."
                             )
+                        for a in _all_descendant_agents(child):
+                            for p in a.parameters:
+                                if p.name == k:
+                                    what = f"subenv '{s.name}': params: '{k}'"
+                                    _check_fits_type(p.type, v, what)
                         _bake_param(child, k, v)
                 cfg.subenv_configs[s.name] = child
             cfg.validate_subenv_composition()
@@ -6661,6 +7002,19 @@ class ProjectConfig(_SchemaModel):
         if not _child:
             cfg._check_as_top()
         return cfg
+
+    def _check_vip_coverage(self) -> None:
+        """The collector of a VIP's agent is the VIP's own class: coverpoints written
+        for it here were validated, and generated nowhere."""
+        for cm in self.coverage_models:
+            if any(a.name == cm.agent for a in self.referenced_agents):
+                raise ValueError(
+                    f"analysis.coverage: agent '{cm.agent}' comes from a VIP, and its "
+                    f"collector '{cm.agent}_cov' is the VIP's own class: the "
+                    f"coverpoints written here would not be generated. Write them in "
+                    f"the VIP's configuration and generate the VIP again, and leave "
+                    f"`coverage: [{cm.agent}]` here."
+                )
 
     def _check_vip_resets(self) -> None:
         """A VIP and its consumer must agree on the reset of the agent's interface.
@@ -6685,6 +7039,10 @@ class ProjectConfig(_SchemaModel):
         does not exist either: `generate` exited 0 on a bench that does not
         elaborate. And the VIP's driver and monitor, generated without a reset, do
         not wait for it.
+
+        And by LEVEL, where the manifest says it: the VIP waits for the level its own
+        configuration gave the reset (`reset_active_low`); on a bench of the other
+        polarity its driver and monitor did not wait: they ran during the reset.
 
         And by NAME: a VIP generated with `rst_n`, on a bench whose reset is `arst_n`,
         got `.arst_n(arst_n)` on `(input clk, input rst_n)` — exit 0 again.
@@ -6756,6 +7114,18 @@ class ProjectConfig(_SchemaModel):
                     f"VIP and its consumer must agree on the reset's name: name this "
                     f"bench's reset '{a.ref_reset}', or generate the VIP with "
                     f"`dut.reset: {bench}`."
+                )
+            r = None if self.is_selftest else self.agent_reset(a)
+            low = r.active_low if r is not None else self.dut.reset_active_low
+            if a.ref_reset_active_low is not None and a.ref_reset_active_low != low:
+                raise ValueError(
+                    f"agent '{a.name}' comes from a VIP that takes '{bench}' as active "
+                    f"{'low' if not low else 'high'}, and in this bench it is active "
+                    f"{'low' if low else 'high'}: the VIP's driver and monitor would "
+                    f"run while the DUT is in reset. A VIP and its consumer must agree "
+                    f"on the reset's level: give this bench's reset `active_low: "
+                    f"{str(not low).lower()}`, or generate the VIP with `reset: "
+                    f"{{external: true, active_low: {str(low).lower()}}}`."
                 )
 
     def _interface_reset(self, agent: AgentConfig) -> str | None:
@@ -6990,41 +7360,54 @@ class ProjectConfig(_SchemaModel):
             )
 
     def _check_passive_reset(self) -> None:
-        """A bench whose agents are all passive drives nothing — an agent-driven
-        reset included. Its tests used to start a sequence on a passive agent's
-        null sequencer (which UVM reports as a fatal error at the first item — read
-        in its source, not simulated); now that they wait instead, a reset that is
-        one of an agent's ports would leave the DUT unreset through a run that
-        ends green. Asked of the generated bench only: the same block composed in
-        a subsystem may take that port from another block."""
-        if self.kind != "bench" or self.subenvs or not self.passive_only:
-            return
+        """The DUT's reset is a port of an agent, and of none that DRIVES it: a passive
+        agent has no driver, and an `outputs` port is one the DUT drives. The top then
+        generates no reset, because an agent declares the port — so the DUT was
+        connected to a line nobody assigns, and a run that never reset it ended green.
+
+        A bench whose agents are all passive first (its tests used to start a sequence
+        on a null sequencer, and wait now); then the usual pair, an agent that drives
+        beside one that watches, where the watching one lists the reset too.
+
+        An `inouts` port is left alone beside an active agent: a pullup, or the DUT,
+        may hold such a line. Asked of the generated bench only: the same block composed
+        in a subsystem may take that port from another block."""
         d = self.dut
+        if self.kind != "bench" or self.subenvs:
+            return
         if not d.reset or d.external_reset or d.combinational or self.resets:
             return
-        owner = next(
-            (
-                a
-                for a in self.agents
-                if a.reset_port or any(p.name == d.reset for _, p in a.all_ports)
-            ),
-            None,
-        )
-        if owner is None:
-            return
-        port = owner.reset_port or d.reset
-        remove = (
-            f"Remove `reset_port` and the port '{port}' from the agent"
-            if owner.reset_port
-            else f"Remove '{port}' from the agent's ports"
-        )
-        raise ValueError(
-            f"the DUT's reset is driven by nobody: '{port}' is a port of agent "
-            f"'{owner.name}', and every agent of this bench is passive — a passive "
-            f"agent has no driver, so the port would float through every test. "
-            f"{remove} (the testbench top then generates the reset), or make the "
-            f"agent that should drive it active."
-        )
+        for owner in self.agents:
+            port = owner.reset_port or d.reset
+            inputs = [p.name for p in owner.input_ports]
+            outputs = [p.name for p in owner.output_ports]
+            alone = self.passive_only and port in [p.name for _, p in owner.all_ports]
+            remove = (
+                f"Remove `reset_port` and the port '{port}' from the agent"
+                if owner.reset_port
+                else f"Remove '{port}' from the agent's ports"
+            )
+            top = "(the testbench top then generates the reset)"
+            if alone or (port == d.reset and port in inputs and not owner.active):
+                agents = "agent"
+                if self.passive_only and len(self.agents) > 1:
+                    agents = "agent, as every agent of this bench,"
+                raise ValueError(
+                    f"the DUT's reset is driven by nobody: '{port}' is a port of agent "
+                    f"'{owner.name}', and that {agents} is passive — a passive "
+                    f"agent has no driver, so the port would float through every test. "
+                    f"{remove} {top}, or make the agent that should drive it active."
+                )
+            if d.reset in outputs:
+                raise ValueError(
+                    f"the DUT's reset is driven by nobody: '{d.reset}' is dut.reset, "
+                    f"an input of the DUT, and agent '{owner.name}' lists it under "
+                    f"`outputs`, the ports the DUT drives. Remove '{d.reset}' from the "
+                    f"agent's ports {top}, or move it to the agent's `inputs` (its "
+                    f"sequences then drive it). If the DUT does drive a port of that "
+                    f"name, name its reset in `dut.reset`, or write `dut.reset: ''` if "
+                    f"it has none."
+                )
 
     def _check_subsystem_top(self) -> None:
         """What `_check_as_top` asks of a subsystem top only."""

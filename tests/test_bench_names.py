@@ -182,7 +182,6 @@ REFUSED = {
     },
     "name 'm_last_id'": _pipelined("m_last_id", policy="round_robin"),
     "name 'count', which the generated s1": _two(_library("s1"), item="count") + TESTS,
-    "name 'req', which the generated n1": _nested("req"),
     "parameter 'step_1'": _parameter(
         "step_1", ", sequences: [{name: s}, {name: n, kind: nested, steps: [s, s]}]"
     ),
@@ -201,6 +200,27 @@ REFUSED = {
     },
     "parameter 'm_answered'": _pipelined(None, extra=_PARAM % "m_answered"),
 }
+MEMBERS = {  # of every sequence, from UVM or its own: what `<name>` is
+    "variable": "req rsp m_sequencer",
+    "method": "body start pre_body start_item do_item print copy get_name randomize",
+    "type": "type_id",
+}
+for kind, names in MEMBERS.items():
+    for n in names.split():
+        text = _two(_library(n)) + TESTS
+        REFUSED[f"agent 'ag': sequence '{n}': `{n}` is a {kind} "] = text
+        if n != "do_item":
+            text = _two() + _virtual("ag_seq").replace("v1", n)
+            text += f"tests: [{{name: t1, vseq: {n}}}]\n"
+            REFUSED[f"virtual sequence '{n}': `{n}` is a {kind} "] = text
+
+
+def _valued(name):
+    """A value of an `enum:` port of agent 'ag', beside an agent 'bg'."""
+    return _two(ports=BURST.replace("burst", name)) + _scoreboard("sbd") + TESTS
+
+
+REFUSED |= {f"value 'ag_{s}'": _valued(f"ag_{s}") for s in "driver cov cfg".split()}
 LEGAL = {
     "control": _two() + _scoreboard("sbd") + TESTS,
     "a scoreboard agnt": _two() + _scoreboard("agnt") + TESTS,
@@ -255,6 +275,18 @@ LEGAL = {
     "an item count, one number of items": _two(item="count") + TESTS,
     "a library sequence step_0 that nothing nests": _two(_library("step_0")) + TESTS,
     "a parameter mon_cb": _parameter("mon_cb"),
+    "a virtual sequence do_item": _two() + _virtual("ag_seq").replace("v1", "do_item"),
+    "a nested sequence do_item": _one(
+        ", sequences: [{name: s}, {name: do_item, kind: nested, steps: [s]}]"
+    )
+    + TESTS,
+    "a library sequence p_sequencer": _two(_library("p_sequencer")) + TESTS,
+    "a library sequence count": _two(_library("count")) + _runs("count"),
+    **{  # members of a test's class, that a test may have the name of
+        f"a test {n}": _two() + f"tests: [{{name: {n}}}]\n"
+        for n in "e env_cfg factory print run copy build_phase".split()
+    },
+    "a value drv": _valued("drv"),
 }
 
 
@@ -281,6 +313,17 @@ def test_a_value_named_like_a_test(tmp_path):
     text = _two(ports=BURST.replace("burst", "bg_seq")) + NO_AUTO
     with pytest.raises(ValueError, match="'bg_seq' of port 'd' of agent 'ag'"):
         _load(tmp_path, HEAD + text)
+
+
+@pytest.mark.parametrize(
+    "name",
+    "bg_driver bg_monitor bg_cov b_env b_env_cfg b_scoreboard b_predictor b_base_test "
+    "b_base_vseq b_virtual_sequencer".split(),
+)
+def test_a_value_named_like_a_class_of_the_one_package(tmp_path, name):
+    """What the packages of `layout: packaged` make of it: test_imported_names.py."""
+    with pytest.raises(ValueError, match=f"value '{name}' of port 'd' of agent 'ag'"):
+        _load(tmp_path, HEAD + _valued(name))
 
 
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])

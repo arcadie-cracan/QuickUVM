@@ -519,3 +519,19 @@ def test_adapter_constructor_names_the_driver_and_the_response_rule(tmp_path):
     a = (tmp_path / "spi_reg_adapter.svh").read_text()
     assert "spi_driver.svh, its drive_item_additional section" in a
     assert "put_response()" in a
+
+
+def test_a_passive_bus_agent_is_refused():
+    bus = _ag().model_dump(exclude_unset=True)
+    with pytest.raises(ValueError, match="bus_agent 'spi' is passive") as e:
+        _cfg(_rm(), [AgentConfig(**{**bus, "active": False})])
+    assert "Set `active: true`" in str(e.value)
+    # a passive agent that is not the bus stays legal
+    watcher = {
+        "name": "mon",
+        "interface": "mon_if",
+        "sequence_item": "mon_item",
+        "active": False,
+        "ports": {"inputs": [{"name": "sel"}], "outputs": [{"name": "q"}]},
+    }
+    _cfg(_rm(), [_ag(), AgentConfig.model_validate(watcher)])
