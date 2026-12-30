@@ -484,6 +484,8 @@ class Generator:
             "sb_out_agent": out_agent,
             # M1 — the reference model excludes the SOURCE agent's agent-driven reset.
             "sb_in_reset": cfg.agent_driven_reset(in_agent),
+            # does the source agent's monitor start only after a reset?
+            "sb_in_waits": cfg.agent_reset(in_agent) is not None,
             "sb_two_stream": sb.monitor is not None,
             "sb_match": sb.match,
             "sb_match_key": sb.match_key,
@@ -517,6 +519,7 @@ class Generator:
             "sb_in_agent": iv.agent,
             "sb_out_agent": iv.agent,
             "sb_in_reset": cfg.agent_driven_reset(iv.agent),
+            "sb_in_waits": cfg.agent_reset(iv.agent) is not None,
             "sb_two_stream": False,
             "sb_match": "in_order",
             "sb_match_key": None,
@@ -753,6 +756,7 @@ class Generator:
         base_ctx["sb_out_agent"] = sb_out_agent
         # M1 — the reference model excludes the source agent's agent-driven reset input.
         base_ctx["sb_in_reset"] = cfg.agent_driven_reset(sb_in_agent)
+        base_ctx["sb_in_waits"] = cfg.agent_reset(sb_in_agent) is not None
         base_ctx["sb_two_stream"] = two_stream_sb is not None
         base_ctx["sb_match"] = two_stream_sb.match if two_stream_sb else "in_order"
         base_ctx["sb_match_key"] = two_stream_sb.match_key if two_stream_sb else None
@@ -1348,6 +1352,7 @@ class Generator:
                 # subenv tops are combinational (leaf resets are external/top-driven),
                 # so the cross-block reference model has no agent-driven reset.
                 "sb_in_reset": None,
+                "sb_in_waits": cfg.agent_reset(sagent) is not None,
                 "sb_two_stream": True,
                 "sb_match": "in_order",
                 "sb_match_key": None,
