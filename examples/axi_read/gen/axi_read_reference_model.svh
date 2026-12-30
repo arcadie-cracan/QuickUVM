@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function rd_item axi_read_predictor::predict(rd_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   rd_item extr = rd_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)
@@ -27,29 +24,19 @@ function rd_item axi_read_predictor::predict(rd_item t);
   // pragma quickuvm custom prediction_logic begin
   // TODO: Replace this stub with the actual DUT prediction.
   // Example for a simple register (din → dout):
-  // if (!extr.rst_n) begin
-  //   extr.arvalid = '0;
-  //   extr.arid = '0;
-  //   extr.araddr = '0;
-  //   extr.arlen = '0;
-  // end else begin
   //   extr.arvalid = extr.rvalid;
-  //   extr.arvalid = extr.rid;
-  //   extr.arvalid = extr.rdata;
-  //   extr.arvalid = extr.rlast;
   //   extr.arid = extr.rvalid;
-  //   extr.arid = extr.rid;
-  //   extr.arid = extr.rdata;
-  //   extr.arid = extr.rlast;
   //   extr.araddr = extr.rvalid;
-  //   extr.araddr = extr.rid;
-  //   extr.araddr = extr.rdata;
-  //   extr.araddr = extr.rlast;
   //   extr.arlen = extr.rvalid;
-  //   extr.arlen = extr.rid;
-  //   extr.arlen = extr.rdata;
-  //   extr.arlen = extr.rlast;
-  // end
+  // (`extr` has no reset field: no item is sampled before the reset is over.)
+  //
+  // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
+  // `class_item_additional` (axi_read_predictor.svh), or here, in a block:
+  //   begin
+  //     static logic [7:0] prev = '0;
+  //     ...
+  //   end
+  // A line outside the marked sections is written over by the next generation.
 
   // AN UNFILLED SEAM CANNOT FAIL. `extr` is a copy of what was OBSERVED, so leaving this
   // stub in place makes expected == actual for every field: the scoreboard reports

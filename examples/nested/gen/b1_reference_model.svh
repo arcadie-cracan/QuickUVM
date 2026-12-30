@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function gb1_item b1_predictor::predict(gb1_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   gb1_item extr = gb1_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

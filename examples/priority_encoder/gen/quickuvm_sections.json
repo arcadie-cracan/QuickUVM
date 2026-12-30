@@ -14,7 +14,7 @@
       "dut_logic": "23b9bcb09caf7b42"
     },
     "priority_encoder_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "67fad18acf109896"
     },
     "tb_top.sv": {
       "dut_connections": "c86c9f5c91227a7d"

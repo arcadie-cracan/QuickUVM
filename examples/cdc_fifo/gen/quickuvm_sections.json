@@ -5,7 +5,7 @@
       "dut_logic": "29c2d9d3b35a7304"
     },
     "cdc_fifo_reference_model.svh": {
-      "prediction_logic": "90ce66f2e2015d92"
+      "prediction_logic": "5cef81cee623e728"
     },
     "clkgen.sv": {
       "clock_generator": "017240fd35661ade"

@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function wr_seq_item fifo_predictor::predict(wr_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   wr_seq_item extr = wr_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

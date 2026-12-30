@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function spi_item spi_host_predictor::predict(spi_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   spi_item extr = spi_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

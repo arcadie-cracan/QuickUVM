@@ -14,7 +14,7 @@
       "dut_logic": "8fd9ab03b15455bc"
     },
     "memslave_zs_reference_model.svh": {
-      "prediction_logic": "7155a565868ffc4e"
+      "prediction_logic": "7159d84520c4d72b"
     },
     "tb_top.sv": {
       "dut_connections": "1c3d52d69e92406d",

@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function ahb_seq_item ahb_regs_predictor::predict(ahb_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   ahb_seq_item extr = ahb_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)
@@ -27,24 +24,18 @@ function ahb_seq_item ahb_regs_predictor::predict(ahb_seq_item t);
   // pragma quickuvm custom prediction_logic begin
   // TODO: Replace this stub with the actual DUT prediction.
   // Example for a simple register (din → dout):
-  // if (!extr.HRESETn) begin
-  //   extr.HRDATA = '0;
-  //   extr.HREADY = '0;
-  //   extr.HRESP = '0;
-  // end else begin
   //   extr.HRDATA = extr.HADDR;
-  //   extr.HRDATA = extr.HWRITE;
-  //   extr.HRDATA = extr.HTRANS;
-  //   extr.HRDATA = extr.HWDATA;
   //   extr.HREADY = extr.HADDR;
-  //   extr.HREADY = extr.HWRITE;
-  //   extr.HREADY = extr.HTRANS;
-  //   extr.HREADY = extr.HWDATA;
   //   extr.HRESP = extr.HADDR;
-  //   extr.HRESP = extr.HWRITE;
-  //   extr.HRESP = extr.HTRANS;
-  //   extr.HRESP = extr.HWDATA;
-  // end
+  // (`extr` has no reset field: no item is sampled before the reset is over.)
+  //
+  // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
+  // `class_item_additional` (ahb_regs_predictor.svh), or here, in a block:
+  //   begin
+  //     static logic [7:0] prev = '0;
+  //     ...
+  //   end
+  // A line outside the marked sections is written over by the next generation.
 
   // AN UNFILLED SEAM CANNOT FAIL. `extr` is a copy of what was OBSERVED, so leaving this
   // stub in place makes expected == actual for every field: the scoreboard reports

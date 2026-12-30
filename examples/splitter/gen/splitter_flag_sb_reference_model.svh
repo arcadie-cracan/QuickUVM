@@ -15,9 +15,6 @@
 // Two-stream scoreboard: `t` is the observed req (request) item;
 // return the EXPECTED chb (response) item it should produce.
 function chb_seq_item splitter_flag_sb_predictor::predict(req_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   chb_seq_item extr = chb_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

@@ -106,8 +106,29 @@ class reqrsp_comparator extends uvm_component;
     join
   endtask
 
+  // A response that never came, although its window closed while the test was running:
+  // as late as one can be. It fails like a late one. (An expected younger than the
+  // window may still have been answered: that one stays the SB_LEFTOVER warning.)
+  function void check_overdue();
+    int overdue;
+    foreach (exp_age[k])
+      while (exp_age[k].size() != 0 && ($realtime - exp_age[k][0]) > MaxLatency) begin
+        if (overdue == 0) exp_tr = exp_pool[k][0];
+        void'(exp_age[k].pop_front());
+        void'(exp_pool[k].pop_front());
+        overdue++;
+      end
+    if (overdue == 0) return;
+    VECT_CNT  += overdue;
+    ERROR_CNT += overdue;
+    `uvm_error("SB_LATENCY", $sformatf(
+      {"%0d response(s) never came, and the 8-cycle window had closed for ",
+       "each. The first one expected:%s"}, overdue, exp_tr.convert2string()))
+  endfunction
+
   function void report_phase(uvm_phase phase);
     super.report_phase(phase);
+    if (enabled) check_overdue();
     // Pooled expected (and undrained actuals) never matched by tag — surface them
     // rather than letting an undersized drain silently pass with fewer vectors.
     if (enabled) begin

@@ -30,7 +30,7 @@
       "dut_logic": "40943acd5438d09a"
     },
     "rvtimer_reference_model.svh": {
-      "prediction_logic": "7acc3fbcffb8ae2f"
+      "prediction_logic": "423f949a32315d7b"
     },
     "tb_top.sv": {
       "dut_connections": "6d0d4336e1efca17",

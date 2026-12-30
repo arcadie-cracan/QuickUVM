@@ -11,7 +11,7 @@
       "convert2string_additional": "354540845be99409"
     },
     "hi_chan_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "1edcc53c3b40f202"
     },
     "lo_c_seq.svh": {
       "class_item_additional": "a371f1ce879c96ff"
@@ -20,7 +20,7 @@
       "convert2string_additional": "354540845be99409"
     },
     "lo_chan_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "1ee6c5edcbe3a4bd"
     },
     "tb_top.sv": {
       "dut_connections": "ce825fe486e11ed3"

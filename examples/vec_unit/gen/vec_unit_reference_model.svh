@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function vu_seq_item vec_unit_predictor::predict(vu_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   vu_seq_item extr = vu_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

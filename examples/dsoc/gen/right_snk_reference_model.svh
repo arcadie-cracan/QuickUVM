@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function right_snk_item right_snk_predictor::predict(right_snk_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   right_snk_item extr = right_snk_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

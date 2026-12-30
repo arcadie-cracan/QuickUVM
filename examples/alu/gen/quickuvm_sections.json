@@ -5,7 +5,7 @@
       "dut_logic": "8fbc0f07d039204e"
     },
     "alu_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "b73c6124f9b37442"
     },
     "alu_seq.svh": {
       "class_item_additional": "2ba6a2d054a01995"

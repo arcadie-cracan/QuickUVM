@@ -64,6 +64,7 @@ class pkt_monitor extends uvm_monitor;
     //---------------------------------------------
     // Sample DUT outputs #1step before posedge clk
     // Uses clocking block timing
+    // (one clock after the inputs above: `valid && ready` of an item is no handshake)
     //---------------------------------------------
     t.out0_valid = vif.cb1.out0_valid;
     t.out0_data = vif.cb1.out0_data;

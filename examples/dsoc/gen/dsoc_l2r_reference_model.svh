@@ -15,9 +15,6 @@
 // Two-stream scoreboard: `t` is the observed left_sa (request) item;
 // return the EXPECTED right_ka (response) item it should produce.
 function right_snk_item dsoc_l2r_predictor::predict(left_src_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   right_snk_item extr = right_snk_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

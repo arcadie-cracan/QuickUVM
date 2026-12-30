@@ -25,6 +25,12 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
   // sequence bumps these; check_phase fails if the backlog was not fully drained.
   int unsigned m_accepted;    // requests buffered by the accept thread
   int unsigned m_answered;    // responses handed to the driver
+  // A DUT that is still asking when the test ends always has a request in flight. So the
+  // requests accepted by then are what is owed, and they are given the time to be
+  // answered: until none has been for this many clocks. (A test may change it.)
+  int unsigned m_patience = 1000;
+  protected bit          m_ending;
+  protected int unsigned m_owed;
 
   function new (string name, uvm_component parent);
     super.new(name, parent);
@@ -37,15 +43,39 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
     request_export.connect(request_fifo.analysis_export);
   endfunction
 
+  virtual function void phase_ready_to_end(uvm_phase phase);
+    super.phase_ready_to_end(phase);
+    if (m_ending || !phase.is(uvm_run_phase::get())) return;
+    m_ending = 1;
+    m_owed   = m_accepted;
+    if (m_answered >= m_owed) return;
+    phase.raise_objection(this, "answering the requests accepted before the end");
+    fork
+      settle(phase);
+    join_none
+  endfunction
+
+  protected task settle(uvm_phase phase);
+    int unsigned answered = m_answered;
+    int unsigned waited   = 0;
+    while (m_answered < m_owed && waited < m_patience) begin
+      @(posedge cfg.vif.clk);
+      waited   = (m_answered == answered) ? waited + 1 : 0;
+      answered = m_answered;
+    end
+    phase.drop_objection(this);
+  endtask
+
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
-    if (m_accepted != m_answered)
+    if (!m_ending) m_owed = m_accepted;
+    if (m_answered < m_owed)
       `uvm_error("STRANDED_REQUESTS",
                  $sformatf({"pipelined responder accepted %0d request(s) but answered ",
                             "only %0d — the tail of a burst was STRANDED. The drive thread ",
                             "must drain the per-ID backlog; a loop that answers one per ",
                             "incoming request cannot (docs/t6_axi_outstanding_assessment.md)."},
-                           m_accepted, m_answered))
+                           m_owed, m_answered))
   endfunction
 
 endclass

@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function wr_item axi_write_predictor::predict(wr_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   wr_item extr = wr_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)
@@ -27,33 +24,21 @@ function wr_item axi_write_predictor::predict(wr_item t);
   // pragma quickuvm custom prediction_logic begin
   // TODO: Replace this stub with the actual DUT prediction.
   // Example for a simple register (din → dout):
-  // if (!extr.rst_n) begin
-  //   extr.awvalid = '0;
-  //   extr.awid = '0;
-  //   extr.awaddr = '0;
-  //   extr.wvalid = '0;
-  //   extr.wdata = '0;
-  //   extr.wlast = '0;
-  // end else begin
   //   extr.awvalid = extr.bvalid;
-  //   extr.awvalid = extr.bid;
-  //   extr.awvalid = extr.bresp;
   //   extr.awid = extr.bvalid;
-  //   extr.awid = extr.bid;
-  //   extr.awid = extr.bresp;
   //   extr.awaddr = extr.bvalid;
-  //   extr.awaddr = extr.bid;
-  //   extr.awaddr = extr.bresp;
   //   extr.wvalid = extr.bvalid;
-  //   extr.wvalid = extr.bid;
-  //   extr.wvalid = extr.bresp;
   //   extr.wdata = extr.bvalid;
-  //   extr.wdata = extr.bid;
-  //   extr.wdata = extr.bresp;
   //   extr.wlast = extr.bvalid;
-  //   extr.wlast = extr.bid;
-  //   extr.wlast = extr.bresp;
-  // end
+  // (`extr` has no reset field: no item is sampled before the reset is over.)
+  //
+  // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
+  // `class_item_additional` (axi_write_predictor.svh), or here, in a block:
+  //   begin
+  //     static logic [7:0] prev = '0;
+  //     ...
+  //   end
+  // A line outside the marked sections is written over by the next generation.
 
   // AN UNFILLED SEAM CANNOT FAIL. `extr` is a copy of what was OBSERVED, so leaving this
   // stub in place makes expected == actual for every field: the scoreboard reports

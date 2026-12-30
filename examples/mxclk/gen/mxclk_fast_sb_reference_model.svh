@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function fast_item mxclk_fast_sb_predictor::predict(fast_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   fast_item extr = fast_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

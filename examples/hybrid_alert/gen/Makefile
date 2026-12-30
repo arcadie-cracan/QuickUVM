@@ -33,10 +33,11 @@ ELAB_OK  := $(ABS_OUT)/.elaborated
 # `make regress` silently re-runs a STALE snapshot and reports PASS for code you just
 # edited. Derive the sources from the filelist: drop comments, then drop option lines
 # (-uvm, -access, -top, +incdir...), leaving the .sv/.svh/.c paths, which are relative
-# to the filelist's own directory. Nested `-f` files are not followed. NB whole LINES
+# to the filelist's own directory. Nested `-f` files are not followed: RTL that only
+# such a list names is not watched (`make clean` after editing it). NB whole LINES
 # are dropped, not words: `-top tb_top` carries an argument that is not a source.
 SRCS := $(addprefix $(SIM_DIR),$(shell sed -e 's|//.*||' $(FILELIST) 2>/dev/null \
-          | grep -vE '^[[:space:]]*[-+]' | grep -vE '^[[:space:]]*$$'))
+          | tr -d '\r' | grep -vE '^[[:space:]]*[-+]' | grep -vE '^[[:space:]]*$$'))
 
 # ...but the filelist only names COMPILATION UNITS. Every UVM class — driver, monitor,
 # predictor, reference model, scoreboard, sequences, tests — is a .svh pulled in by an
@@ -46,8 +47,14 @@ SRCS := $(addprefix $(SIM_DIR),$(shell sed -e 's|//.*||' $(FILELIST) 2>/dev/null
 # By construction the .svh files sit in the +incdir directories — that is what an
 # include path is FOR — so that is where we look.
 INCDIRS := $(addprefix $(SIM_DIR),$(shell sed -e 's|//.*||' $(FILELIST) 2>/dev/null \
-             | grep -oE '[+]incdir[+][^[:space:]]+' | sed -e 's|^[+]incdir[+]||'))
+             | tr -d '\r' | grep -oE '[+]incdir[+][^[:space:]]+' | sed -e 's|^[+]incdir[+]||'))
 SRCS += $(wildcard $(addsuffix /*.svh,$(INCDIRS)))
+
+# ...and a filelist need not name them at all: one that says `-f run.f` or `-f compile.f`
+# leaves the whole generated bench to a nested list. This Makefile sits in the generated
+# folder, so every generated source is beside it, whatever FILELIST is. It is one of them
+# itself: the elaboration options are written here.
+SRCS += $(wildcard *.sv *.svh *.c *.f) $(MAKEFILE_LIST)
 
 # test:seeds — the declared tests[], plus the RAL reg_test and one test per C5
 # csr_tests kind. NB the basic register test's CLASS is the bare `reg_test`; only
@@ -76,6 +83,11 @@ ifeq ($(COV),1)
   COV_ELAB := -coverage all -covworkdir $(COVWORK) -covscope $(COVSCOPE)
   COV_RUN   = -covworkdir $(COVWORK) -covscope $(COVSCOPE) -covoverwrite \
               -covtest $(TEST).$(SEED)
+else
+  # Its own snapshot: runs against one without instrumentation give no coverage, so a
+  # quick pass must not leave its snapshot to the next `make regress`.
+  SNAPSHOT := $(SNAPSHOT).nocov
+  ELAB_OK  := $(ELAB_OK).nocov
 endif
 
 # pragma quickuvm custom extra_make_vars begin
@@ -164,8 +176,14 @@ regress: build
 	@# with the default TEST/SEED and a regression that ran none of its tests would
 	@# report "1/1 passed".
 	@xargs -r -P $(JOBS_N) -L1 $(MAKE) --no-print-directory run1 < $(OUT)/joblist
-	@if [ "$(COV)" = 1 ]; then $(MAKE) --no-print-directory cov; fi
-	@$(MAKE) --no-print-directory summary
+	@# The results are printed whatever the coverage step did; its failure is still one.
+	@cov=0; \
+	 if [ "$(COV)" = 1 ]; then $(MAKE) --no-print-directory cov || cov=$$?; fi; \
+	 $(MAKE) --no-print-directory summary || exit $$?; \
+	 if [ $$cov -ne 0 ]; then \
+	   echo "  COVERAGE FAILED — the results above are complete (imc's logs: $(ABS_OUT)/cov)"; \
+	   exit $$cov; \
+	 fi
 
 # imc's -batch/-exec/-execcmd are MUTUALLY EXCLUSIVE (`-batch -exec f` silently
 # does nothing), and a multi-line -execcmd breaks arg parsing — so: a command file,

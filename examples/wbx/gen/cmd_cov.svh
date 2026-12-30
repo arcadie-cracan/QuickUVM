@@ -14,7 +14,8 @@ class cmd_cov extends uvm_subscriber #(cmd_item);
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
-  // Modify the covergroup to sample desired signals
+  // Add your own coverpoints in the marked section below: the lines above it follow the
+  // configuration, and every generation writes them again.
   covergroup cg;
     option.per_instance = 1;
     option.at_least     = 10;

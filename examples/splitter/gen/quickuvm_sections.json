@@ -26,10 +26,10 @@
       "dut_logic": "86af2e4775ea8444"
     },
     "splitter_flag_sb_reference_model.svh": {
-      "prediction_logic": "fd572068a18b48e1"
+      "prediction_logic": "0003b4ed3f4b4b90"
     },
     "splitter_sum_sb_reference_model.svh": {
-      "prediction_logic": "c7d55aa114d23001"
+      "prediction_logic": "d028328272168d02"
     },
     "tb_top.sv": {
       "dut_connections": "09fa2f43e3f4fe5d",
