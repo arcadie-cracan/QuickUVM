@@ -259,3 +259,58 @@ def test_a_bench_that_composes_itself(tmp_path):
     _top(tmp_path, "in.yaml", "ok.yaml", "s.yaml")
     said = _refused(_top(tmp_path, "s.yaml", "ok.yaml", "in.yaml"))
     assert said.startswith("subenv 'u1' (in.yaml): subenv 'u1': its configuration, ")
+
+
+# ---------------------------------------------------------------------------
+# What YAML reads as something else
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "label, read",
+    [("NULL", "nothing"), ("1.5", "a number"), ("2020-01-01", "a date")],
+)
+def test_a_label_that_is_no_text_to_yaml(tmp_path, label, read):
+    # it was: a name under `None:` must be text, not `None`
+    text = BENCH.replace("width: 8", f"enum: {{A: 1, {label}: 0}}")
+    assert _said(tmp_path, text) == [
+        "line 12, agent 'cmd', input 'x': a name under `enum:` must be text: YAML reads "
+        f'{label} without quotes as {read} — write "{label}", in quotes.'
+    ]
+    # and as a key of QuickUVM's own
+    text = BENCH.replace("width: 8", f"{label}: 8")
+    assert _said(tmp_path, text) == [
+        "line 12, agent 'cmd', input 'x': a name must be text: YAML reads "
+        f'{label} without quotes as {read} — write "{label}", in quotes.'
+    ]
+
+
+@pytest.mark.parametrize(
+    "written, said",
+    [
+        (
+            "1.2",
+            'must be text: YAML reads 1.2 without quotes as a number — write "1.2"',
+        ),
+        ("1.1", """not `1.1`. Did you mean "1.1d", in quotes?"""),
+        ("'1.3'", "not `1.3`. Did you mean '1.2'?"),
+    ],
+)
+def test_a_version_without_its_quotes(tmp_path, written, said):
+    # it was: must be '1.1d' or '1.2', not `1.2`. Did you mean '1.2'?
+    text = BENCH.replace("{name: d}", f"{{name: d, uvm_version: {written}}}")
+    line = _said(tmp_path, text)[0]
+    assert line.startswith("line 1: `uvm_version:` must be") and said in line
+
+
+@pytest.mark.parametrize("written", ["[4]", "[]", "[1, 2, 3]", "4"])
+def test_a_range_is_two_numbers(tmp_path, written):
+    # it was: `1:` is missing
+    text = BENCH + (
+        "analysis: {coverage: [{agent: cmd, coverpoints: [{field: x, bins: "
+        f"[{{name: lo, range: {written}}}]}}]}}]}}\n"
+    )
+    said = _said(tmp_path, text)
+    assert len(said) == 1
+    assert "bin 'lo': `range:` must be a list of two whole numbers" in said[0]
+    assert f"`{written}`" in said[0]

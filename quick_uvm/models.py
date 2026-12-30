@@ -3798,39 +3798,55 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, VipRef]:
                 "a VIP reference entry requires both `name` and `from_vip` "
                 "(the path to the VIP's .qvip manifest)."
             )
-        extra = set(ref) - {"name", "from_vip", "block"}
+        if not isinstance(name, str) or not isinstance(man_rel, str):
+            raise ValueError(
+                f"a VIP reference entry needs a text for `name` (it has `{name}`) and "
+                f"for `from_vip` (it has `{man_rel}`)."
+            )
+        extra = sorted(map(str, set(ref) - {"name", "from_vip", "block"}))
         if extra:
             raise ValueError(
                 f"agent '{name}': a `from_vip` reference entry carries only "
                 f"`name` + `from_vip` (and, at a subsystem top, `block`) — the "
-                f"agent's config comes from the manifest (found: {sorted(extra)})."
+                f"agent's config comes from the manifest (found: {extra})."
             )
         man_path = (cfg_dir / man_rel).resolve()
-        if not man_path.exists():
+        if not man_path.is_file():
             raise ValueError(
                 f"agent '{name}': VIP manifest not found: {man_path}. "
                 f"Generate the VIP first (kind: vip)."
             )
         try:
-            manifest = read_config_file(man_path).data or {}
+            manifest = read_config_file(man_path).data
         except ConfigFileError as e:
             raise ValueError(
                 f"agent '{name}': the VIP manifest {man_path} cannot be read. "
                 f"Generate the VIP again.\n{e}"
             ) from e
-        magents = manifest.get("agents", {})
+        magents = manifest.get("agents") if isinstance(manifest, dict) else None
+        if not isinstance(magents, dict):
+            raise ValueError(
+                f"agent '{name}': the VIP manifest {man_path} has no block `agents:` "
+                f"(a corrupt or hand-edited .qvip). Generate the VIP again."
+            )
         if name not in magents:
             raise ValueError(
                 f"agent '{name}': no agent '{name}' in manifest {man_path} "
-                f"(has: {sorted(magents)})."
+                f"(has: {sorted(map(str, magents))})."
             )
         entry = magents[name]
-        if "filelist" not in entry:
+        if not isinstance(entry, dict) or not isinstance(entry.get("config"), dict):
+            raise ValueError(
+                f"agent '{name}': its entry in the VIP manifest {man_path} has no "
+                f"block `config:` (a corrupt or hand-edited .qvip). Generate the VIP "
+                f"again."
+            )
+        if not isinstance(entry.get("filelist"), str):
             raise ValueError(
                 f"agent '{name}': manifest {man_path} entry has no `filelist` "
                 f"(a corrupt or hand-edited .qvip)."
             )
-        agent_dict = dict(entry.get("config", {}))
+        agent_dict = dict(entry["config"])
         # The consuming bench refers to the agent by the ENTRY name, so that is
         # authoritative — a hand-edited manifest whose key != config.name still
         # wires the agent under the name the consumer (and env) uses.
@@ -3853,12 +3869,14 @@ def _resolve_vip_refs(raw: dict, cfg_dir: Path) -> dict[str, VipRef]:
             ) from e
         low = entry.get("reset_active_low")
         skew, unit = entry.get("drive_skew"), entry.get("timescale_unit")
-        said = isinstance(skew, (int, float)) and not isinstance(skew, bool)
+        delay = None
+        if isinstance(skew, (int, float)) and not isinstance(skew, bool):
+            delay = (skew, str(unit)) if str(unit) in _UNIT_MAG else None
         resolved[name] = VipRef(
             str((man_path.parent / entry["filelist"]).resolve()),
             _vip_interface_reset(man_path.parent, entry),
             low if isinstance(low, bool) else None,
-            (skew, str(unit)) if said and unit in _UNIT_MAG else None,
+            delay,
         )
         agents[i] = agent_dict
     return resolved
