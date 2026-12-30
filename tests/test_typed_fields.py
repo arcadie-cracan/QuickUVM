@@ -8,6 +8,7 @@ needed) and is imported via project.imports. A plain field stays byte-identical.
 """
 
 import json
+import re
 
 import pytest
 import yaml
@@ -482,3 +483,63 @@ def test_the_note_is_not_in_the_json(tmp_path):
         assert done.exit_code == 0, done.output
         json.loads(done.stdout)
         assert "port 'x': the width of" in done.stderr
+
+
+# a VIP's manifest says the width of every port with a `type:`
+
+
+_TYPED = [
+    {"name": "one", "type": "int", "width": 1},
+    {"name": "all", "type": "int"},
+    {"name": "own", "type": "logic [3:0]"},
+    {"name": "lone", "type": "logic"},
+    {"name": "far", "type": "my_pkg::t", "width": 6},
+]
+
+
+def _consumer(folder, *inputs, edit=lambda port: None):
+    """the configuration of a bench that takes agent `a` from a VIP with `inputs`;
+    `edit` changes each input in the VIP's manifest"""
+    vip = _ports(*inputs, kind="vip", layout="packaged")
+    vip["project"]["name"] = "v"
+    (folder / "v.yaml").write_text(yaml.safe_dump(vip))
+    vip_cfg = ProjectConfig.from_yaml(folder / "v.yaml")
+    Generator(vip_cfg).generate_all(folder / "v", backup=False)
+    manifest = yaml.safe_load((folder / "v" / "v.qvip").read_text())
+    for port in manifest["agents"]["a"]["config"]["ports"]["inputs"]:
+        edit(port)
+    (folder / "v" / "v.qvip").write_text(yaml.safe_dump(manifest))
+    cfg = _ports(layout="packaged")
+    cfg["agents"] = [{"name": "a", "from_vip": "v/v.qvip"}]
+    (folder / "c.yaml").write_text(yaml.safe_dump(cfg))
+    return ProjectConfig.from_yaml(folder / "c.yaml")
+
+
+def test_a_consumer_has_the_widths_of_its_vip(tmp_path):
+    # the 1 of `{type: int, width: 1}` was left out of the manifest as a default,
+    # and the consumer took the type's 32
+    cfg = _consumer(tmp_path, *_TYPED)
+    widths = {p.name: p.bit_width for p in cfg.agents[0].input_ports}
+    assert widths == {"one": 1, "all": 32, "own": 4, "lone": 1, "far": 6}
+    assert cfg.load_notes == []
+    Generator(cfg).generate_all(tmp_path / "c", backup=False)
+    stub = (tmp_path / "c" / "d.sv").read_text()
+    iface = (tmp_path / "v" / "a_if.sv").read_text()
+    for name, bits in widths.items():
+        wires = re.escape(f"[{bits - 1}:0] " if bits > 1 else "")
+        assert re.search(rf"input\s+{wires}{name}\b", stub), name
+        assert re.search(rf"logic\s+{wires}{name};", iface), name
+
+
+def test_a_type_without_a_width_in_an_older_manifest_is_one_wire(tmp_path):
+    # up to 1.12.0 the interface had one wire, and the manifest did not say it
+    def older(port):
+        if port.get("width") in (1, 32, 4):
+            del port["width"]
+
+    cfg = _consumer(tmp_path, *_TYPED, edit=older)
+    widths = {p.name: p.bit_width for p in cfg.agents[0].input_ports}
+    assert widths == {"one": 1, "all": 1, "own": 1, "lone": 1, "far": 6}
+    (note,) = cfg.load_notes
+    assert "older version, which gave the ports 'one', 'all', 'own' one wire" in note
+    assert "Generate the VIP again" in note

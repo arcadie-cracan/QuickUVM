@@ -356,6 +356,11 @@ def _from_file(tmp_path, cfg, **kw):
     return ProjectConfig.from_yaml(path, **kw)
 
 
+def _tb_top(cfg, folder):
+    Generator(cfg).generate_all(folder / "tb", backup=False)
+    return (folder / "tb" / "tb_top.sv").read_text()
+
+
 def _watcher(*inputs, **more):
     return {
         "name": "mon",
@@ -390,6 +395,20 @@ def test_a_reset_listed_as_an_output_is_refused(tmp_path):
     with pytest.raises(ValueError, match="driven by nobody") as e:
         _from_file(tmp_path, _with_port(_cfg(), "outputs"))
     assert "agent 'cmd' lists it under `outputs`" in str(e.value)
+    assert "If the DUT does drive a port of that name, name its reset" in str(e.value)
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_an_output_called_like_the_default_reset_is_the_duts(tmp_path, active):
+    """a reset synchronizer: `rst_n` comes out of it, and the file says no reset"""
+    cfg = _with_port(_cfg(dut={"name": "d"}), "outputs")
+    cfg["agents"][0]["active"] = active
+    bench = _from_file(tmp_path, cfg)
+    (note,) = bench.load_notes
+    assert note.startswith("agent 'cmd' lists 'rst_n' under `outputs`, so the DUT ")
+    assert ".rst_n(cmd_if_inst.rst_n)" in _tb_top(bench, tmp_path)
+    cfg["dut"]["reset"] = ""  # what the note asks for
+    assert _from_file(tmp_path, cfg).load_notes == []
 
 
 @pytest.mark.parametrize(
@@ -484,6 +503,25 @@ def test_a_blocks_reset_that_nobody_drives_is_refused(tmp_path, ports, said):
     with pytest.raises(ValueError, match="block 'u1': the DUT's reset is driven") as e:
         _soc(tmp_path, _PAIR)
     assert said in str(e.value)
+    # the repair for a DUT that does drive the port, which the others do not have
+    named = "If the DUT does drive a port of that name, name its reset" in str(e.value)
+    assert named == ("outputs" in ports)
+
+
+def test_a_block_may_drive_a_port_called_like_the_default_reset(tmp_path):
+    """a reset synchronizer that feeds another block's reset: refused, and each of the
+    two repairs of the message was refused too"""
+    _block(tmp_path, "one", ports={"outputs": [{"name": "rst_n"}]})
+    _block(tmp_path, "two", active=False, ports=RST)
+    path = tmp_path / "one.yaml"
+    cfg = yaml.safe_load(path.read_text())
+    del cfg["dut"]["reset"]
+    path.write_text(yaml.safe_dump(cfg))
+    top = _soc(tmp_path, _PAIR, connections=[{"from": "u1.rst_n", "to": "u2.rst_n"}])
+    (note,) = top.load_notes
+    assert note.startswith("block 'one': agent 'one_b' lists 'rst_n' under `outputs`")
+    wire = "assign u2_two_b_if_inst.rst_n = u1_one_b_if_inst.rst_n;"
+    assert wire in _tb_top(top, tmp_path)
 
 
 @pytest.mark.parametrize(
