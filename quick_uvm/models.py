@@ -1831,6 +1831,13 @@ class AgentConfig(_SchemaModel):
                         f"agent '{self.name}': sequence '{s.name}' steps field "
                         f"'{s.field}', which is not a randomizable input port."
                     )
+                if not fld.rand_mode:
+                    raise ValueError(
+                        f"agent '{self.name}': sequence '{s.name}' steps field "
+                        f"'{s.field}', which has `rand_mode: false`: randomize() keeps "
+                        f"the field at 0, so the second item, which must be 1, fails. "
+                        f"Remove `rand_mode: false`, or step another field."
+                    )
                 if fld.is_typed:
                     raise ValueError(
                         f"agent '{self.name}': sequence '{s.name}' steps field "
