@@ -6729,6 +6729,7 @@ class ProjectConfig(_SchemaModel):
                 a.ref_filelist, a.ref_reset, a.ref_reset_active_low = ref_filelists[
                     a.name
                 ]
+        cfg._check_vip_coverage()
         # a subsystem top's VIP resets are judged once its blocks are loaded: a
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
         if not cfg.subenvs:
@@ -6791,6 +6792,19 @@ class ProjectConfig(_SchemaModel):
             cfg._check_as_top()
         return cfg
 
+    def _check_vip_coverage(self) -> None:
+        """The collector of a VIP's agent is the VIP's own class: coverpoints written
+        for it here were validated, and generated nowhere."""
+        for cm in self.coverage_models:
+            if any(a.name == cm.agent for a in self.referenced_agents):
+                raise ValueError(
+                    f"analysis.coverage: agent '{cm.agent}' comes from a VIP, and its "
+                    f"collector '{cm.agent}_cov' is the VIP's own class: the "
+                    f"coverpoints written here would not be generated. Write them in "
+                    f"the VIP's configuration and generate the VIP again, and leave "
+                    f"`coverage: [{cm.agent}]` here."
+                )
+
     def _check_vip_resets(self) -> None:
         """A VIP and its consumer must agree on the reset of the agent's interface.
 
@@ -6814,6 +6828,10 @@ class ProjectConfig(_SchemaModel):
         does not exist either: `generate` exited 0 on a bench that does not
         elaborate. And the VIP's driver and monitor, generated without a reset, do
         not wait for it.
+
+        And by LEVEL, where the manifest says it: the VIP waits for the level its own
+        configuration gave the reset (`reset_active_low`); on a bench of the other
+        polarity its driver and monitor did not wait: they ran during the reset.
 
         And by NAME: a VIP generated with `rst_n`, on a bench whose reset is `arst_n`,
         got `.arst_n(arst_n)` on `(input clk, input rst_n)` — exit 0 again.
@@ -6885,6 +6903,18 @@ class ProjectConfig(_SchemaModel):
                     f"VIP and its consumer must agree on the reset's name: name this "
                     f"bench's reset '{a.ref_reset}', or generate the VIP with "
                     f"`dut.reset: {bench}`."
+                )
+            r = None if self.is_selftest else self.agent_reset(a)
+            low = r.active_low if r is not None else self.dut.reset_active_low
+            if a.ref_reset_active_low is not None and a.ref_reset_active_low != low:
+                raise ValueError(
+                    f"agent '{a.name}' comes from a VIP that takes '{bench}' as active "
+                    f"{'low' if not low else 'high'}, and in this bench it is active "
+                    f"{'low' if low else 'high'}: the VIP's driver and monitor would "
+                    f"run while the DUT is in reset. A VIP and its consumer must agree "
+                    f"on the reset's level: give this bench's reset `active_low: "
+                    f"{str(not low).lower()}`, or generate the VIP with `reset: "
+                    f"{{external: true, active_low: {str(low).lower()}}}`."
                 )
 
     def _interface_reset(self, agent: AgentConfig) -> str | None:

@@ -218,9 +218,8 @@ def test_a_vip_agent_keeps_its_names_in_a_prefixed_block(tmp_path):
 
 
 def test_what_a_block_says_about_its_vip_agent_still_names_it(tmp_path):
-    rich = "{agent: io, coverpoints: [{field: v}]}"
-    cfg = _load(tmp_path, FORCED, _vip(tmp_path, rich)).subenv_configs["u0"]
-    assert [m.agent for m in cfg.coverage_models] == ["io"]
+    cfg = _load(tmp_path, FORCED, _vip(tmp_path)).subenv_configs["u0"]
+    assert cfg.analysis.coverage == ["u0_ag", "io"]
     sel = cfg.tests[0].sequence
     assert (sel.agent, sel.name) == ("io", "burst")
 
