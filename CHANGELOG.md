@@ -2,27 +2,28 @@
 
 ## Unreleased
 
-- **With `seq_item_style: field_macros`, a scoreboard compares what the DUT answered.**
-  The outputs were registered with `UVM_NOCOMPARE` and the inputs without it, so of the
-  ports `compare()` looked at what was driven, which the model copies: a vector passed
-  whatever the DUT put on its outputs. The outputs are compared now, as the `manual`
-  style's `do_compare()` does, and the inputs are not; `fields:` are compared as they
-  were. **Look at this before you generate such a bench again**: a mismatch it reports
-  now was there before.
+- **A bench with `seq_item_style: field_macros` compiles with Xcelium, and compares what
+  the DUT answered.** The macros stood above the fields they name, which Xcelium refuses
+  (`*E,UNDIDN`); they are below the fields now. Where a tool did accept the old order, no
+  output was compared: the outputs were registered with `UVM_NOCOMPARE` and the inputs
+  without it, and the model copies the inputs. The outputs are compared now, as the
+  `manual` style's `do_compare()` does, and the inputs are not; `fields:` are compared as
+  they were. **If you have such a bench running, look at this before you generate it
+  again**: a mismatch it reports now was there before.
 - **An `enum:` or `type:` field holds the bits that were on the line, also when they are
   no value of the type.** The driver holds its lines at all ones until its first item;
   with `enum: {A: 0, B: 1}` on two bits that is no named value, the monitor's `$cast`
-  failed without a word, and the field stayed X. The model predicted from X while the
-  DUT had seen 3: a false mismatch on the first vector, in any bench whose monitor
-  samples before the first item (no `emit_when:`). The monitor uses a static cast now,
-  and a value without a name is printed as bits. (One exception: a `type:` without its
-  package that is called like a variable of the monitor: `t`, `tr`, `vif`, `cfg`, `ap`.)
-  A covered `enum` probe counted the
-  state BEFORE an unnamed one again; it counts nothing there now. Three shapes that
-  did not compile are generated: an `enum:` or `type:` port as a responder's
-  `request_ready` or as an agent-driven reset, and, with `reference_model: {language:
-  c}`, an output whose `type:` is more than a name (`logic signed [1:0]`). An output
-  named `t` or `extr` compiles with a C model too.
+  failed without a word, and the field stayed X. The model predicted from X while the DUT
+  had seen 3: a false mismatch on the first vector, in any bench whose monitor samples
+  before the first item (no `emit_when:`). The monitor uses a static cast now, and a value
+  without a name is printed as bits. (One exception: a `type:` without its package that is
+  called like a variable of the monitor: `t`, `tr`, `vif`, `cfg`, `ap`.) A covered `enum`
+  probe counted the state BEFORE an unnamed one again; it counts nothing there now. An
+  `enum:` or `type:` port as a responder's `request_ready` or as an agent-driven reset is
+  assigned with a cast (Xcelium took it without one, slang did not). With
+  `reference_model: {language: c}`, an output whose `type:` is more than a name (`logic
+  signed [1:0]`) did not compile. An output named `t` or `extr` compiles with a C model
+  too.
 - **A probe with `struct:` and `coverage: true` is generated.** It ended in a Python
   traceback. The probe monitor declares the struct (nested structs and enums included)
   and has a coverpoint per member, `cp_<probe>_<member>`; an enum member has a bin per
@@ -34,9 +35,10 @@
   none), an enum value or a typedef named like a member of the probe monitor, and a
   covered probe in a `kind: selftest`, whose top has no probe interface to give it.
 - **An output named `eq` is compared.** `do_compare()` has a local variable of that name,
-  and compared the local: a wrong value of the DUT passed. A port named `s` printed the
-  message built so far, and `rhs` or `comparer` did not compile. All four are read as
-  `this.<name>` now.
+  and compared the local: a right value of the DUT was reported as a mismatch (all 42
+  vectors of a bench with 8 bits), and with one bit a wrong value could pass. A port
+  named `s` printed the message built so far, and `rhs` or `comparer` did not compile.
+  All four are read as `this.<name>` now.
 - **A coverage bin or a transition state from 2^31 up is sized** (`32'd2147483648`). Such
   a number does not fit the 32 signed bits tools give an unsized one, and the bin of an
   address range like `[2147483648, 4294967295]` held negative values.
@@ -48,7 +50,8 @@
   in the DUT's stub; a line break in `project.name` or `project.author`. A register
   model whose `bus_agent` has `replicas` is refused: it needs one sequencer.
 - **Two names that become one in an ordinary bench are refused, with both owners named**,
-  as 1.12.0 does for a composition. Each generated and did not compile:
+  as 1.12.0 does for a composition. Each generated and did not compile (one does with
+  Xcelium and not with slang: a scoreboard `<agent>_cfg` with `layout: packaged`):
   - a scoreboard `<agent>_agnt`, `env_cfg` or `vsqr`, an agent `env`, an interface `dut`;
   - a library or virtual sequence named like a member of the test that starts it (`seq`,
     `e`, `env_cfg`; in a composition too), or a library sequence named like a handle of a

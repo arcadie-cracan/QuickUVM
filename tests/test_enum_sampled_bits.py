@@ -96,7 +96,9 @@ def test_a_struct_and_a_plain_port_are_copied_as_before():
 def test_an_unnamed_value_is_printed_by_its_bits(tmp_path):
     item = _gen(tmp_path, {"inputs": [D], "outputs": [Q]})("ag_item.svh")
     for f in "d", "q":
-        assert f'{f}.name() != "" ? {f}.name() : $sformatf("%b", {f})' in item
+        assert f'{f}.name() != "" ? {f}.name() : $sformatf("%b", {f})' in " ".join(
+            item.split()
+        )
 
 
 def test_a_responders_enum_ready_is_cast_both_times(tmp_path):

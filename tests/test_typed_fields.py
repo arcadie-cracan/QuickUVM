@@ -353,4 +353,4 @@ def test_enum_coverpoint_uses_auto_bins(tmp_path):
 def test_enum_printed_by_name(tmp_path):
     agent = _ag([PortConfig(name="op", width=4, enum=OPS)])
     txt = _trans(tmp_path, agent)
-    assert 'op=%s  ", op.name() != "" ? op.name() : ' in txt
+    assert 'op=%s ", op.name() != "" ? op.name() : ' in " ".join(txt.split())

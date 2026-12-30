@@ -281,6 +281,10 @@ def test_field_macros_compare_the_payload_of_a_response(tmp_path):
     cfg["agents"].append({**b, "seq_item_style": "field_macros", "fields": fields})
     cfg["analysis"] = {"scoreboards": [{"name": "s", "source": "a", "monitor": "b"}]}
     item = _gen(tmp_path, cfg)("b_item.svh")
+    # Xcelium refuses a macro that names a field declared below it
+    macros = item.index("utils_begin(")
+    for field in ("logic r;", "bit y;", "payload[$];", "note[$];"):
+        assert item.index(f" {field}") < macros, field
     assert "`uvm_field_queue_int(payload, UVM_ALL_ON)" in item
     assert "`uvm_field_queue_int(note, UVM_ALL_ON | UVM_NOCOMPARE)" in item
     assert "`uvm_field_int(r, UVM_ALL_ON)" in item

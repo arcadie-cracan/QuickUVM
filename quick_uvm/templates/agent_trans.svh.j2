@@ -40,38 +40,7 @@ typedef struct packed {
 {% endif %}
 {% endfor %}
 class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
-{% if agent.seq_item_style == 'field_macros' %}
-  // Field macro style. The macros write compare(), so the flags say what a scoreboard
-  // compares: the outputs (what the DUT answered) and the `fields:`, not the inputs,
-  // which were driven and which the model copies.
-  `uvm_object_{{ 'param_' if agent.parameters else '' }}utils_begin({{ agent.sequence_item }}{{ agent.param_args }})
-{% for port in agent.output_ports %}
-{% if port.enum %}
-    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON)
-{% else %}
-    `uvm_field_int({{ port.name }}, UVM_ALL_ON)
-{% endif %}
-{% endfor %}
-{% for port in agent.input_ports %}
-{% if port.enum %}
-    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
-{% else %}
-    `uvm_field_int({{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
-{% endif %}
-{% endfor %}
-{% for port in agent.inout_ports %}
-    // inout: what we drive, whether we drive, and the RESOLVED line we sample back.
-    // <n>_o / <n>_oe are what WE drove -> NOCOMPARE (comparing them proves nothing).
-    // <n> is the RESOLVED line -> it IS the observable, so it must be compared.
-    `uvm_field_int({{ port.name }}_o,  UVM_ALL_ON | UVM_NOCOMPARE)
-    `uvm_field_int({{ port.name }}_oe, UVM_ALL_ON | UVM_NOCOMPARE)
-    `uvm_field_int({{ port.name }},    UVM_ALL_ON)
-{% endfor %}
-{% for fld in agent.fields %}
-    `uvm_field_{{ 'queue' if fld.kind == 'queue' else 'array' }}_int({{ fld.name }}, UVM_ALL_ON{% if not fld.randomize %} | UVM_NOCOMPARE{% endif %})
-{% endfor %}
-  `uvm_object_utils_end
-{% else %}
+{% if agent.seq_item_style != 'field_macros' %}
   `uvm_object_{{ 'param_' if agent.parameters else '' }}utils({{ agent.sequence_item }}{{ agent.param_args }})
 {% endif %}
 
@@ -124,6 +93,40 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% set _rand = "rand " if fld.randomize else "" %}
   {{ _rand }}{{ fld.sv_element_type }} {{ fld.name }}{{ fld.sv_decl_suffix }};
 {% endfor %}
+{% endif %}
+{% if agent.seq_item_style == 'field_macros' %}
+
+  // Field macro style, below the fields: a tool may refuse a macro that names a field
+  // declared further down. The macros write compare(), so the flags say what a scoreboard
+  // compares: the outputs (what the DUT answered) and the `fields:`, not the inputs,
+  // which were driven and which the model copies.
+  `uvm_object_{{ 'param_' if agent.parameters else '' }}utils_begin({{ agent.sequence_item }}{{ agent.param_args }})
+{% for port in agent.output_ports %}
+{% if port.enum %}
+    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON)
+{% else %}
+    `uvm_field_int({{ port.name }}, UVM_ALL_ON)
+{% endif %}
+{% endfor %}
+{% for port in agent.input_ports %}
+{% if port.enum %}
+    `uvm_field_enum({{ port.name }}_e, {{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
+{% else %}
+    `uvm_field_int({{ port.name }}, UVM_ALL_ON | UVM_NOCOMPARE)
+{% endif %}
+{% endfor %}
+{% for port in agent.inout_ports %}
+    // inout: what we drive, whether we drive, and the RESOLVED line we sample back.
+    // <n>_o / <n>_oe are what WE drove -> NOCOMPARE (comparing them proves nothing).
+    // <n> is the RESOLVED line -> it IS the observable, so it must be compared.
+    `uvm_field_int({{ port.name }}_o,  UVM_ALL_ON | UVM_NOCOMPARE)
+    `uvm_field_int({{ port.name }}_oe, UVM_ALL_ON | UVM_NOCOMPARE)
+    `uvm_field_int({{ port.name }},    UVM_ALL_ON)
+{% endfor %}
+{% for fld in agent.fields %}
+    `uvm_field_{{ 'queue' if fld.kind == 'queue' else 'array' }}_int({{ fld.name }}, UVM_ALL_ON{% if not fld.randomize %} | UVM_NOCOMPARE{% endif %})
+{% endfor %}
+  `uvm_object_utils_end
 {% endif %}
 {% set constrained = (agent.input_ports + agent.inout_ports) | selectattr('randomize') | selectattr('constraint') | list %}
 {% if constrained %}
@@ -225,7 +228,8 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
     string s = "";
 {% for port in agent.input_ports %}
 {% if port.enum %}
-    s = {s, $sformatf("{{ port.name }}=%s  ", {{ m(port.name) }}.name() != "" ? {{ m(port.name) }}.name() : $sformatf("%b", {{ m(port.name) }}))};
+    s = {s, $sformatf("{{ port.name }}=%s  ", {{ m(port.name) }}.name() != ""
+        ? {{ m(port.name) }}.name() : $sformatf("%b", {{ m(port.name) }}))};
 {% elif port.bit_width <= 4 %}
     s = {s, $sformatf("{{ port.name }}=%b  ", {{ m(port.name) }})};
 {% else %}
@@ -247,7 +251,8 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% endfor %}
 {% for port in agent.output_ports %}
 {% if port.enum %}
-    s = {s, $sformatf("{{ port.name }}=%s  ", {{ m(port.name) }}.name() != "" ? {{ m(port.name) }}.name() : $sformatf("%b", {{ m(port.name) }}))};
+    s = {s, $sformatf("{{ port.name }}=%s  ", {{ m(port.name) }}.name() != ""
+        ? {{ m(port.name) }}.name() : $sformatf("%b", {{ m(port.name) }}))};
 {% elif port.bit_width <= 4 %}
     s = {s, $sformatf("{{ port.name }}=%b  ", {{ m(port.name) }})};
 {% else %}
