@@ -18,6 +18,7 @@ import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
+from .config_file import ConfigFileError, read_config_file
 from .merger import (
     MergeError,
     extract_user_sections,
@@ -301,6 +302,8 @@ def is_users_design(path: Path) -> bool:
 _HEADER_FILE = re.compile(r"\bThis File: +(\S+)[ \t]*$", re.MULTILINE)
 _HEADER_PROJECT = re.compile(r"\bProject: +(.*?)[ \t]*$", re.MULTILINE)
 _HEADER_SUFFIXES = {".sv", ".svh", ".c"}
+# The files whose header says their name without the `<dut>_` it begins with.
+_SHORT_HEADERS = {"tb_pkg.sv", "reg_test.svh"}
 
 # The one generated body that names its agent: elsewhere the same section holds the
 # same text whatever the agent, and one file's record tells another's.
@@ -325,9 +328,13 @@ def _is_filled(section: str) -> bool:
     return section in _FILLED_SECTIONS or section.startswith("reset_generator")
 
 
-# The filelists that compile nothing by themselves, by a section each has: an agent's
-# `<agent>_pkg.f` and a flat bench's `pkg.f`.
-_PART_OF_A_LIST = ("custom agent_pkg_extra_files", "custom extra_pkg_files")
+# The filelists that compile nothing by themselves: those of the packages. What a tool
+# is given is `run.f`, or a list of the user's, and that one names them.
+_PACKAGE_LIST = re.compile(r"(?:\w+_)?pkg\.f")
+_PACKAGE_LIST_SECTION = re.compile(
+    r"custom (?:(?:agent|env|test)_pkg_extra_files|extra_pkg_files) begin"
+)
+_TEST_LIST = "_test_pkg.f"  # `<dut>_test_pkg.f`: the first one of a packaged bench
 
 
 def _header(text: str) -> tuple[str, str] | None:
@@ -335,6 +342,12 @@ def _header(text: str) -> tuple[str, str] | None:
     top = "\n".join(text.split("\n", 12)[:12])
     name, project = _HEADER_FILE.search(top), _HEADER_PROJECT.search(top)
     return (name.group(1), project.group(1)) if name and project else None
+
+
+def _is_name_of(said: str, name: str) -> bool:
+    """Whether the name *said* in a header is that of the file: one under another name
+    is a copy the user made."""
+    return said == name or (said in _SHORT_HEADERS and name.endswith(f"_{said}"))
 
 
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
@@ -1941,9 +1954,11 @@ class Generator:
         `include`s: another bench's, or a VIP's that was generated into this folder.
 
         A file of this configuration (*produced*) is asked only what the user wrote in
-        its sections: the rest is about to be, or has just been, written anew. And an
-        agent's own filelist (`_PART_OF_A_LIST`) counts where another list or a manifest
-        names it. Alone, it is as much left behind as the agent's other files.
+        its sections: the rest is about to be, or has just been, written anew. And the
+        filelist of a package (`_PACKAGE_LIST`) counts where another list or a manifest
+        names it. Alone, it is as much left behind as the files it names: a DUT renamed
+        leaves `<dut>_test_pkg.f`, which names all the others. That one counts too where
+        the bench still has its configuration, next to this one (`_is_configured`).
         """
         folder = output_dir.resolve()
         there = {p.name: p for p in here}
@@ -1964,8 +1979,13 @@ class Generator:
 
         for path in here:
             if path.suffix == ".f":
-                text = text_of(path.name)
-                if not any(mark in text for mark in _PART_OF_A_LIST):
+                if (
+                    not _PACKAGE_LIST.fullmatch(path.name)
+                    or not _PACKAGE_LIST_SECTION.search(text_of(path.name))
+                    or path.name.endswith(_TEST_LIST)
+                    and path.name not in produced
+                    and self._is_configured(path.name.removesuffix(_TEST_LIST))
+                ):
                     todo.append(path.name)
             elif path.suffix == ".qvip" and path.name not in produced:
                 todo += re.findall(r"^ +filelist: *(\S+)", text_of(path.name), re.M)
@@ -1987,6 +2007,26 @@ class Generator:
                     used.add(one)
                     todo.append(one)
         return used
+
+    def _is_configured(self, dut: str) -> bool:
+        """Whether another configuration of the project, in the folder of this one, is
+        the bench of `dut`: two benches generated into one folder, not one renamed."""
+        own = self.config.source_path
+        if own is None:
+            return False
+        projects = self._project_names()
+        for path in sorted(own.parent.glob("*.y*ml")):
+            try:
+                if path.samefile(own) or dut.encode() not in path.read_bytes():
+                    continue
+                data = read_config_file(path).data
+            except (OSError, ConfigFileError):
+                continue
+            match data:
+                case {"dut": {"name": str(name)}, "project": {"name": str(project)}}:
+                    if name == dut and project.strip() in projects:
+                        return True
+        return False
 
     def leftover_files(
         self,
@@ -2030,7 +2070,11 @@ class Generator:
             except OSError:
                 continue
             header = _header(text)
-            if header is None or header[0] != path.name or header[1] not in projects:
+            if (
+                header is None
+                or header[1] not in projects
+                or not _is_name_of(header[0], path.name)
+            ):
                 continue
             recorded = path.name in (record or {})
             mine = [
