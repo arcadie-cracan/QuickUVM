@@ -451,6 +451,8 @@ class Generator:
         # emitted RELATIVE to it (Cadence -F). None for list/status/dry-run without
         # an -o → the absolute path from the manifest is used as-is.
         self._output_dir: Path | None = None
+        # Set for the generator of a composed block (`_of_block`).
+        self._composed = False
         # What the last generate_all did with GENERATED section bodies, for the
         # caller to report: (kind, path, section), kind = refreshed | stale |
         # dropped (merger.MergeResult) — and the bodies (path, section) kept in
@@ -482,6 +484,8 @@ class Generator:
             "sb_out_agent": out_agent,
             # M1 — the reference model excludes the SOURCE agent's agent-driven reset.
             "sb_in_reset": cfg.agent_driven_reset(in_agent),
+            # does the source agent's monitor start only after a reset?
+            "sb_in_waits": cfg.agent_reset(in_agent) is not None,
             "sb_two_stream": sb.monitor is not None,
             "sb_match": sb.match,
             "sb_match_key": sb.match_key,
@@ -515,6 +519,7 @@ class Generator:
             "sb_in_agent": iv.agent,
             "sb_out_agent": iv.agent,
             "sb_in_reset": cfg.agent_driven_reset(iv.agent),
+            "sb_in_waits": cfg.agent_reset(iv.agent) is not None,
             "sb_two_stream": False,
             "sb_match": "in_order",
             "sb_match_key": None,
@@ -751,6 +756,7 @@ class Generator:
         base_ctx["sb_out_agent"] = sb_out_agent
         # M1 — the reference model excludes the source agent's agent-driven reset input.
         base_ctx["sb_in_reset"] = cfg.agent_driven_reset(sb_in_agent)
+        base_ctx["sb_in_waits"] = cfg.agent_reset(sb_in_agent) is not None
         base_ctx["sb_two_stream"] = two_stream_sb is not None
         base_ctx["sb_match"] = two_stream_sb.match if two_stream_sb else "in_order"
         base_ctx["sb_match_key"] = two_stream_sb.match_key if two_stream_sb else None
@@ -1098,6 +1104,18 @@ class Generator:
 
         return specs
 
+    def _stream_compared(self, agent: AgentConfig) -> bool:
+        """Whether a scoreboard may compare what this agent's monitor publishes, item by
+        item. True unless it is known that none does: a VIP and a composed block do not
+        know who uses them, and a scoreboard of a composition can sit a level higher."""
+        cfg = self.config
+        if cfg.is_vip or cfg.subenvs or cfg.instance_views or self._composed:
+            return True
+        if cfg.implicit_analysis_wired:
+            return agent.name == cfg.agents[0].name
+        boards = cfg.analysis.scoreboards if cfg.analysis else []
+        return any(agent.name in (sb.source, sb.monitor) for sb in boards)
+
     def _agent_source_specs(self, agent: AgentConfig, base_ctx: dict) -> list[FileSpec]:
         """The interface + TB-component source of ONE agent (the reusable VIP body).
         Shared by the ordinary bench path and the F2' VIP-only path, so an agent's files
@@ -1112,6 +1130,7 @@ class Generator:
             # the agent templates render byte-identical.
             "agent_clock": cfg.agent_clock(agent),
             "agent_reset": cfg.agent_reset(agent),
+            "stream_compared": self._stream_compared(agent),
             "agent_clock_period_ts": cfg.agent_clock_period_ts(agent),
             # a VIP is generated before the bench that uses it, which may have a
             # register model although this file has none
@@ -1333,6 +1352,7 @@ class Generator:
                 # subenv tops are combinational (leaf resets are external/top-driven),
                 # so the cross-block reference model has no agent-driven reset.
                 "sb_in_reset": None,
+                "sb_in_waits": cfg.agent_reset(sagent) is not None,
                 "sb_two_stream": True,
                 "sb_match": "in_order",
                 "sb_match_key": None,
@@ -1374,6 +1394,7 @@ class Generator:
         a VIP's filelist is chained relative to that folder there too."""
         gen = Generator(cfg)
         gen._output_dir = self._output_dir
+        gen._composed = True
         return gen
 
     def _prefix_note(self, output: str) -> str:

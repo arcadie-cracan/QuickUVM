@@ -52,14 +52,23 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
 {% endif %}
 {# No responder primes, whatever its `respond:`: the DUT starts the first transfer, and it
    does so on this very clock. A monitor that waits here never sees that transfer.
-   Nor does a passive agent on a clock the DUT drives, when it samples no input: such a
-   clock is typically gated, so the edge spent here is the first bit of the first frame,
-   and with no input there is no pair to align. (With inputs it does prime: the output at
-   the first edge answers no input it has seen.) #}
-{% set watches_dut_clock = agent_clock and agent_clock.observed and not agent.active %}
-{% if watches_dut_clock and not agent.is_responder and not agent.input_ports %}
+   A passive agent on a clock the DUT drives, with no input, is the open case. Such a
+   clock can be gated (an SPI sck: its first edge is the first bit of a frame) or run from
+   the start (a forwarded clock: the value on its first edge answers no request, and a
+   scoreboard that pairs this stream with another one is an item off for the whole run).
+   The configuration does not say which. So the edge is kept only where one item more does
+   no harm: `emit_when:` drops the idle ones, or nothing compares the stream. (With inputs
+   it always primes: the output at the first edge answers no input it has seen.) #}
+{% set watches_dut_clock = agent_clock and agent_clock.observed and not agent.active
+   and not agent.input_ports and not agent.is_responder %}
+{% if watches_dut_clock and (agent.emit_when or not stream_compared) %}
     // No clock is skipped here: the DUT drives this clock, and its first edge can be the
     // first bit of a frame.
+{% elif watches_dut_clock %}
+    // The first edge is skipped: the DUT drives this clock, and if it runs from the start,
+    // the value on that edge answers no request. If the clock is gated and the first edge
+    // counts, set `emit_when: <a valid output>` on this agent: no edge is skipped then.
+    @vif.cb1;
 {% elif not agent.is_responder %}
     // Portability: prime one clock before the first pairing, so the DUT has produced a
     // valid first output. A simulator that schedules the driver's first drive AFTER the
@@ -131,7 +140,16 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
     // Assumption: sample_dut() is already sync-ed to posedge clk
     // Sample DUT inputs now (on posedge clk)
-{% if not agent.active and agent.input_ports %}
+{# A PASSIVE agent whose item has an output too: both halves belong to one edge each, so
+   the input is the value from BEFORE its edge. With inputs only there is no pair, and the
+   raw read stays: a line a register moves on this edge is read with its new value, the
+   one the DUT takes at the next edge, where the item is published. A read through the
+   clocking block at this edge publishes it a clock late (an out-of-order scoreboard gets
+   the answer first); one at the next edge loses the first item of a line that moves
+   later in the cycle, behind another block's combinational path. #}
+{% set through_cb1 = not agent.active and agent.input_ports
+   and (agent.output_ports or agent.inout_ports) %}
+{% if through_cb1 %}
     // Through the clocking block: this agent is PASSIVE, so other logic drives these
     // lines, and it may do so on this very edge (another block's register). The value
     // the DUT takes is the one from BEFORE the edge.
@@ -139,7 +157,7 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     //---------------------------------------------
 {# our own driver changes its lines some time after the edge, so an ACTIVE agent reads the
    same value either way (and its clocking block has them as outputs) #}
-{% set at_edge = "vif." if agent.active else "vif.cb1." %}
+{% set at_edge = "vif.cb1." if through_cb1 else "vif." %}
 {% for port in agent.input_ports %}
     {{ port.sampled("t." ~ port.name, at_edge ~ port.name) }}
 {% endfor %}

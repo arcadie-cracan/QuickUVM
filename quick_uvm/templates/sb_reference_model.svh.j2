@@ -110,14 +110,20 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
   // A line outside the marked sections is written over by the next generation.
 
   // THE MODEL IS NOT WRITTEN. `extr` is a new item, not a copy of what was observed: its
+{% if sb_out_agent.output_ports | selectattr("type") | list %}
+  // outputs are X until they are assigned (0 where the `type:` has no X, like int or
+  // byte: a DUT that answers 0 then passes against an output you forgot). The stub stops
+  // the test until you replace it. Delete this line as you write the model.
+{% else %}
   // outputs are X until they are assigned, so no compare would say anything about the
   // DUT. The stub stops the test until you replace it. Delete this line as you write the
   // model.
+{% endif %}
   // (If this DUT genuinely needs no data-path scoreboard, set `analysis.scoreboards: []`
   // rather than leaving the seam empty — see examples/fifo.)
   `uvm_fatal("UNFILLED_PREDICTOR",
              {"the `prediction_logic` seam is still the generated stub, so nothing is ",
-              "predicted: the outputs of `extr` are X. Model the DUT here, or set ",
+              "predicted: no output of `extr` is assigned. Model the DUT here, or set ",
               "`analysis.scoreboards: []` if it needs no data-path scoreboard."})
   // pragma quickuvm custom prediction_logic end
 
@@ -136,8 +142,9 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
 
   // pragma quickuvm custom prediction_logic begin
   // TODO: Replace this stub with the actual DUT prediction.
-{# The item has a reset field only when its agent drives the reset (`sb_in_reset`); with
-   any other reset the monitor starts after it, and the model never sees it. #}
+{# The item has a reset field only when its agent drives the reset (`sb_in_reset`). With a
+   reset of the top the monitor starts after it (`sb_in_waits`). With the reset on another
+   agent it does not wait, and the item does not show it. #}
 {% set _rname = sb_in_reset.name if sb_in_reset else "" %}
 {% set _ins = sb_in_agent.input_ports | rejectattr("name", "equalto", _rname) | list %}
 {% if _ins and sb_in_agent.output_ports %}
@@ -154,8 +161,28 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
 {% endfor %}
 {% if sb_in_reset %}
   // end
-{% elif dut.reset and not dut.combinational %}
+{% elif sb_in_waits and not dut.combinational %}
   // (`extr` has no reset field: no item is sampled before the reset is over.)
+{% elif dut.reset and not dut.combinational %}
+  //
+  // THE RESET IS A PORT OF ANOTHER AGENT, and `extr` does not show it. Items are sampled
+  // while it is asserted too, and the DUT answers those with its reset values: this model
+  // does not know which they are. To keep them away from it, use one of these:
+  // - let the testbench top drive the reset: `reset: {external: true}`, and no agent with
+  //   that port. The monitor of `{{ sb_in_agent.name }}` then starts after the reset;
+  // - set `emit_when:` on `{{ sb_in_agent.name }}` to an output that is 0 in reset.
+{% endif %}
+{% if not sb_in_agent.is_responder and not dut.combinational %}
+{% set _in = _ins[0] %}
+  //
+  // THE INPUTS AND THE OUTPUTS OF ONE ITEM ARE ONE CLOCK APART: the DUT takes the inputs
+  // at one edge and shows the outputs at the next. So `valid && ready` of one item, when
+  // one of the two is an input and the other an output, is NOT the handshake. To have a
+  // whole item at one edge, read every input again in the monitor's section
+  // `sample_dut_additional`:
+  //   {{ _in.sampled("t." ~ _in.name, ("vif." if sb_in_agent.active else "vif.cb1.") ~ _in.name) }}
+  // `valid && ready` is the handshake then, and an output of a register answers the inputs
+  // of the item BEFORE.
 {% endif %}
 {% else %}
   //   extr.<output> = <what the DUT should have answered>;

@@ -44,6 +44,8 @@ def _model(tmp_path, **cfg):
     return (tmp_path / "d_reference_model.svh").read_text()
 
 
+_LOGIC = "prediction_logic"
+
 # ---- the single-stream predictor -------------------------------------------------------
 
 
@@ -57,6 +59,24 @@ def test_the_example_tests_the_reset_only_where_the_item_has_it(tmp_path):
     assert "extr.rst_n" not in sv
     assert "extr.y = extr.x;" in sv
     assert "no reset field" in sv
+
+
+def test_a_reset_on_another_agent_is_not_said_to_be_over(tmp_path):
+    """The source's monitor waits for no reset then: it samples items during it too."""
+    ctl = _agent("c", inputs=("rst_n", "en"), outputs=())
+    boards = {"scoreboards": [{"name": "sb", "source": "a"}]}
+    cfg = {"analysis": boards, "reset": {}}
+    sv = _section(_model(tmp_path / "o", agents=[ctl, _agent()], **cfg), _LOGIC)
+    assert "wait (vif." not in (tmp_path / "o/a_monitor.svh").read_text()
+    assert "no item is sampled before" not in sv
+    assert "THE RESET IS A PORT OF ANOTHER AGENT" in sv
+    # and what it offers is true: with the reset of the top, the monitor waits for it
+    assert "`reset: {external: true}`" in sv
+    ctl = _agent("c", inputs=("en",), outputs=())
+    cfg["reset"] = {"external": True}
+    sv = _section(_model(tmp_path / "t", agents=[ctl, _agent()], **cfg), _LOGIC)
+    assert "wait (vif.rst_n" in (tmp_path / "t/a_monitor.svh").read_text()
+    assert "no item is sampled before" in sv and "ANOTHER AGENT" not in sv
 
 
 def test_a_dut_without_a_reset_gets_an_example_too(tmp_path):
@@ -150,6 +170,43 @@ def test_it_says_so_only_where_an_item_has_the_two_halves(tmp_path):
     assert _APART not in split
     comb = {"name": "d", "combinational": True, "reset": ""}
     assert _APART not in _two(tmp_path / "comb", dut=comb, reset={})
+
+
+def test_the_single_stream_stub_says_it_too(tmp_path):
+    driven = _agent(inputs=("rst_n", "x"))
+    sv = _section(_model(tmp_path / "a", agents=[driven], reset={}), _LOGIC)
+    assert _APART in sv and "t.x = vif.x;" in sv  # not the reset, which is an input too
+    watched = _agent(active=False)
+    sv = _section(_model(tmp_path / "p", agents=[watched]), _LOGIC)
+    assert _APART in sv and "t.x = vif.cb1.x;" in sv
+    comb = {"name": "d", "combinational": True, "reset": ""}
+    assert _APART not in _model(tmp_path / "c", agents=[_agent()], dut=comb, reset={})
+    boards = {"scoreboards": [{"name": "sb", "source": "b"}]}
+    only_out = _agent("b", inputs=(), outputs=("z",), active=False)
+    sv = _model(tmp_path / "o", agents=[_agent(), only_out], analysis=boards)
+    assert _APART not in sv
+
+
+def test_the_inputs_read_again_survive_a_regeneration(tmp_path):
+    cfg = {"agents": [_agent(active=False)]}
+    _gen(tmp_path, **cfg)
+    path = tmp_path / "a_monitor.svh"
+    mark = "    // pragma quickuvm custom sample_dut_additional end"
+    mine = "    t.x = vif.cb1.x;\n"
+    text = path.read_text()
+    assert text.count(mark) == 1 and text.index("t.y = vif.cb1.y") < text.index(mark)
+    path.write_text(text.replace(mark, mine + mark))
+    _gen(tmp_path, **cfg)
+    assert mine + mark in path.read_text()
+
+
+def test_an_output_without_an_x_is_not_said_to_be_x(tmp_path):
+    out = _agent("b", inputs=("r",))
+    out["ports"]["outputs"] = [{"name": "z", "width": 32, "type": "int"}]
+    sv = _two(tmp_path / "int", b=out)
+    assert "0 where the `type:` has no X" in sv
+    assert "are X. Model" not in sv
+    assert "has no X" not in _two(tmp_path / "logic")
 
 
 def test_the_monitor_says_that_the_two_halves_are_a_clock_apart(tmp_path):
