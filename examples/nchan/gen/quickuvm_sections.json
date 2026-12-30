@@ -14,13 +14,13 @@
       "dut_logic": "d99207688d7270d5"
     },
     "nchan_ch_0_reference_model.svh": {
-      "prediction_logic": "bfd5d67a6bc349a2"
+      "prediction_logic": "6cccf7735639e77d"
     },
     "nchan_ch_1_reference_model.svh": {
-      "prediction_logic": "f74ee299c3a86c01"
+      "prediction_logic": "5916878c3ca03892"
     },
     "nchan_ch_2_reference_model.svh": {
-      "prediction_logic": "2c0f73afa31feb10"
+      "prediction_logic": "567744deb29c78b4"
     },
     "tb_top.sv": {
       "dut_connections": "794a1b996f1a352b",

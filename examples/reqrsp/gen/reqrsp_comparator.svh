@@ -111,9 +111,13 @@ class reqrsp_comparator extends uvm_component;
   // window may still have been answered: that one stays the SB_LEFTOVER warning.)
   function void check_overdue();
     int overdue;
+    realtime first;   // the pool is walked by key: the one expected first is kept
     foreach (exp_age[k])
       while (exp_age[k].size() != 0 && ($realtime - exp_age[k][0]) > MaxLatency) begin
-        if (overdue == 0) exp_tr = exp_pool[k][0];
+        if (overdue == 0 || exp_age[k][0] < first) begin
+          first  = exp_age[k][0];
+          exp_tr = exp_pool[k][0];
+        end
         void'(exp_age[k].pop_front());
         void'(exp_pool[k].pop_front());
         overdue++;

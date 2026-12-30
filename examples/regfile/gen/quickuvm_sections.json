@@ -21,7 +21,7 @@
       "dut_logic": "cce11b10a9dcde83"
     },
     "regfile_reference_model.svh": {
-      "prediction_logic": "05a530ed5a8d85f2"
+      "prediction_logic": "c4f56c9f3f7adcdb"
     },
     "tb_top.sv": {
       "dut_connections": "c2e50d64229fe1fa",

@@ -29,6 +29,15 @@ function ahb_seq_item ahb_regs_predictor::predict(ahb_seq_item t);
   //   extr.HRESP = extr.HADDR;
   // (`extr` has no reset field: no item is sampled before the reset is over.)
   //
+  // THE INPUTS AND THE OUTPUTS OF ONE ITEM ARE ONE CLOCK APART: the DUT takes the inputs
+  // at one edge and shows the outputs at the next. So `valid && ready` of one item, when
+  // one of the two is an input and the other an output, is NOT the handshake. To have a
+  // whole item at one edge, read every input again in the monitor's section
+  // `sample_dut_additional`:
+  //   t.HADDR = vif.HADDR;
+  // `valid && ready` is the handshake then, and an output of a register answers the inputs
+  // of the item BEFORE.
+  //
   // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
   // `class_item_additional` (ahb_regs_predictor.svh), or here, in a block:
   //   begin

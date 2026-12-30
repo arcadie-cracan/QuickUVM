@@ -23,7 +23,7 @@
       "prediction_logic": "f7d7733f526d32f6"
     },
     "pipe_chk_reference_model.svh": {
-      "prediction_logic": "0af2a478645e615d"
+      "prediction_logic": "b8d9c5080c9c1a5e"
     },
     "tb_top.sv": {
       "dut_connections": "6b2a94707d140992"

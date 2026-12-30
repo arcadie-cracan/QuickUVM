@@ -5,10 +5,10 @@
       "clock_generator": "b6eba1b1b9ce60d0"
     },
     "dsoc_l2r_reference_model.svh": {
-      "prediction_logic": "5a0b83b5427db2fa"
+      "prediction_logic": "d4a19bbc0bf04326"
     },
     "dsoc_r2l_reference_model.svh": {
-      "prediction_logic": "5a135c66b947c32a"
+      "prediction_logic": "cff73da4dcf9a72f"
     },
     "left_ka_seq.svh": {
       "class_item_additional": "5e2876487c031dd1"

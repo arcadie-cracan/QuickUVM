@@ -14,10 +14,10 @@
       "dut_logic": "4c1995c0d0a00a89"
     },
     "mxclk_fast_sb_reference_model.svh": {
-      "prediction_logic": "0e070016549603f4"
+      "prediction_logic": "0432160d339dfb05"
     },
     "mxclk_slow_sb_reference_model.svh": {
-      "prediction_logic": "3adf55df6db4243f"
+      "prediction_logic": "f6e2126ad7d37142"
     },
     "slow_item.svh": {
       "convert2string_additional": "354540845be99409"

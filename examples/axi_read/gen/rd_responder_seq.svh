@@ -65,7 +65,7 @@ class rd_responder_seq extends uvm_sequence #(rd_item);
         p_sequencer.request_fifo.get(in_req);
         id_q[int'(in_req.arid)].push_back(in_req);
         outstanding++;
-        p_sequencer.m_accepted++;   // liveness: the sequencer checks accepted == answered
+        p_sequencer.request_accepted(in_req);   // liveness: the sequencer wants an answer to it
       end
       // DRIVE. Answers the backlog; does NOT block on a new request. THIS is the loop the
       // on_request shape could not express.
@@ -99,7 +99,7 @@ class rd_responder_seq extends uvm_sequence #(rd_item);
 
         start_item(rsp);
         finish_item(rsp);
-        p_sequencer.m_answered++;   // liveness: counted once the driver has taken it
+        p_sequencer.request_answered(req);   // liveness: once the driver has taken it
       end
     join
   endtask
