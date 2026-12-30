@@ -55,16 +55,44 @@ _BOMS = (
 )
 
 
-# A UTF-8 character of several bytes. Not one that begins with C9, D6 or DC to DF: in
-# the code page those bytes are É, Ö, Ü, Ý, Þ and ß, a word ends with them, and with a
-# closing quote or a no-break space after it (`É»`) the two bytes are, by accident, a
-# character of an alphabet nobody writes a configuration in.
-_UTF8_CHARACTER = re.compile(
-    rb"[\xc2-\xc8\xca-\xd5\xd7-\xdb][\x80-\xbf]"
-    rb"|\xe0[\xa0-\xbf][\x80-\xbf]"
-    rb"|[\xe1-\xef][\x80-\xbf]{2}"
-    rb"|[\xf0-\xf4][\x80-\xbf]{3}"
-)
+# What stands after a word in the code page: closing quotes, a no-break space, dashes,
+# an ellipsis, a raised sign.
+_AFTER_A_WORD = "…‘’“”–—™›\u00a0ª«®°²³·¹º»".encode("cp1252")
+
+
+def _is_damaged_utf8(raw: bytes) -> bool:
+    """Whether bytes that are not all UTF-8 are a UTF-8 file with a damaged character,
+    rather than a file in the Windows code page.
+
+    A UTF-8 character is, in the code page, an accented letter and signs: `é` is `Ã©`.
+    Nobody writes that, so one is enough. Except where the signs may stand after a word:
+    `« vérifié\u00a0»`, `«È»` and `2 ×\u00a08` hold, by accident, a character of an
+    alphabet that is not the one of the text, and that says nothing. Is it a character
+    of Europe (`Š`, `à`), its neighbours tell: before a letter, or after a small one, it
+    is UTF-8. Alone (`à`), it weighs as much as one damaged byte.
+    """
+    text = raw.decode("utf-8", "surrogateescape")
+    damaged = possible = 0
+    for found in re.finditer(r"[^\x00-\x7f]", text):
+        char, at = found[0], found.start()
+        if "\udc80" <= char <= "\udcff":  # a byte that is no UTF-8
+            damaged += 1
+            continue
+        if char.encode()[1:].strip(_AFTER_A_WORD):
+            return True
+        common = char <= "\u00ff" or "\u0370" <= char <= "\u03ff"  # à, «, µ, λ
+        if not (common or char <= "\u017f" or char in "ȘșȚț"):
+            continue
+        before, after = text[max(at - 1, 0) : at], text[at + 1 : at + 2]
+        if re.fullmatch("[a-z]", before):
+            return True
+        # the bytes of Âş, Ăş and Îş in Romanian's own code page, 1250: `Îşi`, `CĂŞTIG`
+        if char in "ªºΪκ" or (char in "êú" and not re.fullmatch("[a-z]", after)):
+            continue
+        if re.fullmatch("[A-Za-z]", after):
+            return True
+        possible += common
+    return possible >= damaged
 
 
 def _word_at(raw: bytes, at: int, encoding: str) -> str:
@@ -82,9 +110,9 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
     A YAML file is UTF-8, whatever the machine: read with the locale's encoding, as it
     was, the same file gave another author's name on Windows, or none at all. One that
     is not UTF-8 was saved by an editor in the Windows code page. It is read as that,
-    since on Windows it always was, and said, since the code page is a guess. Not where
-    the file has UTF-8 characters too: that is a UTF-8 file with a damaged character,
-    and read in the code page every other accented letter of it would come out wrong.
+    since on Windows it always was, and said, since the code page is a guess. Not a
+    UTF-8 file with a damaged character: read in the code page every other accented
+    letter of it would come out wrong.
     """
     for bom, encoding in _BOMS:
         if raw.startswith(bom):
@@ -102,7 +130,7 @@ def _decode(raw: bytes, path: Path) -> tuple[str, str, bytes, list[str]]:
         return raw.decode("utf-8"), "utf-8", b"", []
     except UnicodeDecodeError as exc:
         bad = exc.start
-    if _UTF8_CHARACTER.search(raw):
+    if _is_damaged_utf8(raw):
         raise _damaged(raw, bad, path)
     line = raw.count(b"\n", 0, bad) + 1
     try:

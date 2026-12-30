@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     ValidationError,
     field_serializer,
     field_validator,
@@ -4104,6 +4105,12 @@ class ProjectConfig(_SchemaModel):
     # Runtime: what reading the files had to say (`config_file.ConfigFile.notes`),
     # this one's and the composed blocks', for the command line to print.
     load_notes: list[str] = Field(default_factory=list, exclude=True, repr=False)
+    # Runtime: the file this configuration was read from (None: built in Python).
+    _source_path: Path | None = PrivateAttr(default=None)
+
+    @property
+    def source_path(self) -> Path | None:
+        return self._source_path
 
     @model_validator(mode="before")
     @classmethod
@@ -7167,6 +7174,7 @@ class ProjectConfig(_SchemaModel):
                 "`layout: packaged` — the referenced VIP is an external package."
             )
         cfg = cls.model_validate(raw)
+        cfg._source_path = path
         for a in cfg.agents:
             if a.name in ref_filelists:
                 a.is_reference = True

@@ -237,6 +237,47 @@ def test_a_damaged_utf8_file_is_not_read_in_the_code_page(tmp_path, bom):
     assert "d.yaml is a UTF-8 file" in first
 
 
+# Text in which, by accident, two or three bytes of the code page are a UTF-8 character:
+# a no-break space or a closing quote after an accented letter or a `×`.
+CODE_PAGE = [
+    ("cp1252", "« vérifié\u00a0» par l'équipe"),
+    ("cp1252", "«\u00a0À\u00a0faire\u00a0»\u00a0: DÉJÀ… l’œuvre"),
+    ("cp1252", "2\u00a0×\u00a08 bits"),
+    ("cp1252", "«È»"),
+    ("cp1252", "“LIBERTÀ” è la città… “PERCHÉ”"),
+    ("cp1252", "„Ä“ – »Maß« und Größe, 20 °C"),
+    ("cp1252", "«¿Qué?» “AQUÍ” – año"),
+    ("cp1252", "«Ñ»"),
+    ("cp1250", "mașină de stare, ieșire și intrare"),
+    ("cp1250", "Își „verifică” ÎNȘTIINȚAREA"),
+    ("cp1250", "ÎȘI CÂȘTIGĂ, CĂȘTIGUL"),
+]
+
+
+@pytest.mark.parametrize("page, text", CODE_PAGE)
+def test_the_text_of_a_code_page_is_not_called_utf8(tmp_path, page, text):
+    # refused as "a UTF-8 file", with the advice to type one character again
+    old = text.translate(str.maketrans("șȘțȚ", "şŞţŢ")) if page == "cp1250" else text
+    path = tmp_path / "d.yaml"
+    path.write_bytes(BENCH.encode() + b"# " + old.encode(page) + b"\n")
+    cfg = read_config_file(path)
+    assert cfg.encoding == "cp1252" and "Save it as UTF-8" in cfg.notes[0]
+    if page == "cp1252":
+        assert text in cfg.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [text for _, text in CODE_PAGE]
+    + ["à", "Šimon", "ŠIBENIK", "są", "ESPAÑA", "KÖLN", "«Bus", "λ", "да", "日本", "’"],
+)
+def test_the_same_text_in_utf8_with_one_damaged_byte_is_refused(tmp_path, text):
+    path = tmp_path / "d.yaml"
+    path.write_bytes(BENCH.encode() + f"# {text}\n# caf".encode() + b"\xe9\n")
+    with pytest.raises(ConfigFileError, match="d.yaml is a UTF-8 file"):
+        read_config_file(path)
+
+
 BAD = [
     ("\f", "U+000C, a form feed"),
     ("\x1b", "U+001B, an escape"),
