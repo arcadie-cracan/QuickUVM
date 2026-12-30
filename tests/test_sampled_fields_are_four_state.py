@@ -98,15 +98,26 @@ def test_an_enum_that_is_not_randomized_starts_at_a_legal_value(
     tmp_path, off, labels, start
 ):
     sv = _item(tmp_path, inputs=[{"name": "op", "width": 2, "enum": labels, **off}])
-    assert f"    op = op_e'(2'd{start[0]});   // {start[1]}\n" in _new(sv)
+    new = _new(sv)
+    assert f"    //   op = {start[1]}\n    op = op_e'(2'd{start[0]});\n" in new
 
 
 def test_so_do_the_enums_inside_a_struct(tmp_path):
     inner = {"name": "k", "width": 2, "enum": {"KA": 1, "KB": 2}}
     struct = [{"name": "ok"}, {"name": "n", "struct": [inner]}]
     sv = _item(tmp_path, inputs=[{"name": "s", "struct": struct, "randomize": False}])
-    new = _new(sv)
-    assert new.index("s = '0;") < new.index("s.n.k = s_n_k_e'(2'd1);   // KA")
+    # packed: the last member has the low bits, `ok` is above them
+    assert "    //   s.n.k = KA\n    s = 3'h1;\n" in _new(sv)
+
+
+def test_a_struct_starts_with_each_member_in_its_own_bits(tmp_path):
+    def enum(name, value):
+        return {"name": name, "width": 3, "enum": {f"{name}_L": value, f"{name}_M": 7}}
+
+    struct = [enum("p", 5), {"name": "arr", "packed_dims": [2, 3]}, enum("q", 6)]
+    struct += [{"name": "z", "width": 4}]
+    sv = _item(tmp_path, inputs=[{"name": "s", "struct": struct, "randomize": False}])
+    assert f"    s = 16'h{0b101_000000_110_0000:x};\n" in _new(sv)
 
 
 _NAMES = ["x", "run", "copy", "get_name", "name"]  # fields of the item, methods of UVM
@@ -126,8 +137,7 @@ def test_the_start_is_not_written_with_a_name_the_class_hides(
     port = {"name": port, "randomize": False, **typed}
     new = _new(_item(tmp_path, inputs=[{"name": "run"}, port]))
     values = re.findall(r"= *(.+?);", re.sub(r"//.*", "", new))
-    kind = f"{port['name']}{'_k' if shape == 'struct' else ''}_e"
-    assert f"{kind}'(2'd0)" in values
+    assert values[-1] == ("3'h0" if shape == "struct" else f"{port['name']}_e'(2'd0)")
     assert label not in values
 
 

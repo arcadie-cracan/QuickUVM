@@ -453,13 +453,28 @@ def _four_state(typedefs: list[dict]) -> list[dict]:
     ]
 
 
-def _legal_enum(type_name: str, width: int, labels: dict[str, int]) -> tuple[str, str]:
-    """The value a field of this enum starts at, and its label: the one that is 0, as a
-    plain field starts at 0, else the first one written. The value is a cast, not the
-    label: in the item's class another field, or a method that the class inherits
-    (`copy`), hides a label of that name."""
-    label = next((n for n, v in labels.items() if v == 0), next(iter(labels)))
-    return f"{type_name}'({width}'d{labels[label]})", label
+def _legal_enum(labels: dict[str, int]) -> str:
+    """The label a field of this enum starts at: the one that is 0, as a plain field
+    starts at 0, else the first one written."""
+    return next((n for n, v in labels.items() if v == 0), next(iter(labels)))
+
+
+def _legal_struct(members: list[StructMember], path: str) -> tuple[int, list[str]]:
+    """The value a packed struct starts at, every member 0 except an enum without a 0,
+    and what its enums then hold (`.op = NOP`). The first member has the top bits."""
+    value = 0
+    holds: list[str] = []
+    for m in members:
+        here, part = f"{path}.{m.name}", 0
+        if m.enum:
+            label = _legal_enum(m.enum)
+            part = m.enum[label]
+            holds.append(f"{here} = {label}")
+        elif m.struct:
+            part, inside = _legal_struct(m.struct, here)
+            holds += inside
+        value = value << m.bit_width | part
+    return value, holds
 
 
 def _is_type_name(text: str) -> bool:
@@ -751,32 +766,23 @@ class PortConfig(_SchemaModel):
         return self.sv_type
 
     @property
-    def legal_start(self) -> list[tuple[str, str]]:
+    def legal_start(self) -> tuple[str, list[str]] | None:
         """What `new()` assigns to an input that is not randomized and is an enum, or a
-        struct with an enum inside: the rest of the assignment, `` = op_e'(2'd0)`` or
-        ``.op = s_op_e'(2'd0)``, and the label it stands for. Its type is 4-state, so
-        without this it starts at X, which the driver puts on the DUT's pin; a plain
-        input starts at 0."""
+        struct with an enum inside, and what that value means. Such a type is 4-state,
+        so without this it starts at X, which the driver puts on the DUT's pin; a plain
+        input starts at 0.
 
-        def enums(
-            members: list[StructMember], path: str, prefix: str
-        ) -> list[tuple[str, str]]:
-            out: list[tuple[str, str]] = []
-            for m in members:
-                here, kind = f"{path}.{m.name}", f"{prefix}_{m.name}"
-                if m.enum:
-                    value, label = _legal_enum(f"{kind}_e", m.width, m.enum)
-                    out.append((f"{here} = {value}", label))
-                out += enums(m.struct or [], here, kind)
-            return out
-
+        The value, not the label: in the item's class another field, or a method that
+        the class inherits (`copy`), hides a label of that name. So does a field hide
+        the typedef of a struct's member; a packed struct takes a plain number."""
         if self.randomize and self.rand_mode:
-            return []
+            return None
         if self.enum:
-            value, label = _legal_enum(self.sv_type, self.width, self.enum)
-            return [(f" = {value}", label)]
-        inside = enums(self.struct or [], "", self.name)
-        return [(" = '0", ""), *inside] if inside else []
+            label = _legal_enum(self.enum)
+            value = f"{self.sv_type}'({self.width}'d{self.enum[label]})"
+            return value, [f" = {label}"]
+        bits, holds = _legal_struct(self.struct or [], "")
+        return (f"{self.bit_width}'h{bits:x}", holds) if holds else None
 
     @property
     def dpi_sv_type(self) -> str:

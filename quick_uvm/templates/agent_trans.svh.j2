@@ -160,12 +160,13 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
   function new (string name="{{ agent.sequence_item }}");
     super.new(name);
 {% for port in agent.input_ports %}
-{% for start, label in port.legal_start %}
-{% if loop.first %}
+{% if port.legal_start %}
     // `{{ port.name }}` is not randomized: a legal value to start from, not X
-{% endif %}
-    {{ 'this.' if port.name == 'name' }}{{ port.name }}{{ start }};{{ "   // " ~ label if label }}
+{% for holds in port.legal_start[1] %}
+    //   {{ port.name }}{{ holds }}
 {% endfor %}
+    {{ 'this.' if port.name == 'name' }}{{ port.name }} = {{ port.legal_start[0] }};
+{% endif %}
 {% if port.randomize and not port.rand_mode %}
     {{ 'this.' if port.name == 'name' }}{{ port.name }}.rand_mode(0);   // off by default; re-enable: {{ port.name }}.rand_mode(1)
 {% endif %}
