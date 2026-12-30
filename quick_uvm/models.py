@@ -4916,6 +4916,7 @@ class ProjectConfig(_SchemaModel):
         for lv in self.composition_levels:
             own += lv._scoreboard_scopes()
         _refuse_hidden_classes(own)
+        self._check_imported_names()
 
     def _agent_scopes(self) -> list[_Scope]:
         """The classes of each agent that is generated here, and its interface."""
@@ -4984,8 +4985,7 @@ class ProjectConfig(_SchemaModel):
                     own += " rhs comparer"
                 nested = [len(q.steps) for q in a.sequences if q.kind == "nested"]
                 own += "".join(f" step_{i}" for i in range(max(nested, default=0)))
-                parts = "agent driver monitor sequencer cfg cov".split()
-                classes = [(f"{a.name}_{s}", who) for s in parts]
+                classes = [(f"{a.name}_{s}", who) for s in _AGENT_CLASSES]
                 classes += [*its, (a.default_seq_name, who)]
                 if a.has_responder_seq:
                     classes.append((a.responder_seq_name, who))
@@ -5019,17 +5019,19 @@ class ProjectConfig(_SchemaModel):
                 )
             labels = {s.name: f"sequence '{s.name}'" for s in a.sequences}
             labels |= dict([*its, (a.default_seq_name, who)])
+            for s in _AGENT_CLASSES:
+                labels[f"{a.name}_{s}"] = f"a class of {who}"
+            if a.has_responder_seq:
+                labels[a.responder_seq_name] = f"a class of {who}"
             for n, w in _item_declarations(a):
                 if n in labels:
                     where = f"package that holds {who}"
                     out.append((where, [(n, labels[n]), (n, w)], []))
         return out
 
-    def _scoreboard_scopes(self) -> list[_Scope]:
-        """What a scoreboard asks of an item: the comparator calls `compare()` on the
-        item it compares, and a model that starts from a copy calls `copy()`. A port of
-        that name hides the function. Asked of a VIP's agent too: whether its item is
-        compared is this bench's to say."""
+    def _scoreboard_items(self) -> list[tuple[AgentConfig, AgentConfig, bool]]:
+        """Per scoreboard of this level: the agent it predicts from, the one it
+        compares, and whether they are two streams."""
         pairs: list[tuple[AgentConfig, AgentConfig, bool]] = []
         if self.subenvs:
             for sb in self.subenv_scoreboards:
@@ -5044,8 +5046,15 @@ class ProjectConfig(_SchemaModel):
                 pairs.append((source, seen, board.monitor is not None))
             if not boards:  # the files are generated all the same, for the first agent
                 pairs.append((self.agents[0], self.agents[0], False))
+        return pairs
+
+    def _scoreboard_scopes(self) -> list[_Scope]:
+        """What a scoreboard asks of an item: the comparator calls `compare()` on the
+        item it compares, and a model that starts from a copy calls `copy()`. A port of
+        that name hides the function. Asked of a VIP's agent too: whether its item is
+        compared is this bench's to say."""
         out: list[_Scope] = []
-        for _, item, two_stream in pairs:
+        for _, item, two_stream in self._scoreboard_items():
             who = f"agent '{item.name}'"
             called = "compare" if two_stream else "compare copy"
             own = [(n, _ENV_ITSELF) for n in called.split()]
@@ -5056,6 +5065,127 @@ class ProjectConfig(_SchemaModel):
             its = (item.sequence_item, f"the sequence item of {who}")
             out.append((f"{self.dut.name}_predictor", local, [its]))
         return out
+
+    def _environment_uses(self) -> dict[str, str]:
+        """The classes of an agent's package that the generated environment package
+        names (`layout: packaged`), each with whose it is."""
+        uses: dict[str, str] = {}
+        for a in self.agents:
+            who = f"agent '{a.name}'"
+            parts = ["agent", "cfg"]
+            if a.active and self.effective_virtual_sequences:
+                parts.append("sequencer")
+            wired = [self.agents[0].name]
+            if self.analysis is not None:
+                wired = self.analysis.coverage
+            if a.name in wired:
+                parts.append("cov")
+            uses |= {f"{a.name}_{s}": f"a class of {who}" for s in parts}
+        items = [a for pair in self._scoreboard_items() for a in pair[:2]]
+        if (bus := self.reg_bus_agent) is not None:
+            items.append(bus)
+        for a in items:
+            uses[a.sequence_item] = f"the sequence item of agent '{a.name}'"
+        for v in self.effective_virtual_sequences:
+            uses |= self._step_uses(v)
+        return uses | self._register_block()
+
+    def _step_uses(self, vseq: VseqConfig) -> dict[str, str]:
+        return {
+            s.sequence: f"sequence '{s.sequence}' of agent '{s.agent}'"
+            for s in vseq.body
+        }
+
+    def _register_block(self) -> dict[str, str]:
+        rm = self.register_model
+        return {rm.block: "`register_model.block`"} if rm is not None else {}
+
+    def _test_package_uses(self) -> dict[str, str]:
+        """... and what the test package names of the packages it imports: the
+        environment's and the agents'."""
+        dut, rm = self.dut.name, self.register_model
+        uses = {f"{a.name}_cfg": f"a class of agent '{a.name}'" for a in self.agents}
+        for n in f"{dut}_env", f"{dut}_env_cfg":
+            uses[n] = f"the class '{n}' of the environment"
+        uses |= self._register_block()
+        if rm is not None and rm.frontdoor:
+            uses[rm.frontdoor] = "`register_model.frontdoor`"
+        if self.passive_only or self.responder_only:
+            return uses  # their tests start no sequence
+        for t in self.tests:
+            if t.vseq is None and t.sequence is not None:
+                n, ag = t.sequence.name, t.sequence.agent
+                uses[n] = f"sequence '{n}' of agent '{ag}'"
+            elif (n := t.vseq or self.auto_vseq_name or "") != "":
+                uses[n] = f"virtual sequence '{n}'"
+            elif (first := self.stimulus_primary) is not None:
+                uses[first.default_seq_name] = (
+                    f"the default sequence of agent '{first.name}'"
+                )
+        return uses
+
+    def _composition_uses(self) -> dict[str, str]:
+        """The same for the one package of a composition's own classes and tests."""
+        uses: dict[str, str] = {}
+
+        def of(a: AgentConfig, *parts: str) -> None:
+            who = f"a class of agent '{a.name}'"
+            uses.update({f"{a.name}_{s}": who for s in parts})
+            if "sequencer" in parts and not a.is_responder:
+                uses[a.default_seq_name] = f"the default sequence of agent '{a.name}'"
+
+        for level in self.composition_levels:
+            for sv in level.subenv_views:
+                if sv.is_subsystem:
+                    continue  # its classes are declared in this package
+                for n in sv.env_class, sv.env_cfg_class:
+                    uses[n] = f"the class '{n}' of block '{sv.name}'"
+                for a in sv.agents:
+                    of(a, "cfg", *(["sequencer"] if a.active else []))
+            for a in level.agents:
+                of(a, "cfg", "agent", *(["sequencer"] if a.active else []))
+            if level.subenv_scoreboards:
+                for source, monitor, _ in level._scoreboard_items():
+                    for a in source, monitor:
+                        uses[a.sequence_item] = f"the sequence item of agent '{a.name}'"
+            for v in level.virtual_sequences:
+                uses |= level._step_uses(v)
+        for t in self.tests:
+            if t.vseq is None and t.sequence is not None:
+                n, ag = t.sequence.name, t.sequence.agent
+                uses[n] = f"sequence '{n}' of agent '{ag}'"
+        return uses
+
+    def _check_imported_names(self) -> None:
+        """A name that two packages have, where the code imports both with `::*`.
+
+        `layout: packaged`, and every composition: an agent's package exports, beside
+        its classes, the values and the typedefs of its `enum:` and `struct:` ports. The
+        environment's package and the tests' import all of them, so a value named like
+        ANOTHER agent's class (or the environment's) makes the class ambiguous there —
+        when that package names it. A name nobody writes there is no clash."""
+        packages: list[tuple[str, dict[str, str], list[AgentConfig]]] = []
+        tests = f"{self.dut.name}_test_pkg"
+        if self.subenvs:
+            leaves = list({id(v.sv.cfg): v.sv.cfg for v in self.leaf_views}.values())
+            top = [a for lv in self.composition_levels for a in lv.agents]
+            top += [a for cfg in leaves for a in cfg.agents]
+            packages.append((tests, self._composition_uses(), top))
+        else:
+            leaves = [self]
+            packages.append((tests, self._test_package_uses(), self.agents))
+        for cfg in leaves:
+            env = f"{cfg.dut.name}_env_pkg"
+            packages.append((env, cfg._environment_uses(), cfg.agents))
+        for where, uses, agents in packages:
+            for a in agents:
+                for n, who in _item_declarations(a):
+                    if n in uses:
+                        raise ValueError(
+                            f"{who} has the name of {uses[n]}: the generated "
+                            f"{where} imports the packages of both, and '{n}' is "
+                            f"ambiguous there. Rename one of them."
+                        )
 
     def _test_scopes(self, own: str) -> list[_Scope]:
         """A test starts `seq = <sequence>::type_id::create("seq")`; `own` is what the
@@ -5196,6 +5326,19 @@ class ProjectConfig(_SchemaModel):
                 classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
                 default = f"the default sequence of agent '{ag.name}'"
                 classes.append((ag.default_seq_name, default))
+                own = f"a class of agent '{ag.name}'"
+                classes += [(f"{ag.name}_{s}", own) for s in _AGENT_CLASSES]
+            boards = self.analysis.scoreboards if self.analysis is not None else []
+            sets = [f"{dut}_{iv.name}" for iv in views]
+            if len(boards) > 1:
+                sets = [f"{dut}_{sb.name}" for sb in boards]
+            made = [f"{dut}_{s}" for s in ("env", "env_cfg", "base_test")]
+            if self.effective_virtual_sequences:
+                made += [f"{dut}_virtual_sequencer", f"{dut}_base_vseq"]
+            for one in sets or [dut]:
+                parts = ("predictor", "comparator", "scoreboard")
+                made += [f"{one}_{s}" for s in parts]
+            classes += [(n, f"the class '{n}' of the environment") for n in made]
             by_name = dict(classes)
             for ag in self.generated_agents:
                 for n, who in _item_declarations(ag):
@@ -5212,6 +5355,8 @@ class ProjectConfig(_SchemaModel):
         if self.probes:
             nets.append(("probe_if", _ENV_ITSELF))
         _refuse_hidden_classes([*scopes, (self.top_name, nets, [])])
+        if self.layout == "packaged":
+            self._check_imported_names()
 
     def validate_subenv_composition(self) -> None:
         """Cross-child checks run by the loader once child configs are loaded.

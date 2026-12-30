@@ -215,6 +215,12 @@ for kind, names in MEMBERS.items():
             REFUSED[f"virtual sequence '{n}': `{n}` is a {kind} "] = text
 
 
+def _valued(name):
+    """A value of an `enum:` port of agent 'ag', beside an agent 'bg'."""
+    return _two(ports=BURST.replace("burst", name)) + _scoreboard("sbd") + TESTS
+
+
+REFUSED |= {f"value 'ag_{s}'": _valued(f"ag_{s}") for s in "driver cov cfg".split()}
 LEGAL = {
     "control": _two() + _scoreboard("sbd") + TESTS,
     "a scoreboard agnt": _two() + _scoreboard("agnt") + TESTS,
@@ -280,6 +286,7 @@ LEGAL = {
         f"a test {n}": _two() + f"tests: [{{name: {n}}}]\n"
         for n in "e env_cfg factory print run copy build_phase".split()
     },
+    "a value drv": _valued("drv"),
 }
 
 
@@ -306,6 +313,17 @@ def test_a_value_named_like_a_test(tmp_path):
     text = _two(ports=BURST.replace("burst", "bg_seq")) + NO_AUTO
     with pytest.raises(ValueError, match="'bg_seq' of port 'd' of agent 'ag'"):
         _load(tmp_path, HEAD + text)
+
+
+@pytest.mark.parametrize(
+    "name",
+    "bg_driver bg_monitor bg_cov b_env b_env_cfg b_scoreboard b_predictor b_base_test "
+    "b_base_vseq b_virtual_sequencer".split(),
+)
+def test_a_value_named_like_a_class_of_the_one_package(tmp_path, name):
+    """What the packages of `layout: packaged` make of it: test_imported_names.py."""
+    with pytest.raises(ValueError, match=f"value '{name}' of port 'd' of agent 'ag'"):
+        _load(tmp_path, HEAD + _valued(name))
 
 
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])
