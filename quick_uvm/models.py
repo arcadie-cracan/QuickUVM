@@ -3350,8 +3350,8 @@ def _refuse_hidden_classes(scopes: list[_Scope]) -> None:
             if name in fixed and who != _ENV_ITSELF:
                 raise ValueError(
                     f"{who} gives a class the name '{name}', which the generated "
-                    f"{where} uses for a member of its own: the class cannot be named "
-                    f"there. Rename it."
+                    f"{where} uses for a variable of its own: the class cannot be "
+                    f"named there. Rename it."
                 )
     _refuse_meeting_names(scopes)
 
@@ -5340,9 +5340,9 @@ class ProjectConfig(_SchemaModel):
 
     def _test_scopes(self, own: str) -> list[_Scope]:
         """A test starts `seq = <sequence>::type_id::create("seq")`; `own` is what the
-        base test it extends has."""
+        base test it extends has. (`phase`: the argument of the test's `run_phase`.)"""
         views = self.instance_views
-        base = [(n, _ENV_ITSELF) for n in own.split()]
+        base = [(n, _ENV_ITSELF) for n in f"{own} phase".split()]
         out: list[_Scope] = []
         for t in self.tests:
             local = [(f"{iv.name}_seq", f"instance '{iv.name}'") for iv in views]
@@ -5457,7 +5457,7 @@ class ProjectConfig(_SchemaModel):
         (`tests/test_no_type_shadowing.py`). The environment's classes are asked about
         without that distinction, as a composition's are."""
         scopes, dut, views = self._bench_scopes(), self.dut.name, self.instance_views
-        base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory")]
+        base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory", "phase")]
         uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
         if (rm := self.register_model) is not None:
             uses.append((rm.block, "`register_model.block`"))
