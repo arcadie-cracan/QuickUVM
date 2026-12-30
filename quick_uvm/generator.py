@@ -173,6 +173,13 @@ def _skew_literal(pct: int, period_ts: int) -> str:
     return f"{q}.{r:02d}".rstrip("0").rstrip(".")
 
 
+def _lf_only(name: str) -> bool:
+    """Is this generated file read by a shell or by make alone? They take a carriage
+    return for a character of the last word of the line, so a bench generated on Windows
+    and copied to the machine with the simulator started it without one option."""
+    return name == "Makefile" or name.endswith(".sh")
+
+
 # ---------------------------------------------------------------------------
 # FileSpec — describes one file to generate
 # ---------------------------------------------------------------------------
@@ -1802,16 +1809,21 @@ class Generator:
         Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
         written (unless *backup* is False), keeping every prior version so any
         regen mishap is recoverable.
+
+        A text file gets the line ends of the platform; one that only a shell or make
+        reads always gets LF (`_lf_only`), also in place of a copy that has CRLF.
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        lf = _lf_only(output_path.name)
         if output_path.exists() and output_path.read_text(encoding="utf-8") == merged:
-            return ("unchanged", str(output_path))
+            if not (lf and b"\r\n" in output_path.read_bytes()):
+                return ("unchanged", str(output_path))
 
         existed = output_path.exists()
         if existed and backup:
             shutil.copy2(output_path, _next_backup_path(output_path))
-        output_path.write_text(merged, encoding="utf-8")
+        output_path.write_text(merged, encoding="utf-8", newline="\n" if lf else None)
         return ("updated" if existed else "created", str(output_path))
 
     # ------------------------------------------------------------------
