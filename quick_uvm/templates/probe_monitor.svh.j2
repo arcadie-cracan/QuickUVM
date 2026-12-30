@@ -7,7 +7,7 @@
 //----------------------------------------------------------------------
 // K2 — passive whitebox probe monitor: samples the observed internal signals off
 // the probe interface and covers them. OBSERVE-only (no driving). Symbolic coverage
-// of an enum probe comes from $cast-ing the raw bits to the enum typedef below.
+// of an enum probe comes from casting the raw bits to the enum typedef below.
 //----------------------------------------------------------------------
 
 class {{ dut.name }}_probe_monitor extends uvm_monitor;
@@ -77,7 +77,9 @@ class {{ dut.name }}_probe_monitor extends uvm_monitor;
     forever begin
       @vif.mon_cb;
 {% for p in probes if p.coverage %}
-{% if p.needs_cast %}
+{% if p.enum %}
+      s_{{ p.name }} = {{ p.sv_type }}'(vif.mon_cb.{{ p.name }});   // the bits, also of an unnamed state
+{% elif p.needs_cast %}
       void'($cast(s_{{ p.name }}, vif.mon_cb.{{ p.name }}));
 {% else %}
       s_{{ p.name }} = vif.mon_cb.{{ p.name }};

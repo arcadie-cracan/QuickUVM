@@ -120,7 +120,7 @@ def test_probe_monitor_symbolic_coverage(tmp_path):
     mon = (tmp_path / "d_probe_monitor.svh").read_text()
     assert "} st_e;" in mon  # black-box enum typedef for symbolic bins
     assert "st_e s_st;" in mon
-    assert "void'($cast(s_st, vif.mon_cb.st));" in mon  # cast raw -> typed
+    assert "s_st = st_e'(vif.mon_cb.st);" in mon  # cast raw -> typed
     assert "s_lvl = vif.mon_cb.lvl;" in mon  # plain width: direct
     assert "cp_st: coverpoint s_st;" in mon
     # the env instantiates the probe monitor

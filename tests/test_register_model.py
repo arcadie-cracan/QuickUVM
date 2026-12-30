@@ -491,7 +491,7 @@ def test_bus_agent_note_casts_enum_and_typed_ports(tmp_path):
     code = _uncomment(
         _section((tmp_path / "spi_driver.svh").read_text(), "drive_item_additional")
     )
-    assert "void'($cast(tr.resp, vif.cb1.resp));" in code
+    assert "tr.resp = resp_e'(vif.cb1.resp);" in code
     assert "tr.resp = vif.cb1.resp;" not in code
     assert "tr.rdata = vif.cb1.rdata;" in code
     assert "tr.flag = vif.cb1.flag;" in code

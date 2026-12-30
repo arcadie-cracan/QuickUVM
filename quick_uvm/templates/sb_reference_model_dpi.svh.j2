@@ -49,13 +49,7 @@ function {{ pa.sequence_item }} {{ dut.name }}_predictor::predict({{ pa.sequence
 {% endfor %}
   );
 {% for port in ns.outs %}
-{% if port.enum %}
-  extr.{{ port.name }} = {{ port.name }}_e'({{ port.name }});
-{% elif port.type %}
-  extr.{{ port.name }} = {{ port.type }}'({{ port.name }});
-{% else %}
-  extr.{{ port.name }} = {{ port.name }};
-{% endif %}
+  {{ port.sampled("extr." ~ port.name, port.name) }}
 {% endfor %}
   return extr;
 endfunction

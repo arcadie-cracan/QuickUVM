@@ -82,7 +82,7 @@ class alu_seq_item extends uvm_sequence_item;
     string s = "";
     s = {s, $sformatf("a=%0h  ", a)};
     s = {s, $sformatf("b=%0h  ", b)};
-    s = {s, $sformatf("op=%s  ", op.name())};
+    s = {s, $sformatf("op=%s  ", op.name() != "" ? op.name() : $sformatf("%b", op))};
     return(s);
   endfunction
 

@@ -8,6 +8,17 @@
   whatever the DUT did. It is as in the `manual` style now, whose `do_compare()` was
   right. **Look at this before you generate such a bench again**: a mismatch it reports
   now was there before.
+- **An `enum:` or `type:` field holds the bits that were on the line, also when they are
+  no value of the type.** The driver holds its lines at all ones until its first item;
+  with `enum: {A: 0, B: 1}` on two bits that is no named value, the monitor's `$cast`
+  failed without a word, and the field stayed X. The model predicted from X while the
+  DUT had seen 3: a false mismatch on the first vector, in any bench whose monitor
+  samples before the first item (no `emit_when:`). The monitor uses a static cast now,
+  and a value without a name is printed as bits. A covered `enum` probe counted the
+  state BEFORE an unnamed one again; it counts nothing there now. Three shapes that
+  did not compile are generated: an `enum:` or `type:` port as a responder's
+  `request_ready` or as an agent-driven reset, and, with `reference_model: {language:
+  c}`, an output whose `type:` is more than a name (`logic signed [1:0]`).
 - **A probe with `struct:` and `coverage: true` is generated.** It ended in a Python
   traceback. The probe monitor declares the struct (nested structs and enums included)
   and has a coverpoint per member, `cp_<probe>_<member>`; an enum member has a bin per

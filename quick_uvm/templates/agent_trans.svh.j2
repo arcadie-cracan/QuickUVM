@@ -223,7 +223,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
     string s = "";
 {% for port in agent.input_ports %}
 {% if port.enum %}
-    s = {s, $sformatf("{{ port.name }}=%s  ", {{ port.name }}.name())};
+    s = {s, $sformatf("{{ port.name }}=%s  ", {{ port.name }}.name() != "" ? {{ port.name }}.name() : $sformatf("%b", {{ port.name }}))};
 {% elif port.bit_width <= 4 %}
     s = {s, $sformatf("{{ port.name }}=%b  ", {{ port.name }})};
 {% else %}
@@ -245,7 +245,7 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% endfor %}
 {% for port in agent.output_ports %}
 {% if port.enum %}
-    s = {s, $sformatf("{{ port.name }}=%s  ", {{ port.name }}.name())};
+    s = {s, $sformatf("{{ port.name }}=%s  ", {{ port.name }}.name() != "" ? {{ port.name }}.name() : $sformatf("%b", {{ port.name }}))};
 {% elif port.bit_width <= 4 %}
     s = {s, $sformatf("{{ port.name }}=%b  ", {{ port.name }})};
 {% else %}

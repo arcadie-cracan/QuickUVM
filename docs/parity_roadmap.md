@@ -1095,7 +1095,7 @@ encoding is caught. ✅
 - Top-level `probes: [{name, path, width|enum|type|struct|real, clock?, coverage?}]`.
   `path` is relative to the DUT instance; the generator emits `assign probe_if.<name> =
   dut_inst.<path>;` (never `force`). The observed field reuses the S1 type machinery, so
-  an enum FSM gets **symbolic** coverage (the monitor `$cast`s the raw bits); a `real`
+  an enum FSM gets **symbolic** coverage (the monitor casts the raw bits); a `real`
   probe is SVA-checkable but carries no `coverage` (SV forbids a real coverpoint).
 - Fail-closed validation: legal SV identifiers; non-empty path; unique names; no
   collision with agent port / interface / clock / reset nets; `clock` names a declared

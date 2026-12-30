@@ -376,6 +376,13 @@ def _collect_struct_typedefs(members: list[StructMember], prefix: str) -> list[d
     return out
 
 
+# A type a static cast can be written with: `op_t`, `pkg::op_t`, `int`.
+_TYPE_NAME_RE = re.compile(r"[A-Za-z_]\w*(::[A-Za-z_]\w*)*")
+# The variables of the monitor's sample_dut() and of its class: there `t'(x)` is a cast
+# to the VARIABLE `t`, not to an imported type of that name.
+_MONITOR_NAMES = frozenset("t tr vif cfg ap request_ap m_req_seen".split())
+
+
 class PortConfig(_SchemaModel):
     name: str
     width: int = 1
@@ -575,6 +582,27 @@ class PortConfig(_SchemaModel):
         if self.packed_dims:
             return "bit " + "".join(f"[{d - 1}:0]" for d in self.packed_dims)
         return f"bit [{self.width - 1}:0]" if self.width > 1 else "bit"
+
+    def sampled(self, field: str, raw: str) -> str:
+        """The statement that copies the interface's bits `raw` into the item's `field`.
+
+        Every bit is kept, also of a value the `enum` does not name: the driver parks
+        its lines at all ones before the first item, a passive agent sees what another
+        master drives, a DUT may leave its states. A failed `$cast` would leave the
+        field as `new()` made it (X), and the model would predict from that. A static
+        cast assigns the bits whatever they are; `name()` of such a value is empty.
+        A `type:` that is no plain type name (`logic signed [7:0]`, `cls#(4)::t`), or
+        a bare name the monitor has a variable of, keeps the `$cast`.
+        """
+        if self.enum or (
+            self.type
+            and _TYPE_NAME_RE.fullmatch(self.type)
+            and self.type not in _MONITOR_NAMES
+        ):
+            return f"{field} = {self.sv_type}'({raw});"
+        if self.type:
+            return f"void'($cast({field}, {raw}));"
+        return f"{field} = {raw};"
 
     @property
     def struct_typedefs(self) -> list[dict]:
