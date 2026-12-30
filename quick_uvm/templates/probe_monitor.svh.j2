@@ -19,7 +19,7 @@ class {{ dut.name }}_probe_monitor extends uvm_monitor;
 
   typedef enum logic [{{ p.width - 1 }}:0] {
 {% for nm, val in p.enum.items() %}
-    {{ nm }} = {{ val }}{% if not loop.last %},{% endif %}
+    {{ nm }} = {% if val >= 2 ** 31 %}{{ p.width }}'d{% endif %}{{ val }}{% if not loop.last %},{% endif %}
 {% endfor %}
   } {{ p.name }}_e;
 {% endif %}
@@ -29,7 +29,7 @@ class {{ dut.name }}_probe_monitor extends uvm_monitor;
 {% if td.kind == 'enum' %}
   typedef enum logic [{{ td.width - 1 }}:0] {
 {% for nm, val in td.labels.items() %}
-    {{ nm }} = {{ val }}{{ "," if not loop.last }}
+    {{ nm }} = {% if val >= 2 ** 31 %}{{ td.width }}'d{% endif %}{{ val }}{{ "," if not loop.last }}
 {% endfor %}
   } {{ td.name }};
 {% else %}

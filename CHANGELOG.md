@@ -29,6 +29,19 @@
   a probe named `mon_cb` (the interface's clocking block; `real` probes alone have
   none), an enum value or a typedef named like a member of the probe monitor, and a
   covered probe in a `kind: selftest`, whose top has no probe interface to give it.
+- **An output named `eq` is compared.** `do_compare()` has a local variable of that name,
+  and compared the local: a wrong value of the DUT passed. A port named `s` printed the
+  message built so far, and `rhs` or `comparer` did not compile. All four are read as
+  `this.<name>` now.
+- **A coverage bin or a transition state from 2^31 up is sized** (`32'd2147483648`). Such
+  a number does not fit the 32 signed bits tools give an unsized one, and the bin of an
+  address range like `[2147483648, 4294967295]` held negative values.
+- **More shapes that generated and did not compile.** `register_model.coverage: true` with
+  `layout: packaged` (no package had the class; `<dut>_reg_cg` and `<dut>_reg_cb` are
+  names of the environment's package there now); `instances` with a reset among the
+  agent's ports (connected twice); an output `r_<x>` next to an output `<x>`, in the
+  DUT's stub; a line break in `project.name` or `project.author`. A register model
+  whose `bus_agent` has `replicas` is refused: it needs one sequencer.
 
 ## 1.12.0 — 2026-12-29
 

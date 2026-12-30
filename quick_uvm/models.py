@@ -2307,6 +2307,12 @@ class ScoreboardSpec(_SchemaModel):
         return self
 
 
+def _sv_int(value: int) -> str:
+    """`value` as a SystemVerilog literal. An unsized decimal is a SIGNED number of
+    32 bits: from 2**31 it is negative or too large for one, so it is sized."""
+    return str(value) if value < 1 << 31 else f"{value.bit_length()}'d{value}"
+
+
 class CoverageBin(_SchemaModel):
     """One named bin of a coverpoint — exactly one of value/range/values."""
 
@@ -2345,10 +2351,10 @@ class CoverageBin(_SchemaModel):
     def sv_bin(self) -> str:
         """The SystemVerilog bin set-expression (the `{...}` content)."""
         if self.value is not None:
-            return f"{{{self.value}}}"
+            return f"{{{_sv_int(self.value)}}}"
         if self.range is not None:
-            return f"{{[{self.range[0]}:{self.range[1]}]}}"
-        return "{" + ", ".join(str(v) for v in (self.values or [])) + "}"
+            return f"{{[{_sv_int(self.range[0])}:{_sv_int(self.range[1])}]}}"
+        return "{" + ", ".join(_sv_int(v) for v in (self.values or [])) + "}"
 
 
 class TransitionBin(_SchemaModel):
@@ -2371,6 +2377,20 @@ class TransitionBin(_SchemaModel):
                 f"'a => b [=> c ...]' with non-empty states (got '{self.seq}')."
             )
         return self
+
+    @property
+    def sv_seq(self) -> str:
+        """The sequence as it is written, a state over 31 bits sized (`_sv_int`): the
+        plain decimals only, never the digits of a literal that has a base."""
+        return re.sub(
+            r"'\s*[sS]?[bodhBODH]\s*[\w?]+|\b\d[\d_]*\b(?!\s*')",
+            lambda m: (
+                m.group()
+                if m.group()[0] == "'" or int(m.group().replace("_", "")) < 1 << 31
+                else _sv_int(int(m.group().replace("_", "")))
+            ),
+            self.seq,
+        )
 
     def int_endpoints(self) -> list[int]:
         """Integer-literal states in the sequence (for width/enum range-checking).
@@ -2735,6 +2755,13 @@ class ProjectMeta(_SchemaModel):
     # Prefer the black-box default (generated enums); use this only when the TB
     # genuinely must share a spec/DUT package.
     imports: list[str] = Field(default_factory=list)
+
+    @field_validator("name", "author")
+    @classmethod
+    def _one_line(cls, v: str) -> str:
+        """Both are written after `//` in every file's header: a line break would
+        put the rest of the text outside the comment."""
+        return " ".join(v.split()) if len(v.splitlines()) > 1 else v
 
     @field_validator("imports")
     @classmethod
@@ -5627,6 +5654,14 @@ class ProjectConfig(_SchemaModel):
             ral_ag = next(
                 a for a in self.agents if a.name == self.register_model.bus_agent
             )
+            if ral_ag.replicas > 1:
+                raise ValueError(
+                    f"register_model.bus_agent '{ral_ag.name}' has `replicas: "
+                    f"{ral_ag.replicas}`: the register model has one map, one "
+                    f"adapter and one predictor, and a replicated agent has one "
+                    f"sequencer per replica. Remove `replicas`, or the register "
+                    f"model."
+                )
             if ral_ag.is_responder and not ral_ag.is_proactive:
                 raise ValueError(
                     f"register_model.bus_agent targets RESPONDER agent "

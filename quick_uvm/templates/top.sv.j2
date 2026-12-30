@@ -164,7 +164,7 @@ module {{ top_name }};
 {% for port in inst.agent.input_ports + inst.agent.inout_ports %}
     .{{ port.name }}({{ inst.if_inst }}.{{ port.name }}),
 {% endfor %}
-    .{{ dut.clock }}({{ clock.name }}){% if dut.reset %},
+    .{{ dut.clock }}({{ clock.name }}){% if dut.reset and dut.reset not in inst.agent.all_ports | map(attribute=1) | map(attribute='name') | list %},
     .{{ dut.reset }}({{ inst.if_inst }}.{{ dut.reset }}){% endif %}
 
 {% endif %}

@@ -9,6 +9,7 @@
 //----------------------------------------------------------------------
 
 {% set primary = agents[0] %}
+{% set r = dut_stub_reg %}
 module {{ dut.name }}{{ primary.param_decl }} (
 {% if dut.combinational %}
 {% for kind, port in dut_ports_all %}
@@ -59,11 +60,11 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% endfor %}
 {% elif multi_domain %}
 {% for port in dut_ports_out %}
-  logic {{ port.sv_span }}r_{{ port.name }};
+  logic {{ port.sv_span }}{{ r }}{{ port.name }};
 {% endfor %}
 
 {% for port in dut_ports_out %}
-  assign {{ port.name }} = r_{{ port.name }};
+  assign {{ port.name }} = {{ r }}{{ port.name }};
 {% endfor %}
 {% for dom in dut_stub_domains %}
 
@@ -72,16 +73,16 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% if dom.reset %}
     if ({{ '!' if dom.active_low else '' }}{{ dom.reset }}) begin
 {% for port, source in dom.registers %}
-      r_{{ port.name }} <= '0;
+      {{ r }}{{ port.name }} <= '0;
 {% endfor %}
     end else begin
 {% for port, source in dom.registers %}
-      r_{{ port.name }} <= {{ source or 'r_' ~ port.name }};
+      {{ r }}{{ port.name }} <= {{ source or r ~ port.name }};
 {% endfor %}
     end
 {% else %}
 {% for port, source in dom.registers %}
-    r_{{ port.name }} <= {{ source or "'0" }};
+    {{ r }}{{ port.name }} <= {{ source or "'0" }};
 {% endfor %}
 {% endif %}
   end
@@ -94,27 +95,27 @@ module {{ dut.name }}{{ primary.param_decl }} (
 {% endfor %}
 {% else %}
 {% for port in dut_ports_out %}
-  logic {{ port.sv_span }}r_{{ port.name }};
+  logic {{ port.sv_span }}{{ r }}{{ port.name }};
 {% endfor %}
 
 {% for port in dut_ports_out %}
-  assign {{ port.name }} = r_{{ port.name }};
+  assign {{ port.name }} = {{ r }}{{ port.name }};
 {% endfor %}
 
   always_ff @(posedge {{ dut.clock }}{% if dut.reset %}{% if dut.reset_active_low %}, negedge {{ dut.reset }}{% else %}, posedge {{ dut.reset }}{% endif %}{% endif %}) begin
 {% if dut.reset %}
     if ({% if dut.reset_active_low %}!{% endif %}{{ dut.reset }}) begin
 {% for port in dut_ports_out %}
-      r_{{ port.name }} <= '0;
+      {{ r }}{{ port.name }} <= '0;
 {% endfor %}
     end else begin
 {% for port in dut_ports_out %}
-      r_{{ port.name }} <= {{ dut_stub_sources[port.name] or 'r_' ~ port.name }};
+      {{ r }}{{ port.name }} <= {{ dut_stub_sources[port.name] or r ~ port.name }};
 {% endfor %}
     end
 {% else %}
 {% for port in dut_ports_out %}
-    r_{{ port.name }} <= {{ dut_stub_sources[port.name] or "'0" }};
+    {{ r }}{{ port.name }} <= {{ dut_stub_sources[port.name] or "'0" }};
 {% endfor %}
 {% endif %}
   end

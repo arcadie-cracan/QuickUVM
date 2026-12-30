@@ -41,7 +41,7 @@ class {{ agent.name }}_cov{{ agent.param_decl }} extends uvm_subscriber #({{ age
       ignore_bins {{ b.name }} = {{ b.sv_bin }};
 {% endfor %}
 {% for t in cp.transitions %}
-      bins {{ t.name }} = ({{ t.seq }});
+      bins {{ t.name }} = ({{ t.sv_seq }});
 {% endfor %}
     }
 {% else %}
