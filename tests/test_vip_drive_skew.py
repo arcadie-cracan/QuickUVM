@@ -96,8 +96,6 @@ def test_the_manifest_says_the_drive_delay_and_its_unit(tmp_path):
         ({"period": 10000, "unit": "ps"}, {}),  # one clock, written in two units
         ({"period": 100}, {"period": 10}),  # `#20`: two cycles late
         ({"period": 50}, {"period": 10}),  # `#10`: on the next edge
-        ({"period": 8}, {"period": 2}),  # `#1.6` in whole ns is `#2`
-        ({"period": 13}, {"period": 3}),  # `#2.6`: 3
     ],
 )
 def test_a_delay_the_consumers_clock_cannot_take_is_refused(tmp_path, vip, bench):
@@ -118,15 +116,49 @@ def test_a_delay_the_consumers_clock_cannot_take_is_refused(tmp_path, vip, bench
     ],
 )
 def test_a_delay_inside_the_period_is_not(tmp_path, vip, bench):
-    _load(tmp_path, _with_vip(tmp_path, vip, clock=bench))
+    cfg = _load(tmp_path, _with_vip(tmp_path, vip, clock=bench))
+    assert cfg.load_notes == []
 
 
-def test_the_message_says_the_rounded_delay(tmp_path):
-    with pytest.raises(ValueError) as e:
-        _load(tmp_path, _with_vip(tmp_path, {"period": 8}, clock={"period": 2}))
-    text = str(e.value)
-    assert "(`output #1.6` in io_if.sv)" in text
-    assert "where that is, rounded to whole units, 2 ns: not less than the" in text
+# The bench runs in whole units: `#1.6` in a period of 2 is `#2`, the next edge. A note,
+# not a refusal, and the same for an agent of a VIP and for one of the bench.
+
+LATE = {"period": 2, "drive_offset_pct": 80}
+
+
+@pytest.mark.parametrize(
+    "vip, bench, said",
+    [
+        ({"period": 8}, {"period": 2}, "1.6 ns"),
+        ({"period": 13}, {"period": 3}, "2.6 ns"),
+        (LATE, LATE, "1.6 ns"),  # one clock: "generate it with yours" was no help
+    ],
+)
+def test_a_vips_delay_rounded_to_the_period_is_said(tmp_path, vip, bench, said):
+    (note,) = _load(tmp_path, _with_vip(tmp_path, vip, clock=bench)).load_notes
+    assert note.startswith(f"agent 'io' drives its pins {said} after the edge of clock")
+    assert "VIP's own configuration a smaller `drive_offset_pct`" in note
+
+
+def test_an_ordinary_agents_too(tmp_path):
+    (note,) = _load(tmp_path, _bench(clock=LATE)).load_notes
+    assert note.startswith("agent 'a' drives its pins 1.6 ns after the edge of clock")
+    assert "(`output #1.6` in a_if.sv)" in note
+    assert "smaller `drive_offset_pct`, or write it in a finer unit (`period: " in note
+    for clock in (
+        {"period": 2000, "unit": "ps", "drive_offset_pct": 80},  # what it asks for
+        {"period": 2, "drive_offset_pct": 74},
+        {"period": 10, "drive_offset_pct": 94},
+    ):
+        assert _load(tmp_path, _bench(clock=clock)).load_notes == []
+    passive = _bench(clock=LATE, agents=[_agent(active=False)])
+    assert _load(tmp_path, passive).load_notes == []
+
+
+def test_the_agent_of_a_block_too(tmp_path):
+    (note,) = _load(tmp_path, _soc(tmp_path, first=LATE)).load_notes
+    assert note.startswith("block 'one': agent 'one_a' drives its pins 1.6 ns after")
+    assert note.endswith("Give the clock a smaller `drive_offset_pct`.")
 
 
 def test_what_is_not_judged(tmp_path):

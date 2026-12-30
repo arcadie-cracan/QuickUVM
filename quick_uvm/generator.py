@@ -1270,7 +1270,7 @@ class Generator:
                     ),
                     # the delay in the interface's `output #<n>`, and the unit it is
                     # meant in: the consumer compiles that number under ITS
-                    # -timescale (see `ProjectConfig._check_vip_drive_skew`)
+                    # -timescale (see `ProjectConfig._check_drive_delays`)
                     "drive_skew": yaml.safe_load(
                         _skew_literal(
                             cfg.agent_clock(a).drive_offset_pct,

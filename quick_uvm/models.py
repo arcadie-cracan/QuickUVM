@@ -7475,7 +7475,7 @@ class ProjectConfig(_SchemaModel):
         self._check_passive_reset()
         self._check_num_items_read()
         self._check_clock_halves()
-        self._check_vip_drive_skew()
+        self._check_drive_delays()
         if not self.is_vip:  # its width is the consumer's to set, and is asked there
             self._check_parameter_widths("")
         if self.subenvs:
@@ -7523,50 +7523,85 @@ class ProjectConfig(_SchemaModel):
                 f"and the simulation would hang at time 0. {way_out}."
             )
 
-    def _check_vip_drive_skew(self) -> None:
-        """A VIP drives its pins `#<n>` after the clock edge, a number computed from the
-        VIP's OWN clock and compiled here under THIS bench's -timescale. At a period or
-        more of the clock the agent runs on, the stimulus reaches the DUT a cycle or
-        more late — under another unit, a thousand times later: never within the test,
-        which then compares the pins' parked values and passes. The same rule as
-        `drive_offset_pct: 0..99` on an ordinary agent. The generated scripts compile
-        with a precision of one unit, so the delay is judged as the simulator rounds it:
-        `#1.6` is 2. A smaller number is right whatever its unit was, so units are not
-        compared. Nothing is asked of a passive
-        agent (it drives nothing), where the DUT drives the clock (its `period:` is only
-        a hint), or of an older manifest."""
+    def _check_drive_delays(self) -> None:
+        """An active agent drives its pins `#<n>` after the clock edge, and `<n>` must
+        be inside the clock's period.
+
+        A VIP's number was computed from the VIP's OWN clock and is compiled here under
+        THIS bench's -timescale. At a period or more of the clock the agent runs on, the
+        stimulus reaches the DUT a cycle or more late — under another unit, a thousand
+        times later: never within the test, which then compares the pins' parked values
+        and passes. Refused, as `drive_offset_pct: 0..99` does for an ordinary agent. A
+        smaller number is right whatever its unit was, so units are not compared.
+
+        The generated scripts compile with a precision of one unit, so the simulator
+        rounds the delay: `#1.6` is 2, and in a period of 2 the pins change ON the next
+        edge. Such a bench may work as it is, so this is a note, the same for a VIP and
+        for an ordinary agent.
+
+        Nothing is asked of an agent that does not drive through the clocking block (a
+        passive one, a `respond: combinational` one), where the DUT drives the clock
+        (its `period:` is only a hint), or of a VIP with an older manifest."""
         unit = self.subsystem_timescale_unit
         # (whose agent it is, the agent, its clock, that clock's period here)
         asked: list[tuple[str, AgentConfig, ClockConfig, int]] = [
             ("", a, self.agent_clock(a), self.agent_clock_period_ts(a))
-            for a in self.referenced_agents
+            for a in self.agents
         ]
         for lv in self.leaf_views if self.subenvs else []:
             block = lv.sv.cfg
-            for a in block.referenced_agents:
+            for a in block.agents:
                 who = f"block '{'.'.join(lv.path)}': "
                 # a combinational block sits on the top's clock, not on its own
                 on = block if lv.clocked else self
                 c = on.agent_clock(a) if lv.clocked else self.clock
                 asked.append((who, a, c, on.clock_period_ts(c)))
         for who, a, c, period in asked:
-            if a.ref_drive_skew is None or c.observed or not a.active:
+            if c.observed or not a.active or a.is_zero_slack:
                 continue
-            skew, vip_unit = a.ref_drive_skew
-            delay = int(skew + 0.5)
-            if delay < period:
+            name = a.original_name or a.name
+            if not a.is_reference:
+                skew, vip_unit = c.drive_offset_pct * period / 100, unit
+            elif a.ref_drive_skew is not None:
+                skew, vip_unit = a.ref_drive_skew
+            else:
                 continue
-            rounded = "" if delay == skew else ", rounded to whole units,"
-            raise ValueError(
-                f"{who}agent '{a.name}' comes from a VIP whose interface drives its "
-                f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
-                f"{a.interface}.sv). This bench runs in {unit}, where that is{rounded} "
-                f"{delay} {unit}: not less than the period of its clock '{c.name}', "
-                f"{period} {unit}, so the stimulus would reach the DUT a cycle or more "
-                f"late, or never. Generate the VIP again with a clock like this "
-                f"bench's (`clock: {{period: {c.period}, unit: {c.unit}}}` in its "
-                f"`kind: vip` configuration). A VIP for several benches takes the "
-                f"fastest clock of theirs."
+            if skew >= period:
+                raise ValueError(
+                    f"{who}agent '{name}' comes from a VIP whose interface drives its "
+                    f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
+                    f"{a.interface}.sv). This bench runs in {unit}, where that is "
+                    f"{skew} {unit}: not less than the period of its clock "
+                    f"'{c.name}', {period} {unit}, so the stimulus would reach the DUT "
+                    f"a cycle or more late, or never. Generate the VIP again with a "
+                    f"clock like this bench's (`clock: {{period: {c.period}, unit: "
+                    f"{c.unit}}}` in its `kind: vip` configuration). A VIP for several "
+                    f"benches takes the fastest clock of theirs."
+                )
+            if int(skew + 0.5) < period:
+                continue
+            if a.is_reference:
+                way_out = (
+                    "Give the clock in the VIP's own configuration a smaller "
+                    "`drive_offset_pct` and generate the VIP again"
+                )
+            else:
+                way_out = "Give the clock a smaller `drive_offset_pct`"
+                finer = [
+                    u for u in _UNIT_MAG if _UNIT_MAG[u] * 1000 == _UNIT_MAG[c.unit]
+                ]
+                if finer and not self.subenvs:  # composed blocks share one unit
+                    way_out += (
+                        f", or write it in a finer unit (`period: {c.period * 1000}, "
+                        f"unit: {finer[0]}`)"
+                    )
+            self.load_notes.append(
+                f"{who}agent '{name}' drives its pins {skew:g} {unit} after the edge "
+                f"of clock '{c.name}' (`output #{skew:g}` in {a.interface}.sv). The "
+                f"bench runs in whole {unit}, so that is {period} {unit}, a full "
+                f"period: the pins change on the next edge, the DUT takes them one "
+                f"clock late, and what the monitor reads at that edge depends on the "
+                f"simulator. {way_out}."
             )
 
     def _check_parameter_widths(self, path: str) -> None:
