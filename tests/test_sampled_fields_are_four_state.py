@@ -46,6 +46,11 @@ def _item(tmp_path, inputs=(), outputs=(), **cfg):
     return (tmp_path / "a_item.svh").read_text()
 
 
+def _new(sv: str) -> str:
+    new = sv[sv.index("function new") :]
+    return new[: new.index("endfunction")]
+
+
 def _typedefs(sv: str) -> str:
     return sv[: sv.index("class a_item")]
 
@@ -86,24 +91,44 @@ def test_a_type_the_user_wrote_is_left_alone(tmp_path):
 @pytest.mark.parametrize("off", [{"randomize": False}, {"rand_mode": False}])
 @pytest.mark.parametrize(
     "labels, start",
-    [({"ADD": 1, "NOP": 0}, "NOP"), ({"M1": 1, "M2": 2}, "M1")],
+    [({"ADD": 1, "NOP": 0}, (0, "NOP")), ({"M1": 1, "M2": 2}, (1, "M1"))],
     ids=["the label that is 0", "else the first"],
 )
 def test_an_enum_that_is_not_randomized_starts_at_a_legal_value(
     tmp_path, off, labels, start
 ):
     sv = _item(tmp_path, inputs=[{"name": "op", "width": 2, "enum": labels, **off}])
-    new = sv[sv.index("function new") :]
-    new = new[: new.index("endfunction")]
-    assert re.search(rf"\bop = {start};", new)
+    assert f"    op = op_e'(2'd{start[0]});   // {start[1]}\n" in _new(sv)
 
 
 def test_so_do_the_enums_inside_a_struct(tmp_path):
     inner = {"name": "k", "width": 2, "enum": {"KA": 1, "KB": 2}}
     struct = [{"name": "ok"}, {"name": "n", "struct": [inner]}]
     sv = _item(tmp_path, inputs=[{"name": "s", "struct": struct, "randomize": False}])
-    new = sv[sv.index("function new") :]
-    assert new.index("s = '0;") < new.index("s.n.k = KA;")
+    new = _new(sv)
+    assert new.index("s = '0;") < new.index("s.n.k = s_n_k_e'(2'd1);   // KA")
+
+
+_NAMES = ["x", "run", "copy", "get_name", "name"]  # fields of the item, methods of UVM
+
+
+@pytest.mark.parametrize("label", _NAMES)
+@pytest.mark.parametrize("port", ["mode", "name"])
+@pytest.mark.parametrize("shape", ["enum", "struct"])
+def test_the_start_is_not_written_with_a_name_the_class_hides(
+    tmp_path, label, port, shape
+):
+    """`x` is a port and `copy` a method of the item: inside its class the bare label is
+    that one, and `mode = copy;` did not compile."""
+    typed = {"width": 2, "enum": {label: 0, "OTHER": 1}}
+    if shape == "struct":
+        typed = {"struct": [{"name": "ok"}, {"name": "k", **typed}]}
+    port = {"name": port, "randomize": False, **typed}
+    new = _new(_item(tmp_path, inputs=[{"name": "run"}, port]))
+    values = re.findall(r"= *(.+?);", re.sub(r"//.*", "", new))
+    kind = f"{port['name']}{'_k' if shape == 'struct' else ''}_e"
+    assert f"{kind}'(2'd0)" in values
+    assert label not in values
 
 
 def test_nothing_is_assigned_where_nothing_starts_at_x(tmp_path):

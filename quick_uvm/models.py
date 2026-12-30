@@ -453,10 +453,13 @@ def _four_state(typedefs: list[dict]) -> list[dict]:
     ]
 
 
-def _legal_enum(labels: dict[str, int]) -> str:
-    """The label a field of this enum starts at: the one that is 0, as a plain field
-    starts at 0, else the first one written."""
-    return next((n for n, v in labels.items() if v == 0), next(iter(labels)))
+def _legal_enum(type_name: str, width: int, labels: dict[str, int]) -> tuple[str, str]:
+    """The value a field of this enum starts at, and its label: the one that is 0, as a
+    plain field starts at 0, else the first one written. The value is a cast, not the
+    label: in the item's class another field, or a method that the class inherits
+    (`copy`), hides a label of that name."""
+    label = next((n for n, v in labels.items() if v == 0), next(iter(labels)))
+    return f"{type_name}'({width}'d{labels[label]})", label
 
 
 def _is_type_name(text: str) -> bool:
@@ -748,27 +751,32 @@ class PortConfig(_SchemaModel):
         return self.sv_type
 
     @property
-    def legal_start(self) -> list[str]:
+    def legal_start(self) -> list[tuple[str, str]]:
         """What `new()` assigns to an input that is not randomized and is an enum, or a
-        struct with an enum inside: the rest of the assignment, `` = NOP`` or
-        ``.op = NOP``. Its type is 4-state, so without this it starts at X, which the
-        driver puts on the DUT's pin; a plain input starts at 0."""
+        struct with an enum inside: the rest of the assignment, `` = op_e'(2'd0)`` or
+        ``.op = s_op_e'(2'd0)``, and the label it stands for. Its type is 4-state, so
+        without this it starts at X, which the driver puts on the DUT's pin; a plain
+        input starts at 0."""
 
-        def enums(members: list[StructMember], path: str) -> list[str]:
-            out: list[str] = []
+        def enums(
+            members: list[StructMember], path: str, prefix: str
+        ) -> list[tuple[str, str]]:
+            out: list[tuple[str, str]] = []
             for m in members:
-                here = f"{path}.{m.name}"
+                here, kind = f"{path}.{m.name}", f"{prefix}_{m.name}"
                 if m.enum:
-                    out.append(f"{here} = {_legal_enum(m.enum)}")
-                out += enums(m.struct or [], here)
+                    value, label = _legal_enum(f"{kind}_e", m.width, m.enum)
+                    out.append((f"{here} = {value}", label))
+                out += enums(m.struct or [], here, kind)
             return out
 
         if self.randomize and self.rand_mode:
             return []
         if self.enum:
-            return [f" = {_legal_enum(self.enum)}"]
-        inside = enums(self.struct or [], "")
-        return [" = '0", *inside] if inside else []
+            value, label = _legal_enum(self.sv_type, self.width, self.enum)
+            return [(f" = {value}", label)]
+        inside = enums(self.struct or [], "", self.name)
+        return [(" = '0", ""), *inside] if inside else []
 
     @property
     def dpi_sv_type(self) -> str:
