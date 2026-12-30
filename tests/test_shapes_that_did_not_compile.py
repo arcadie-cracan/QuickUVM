@@ -158,11 +158,13 @@ def test_a_register_model_on_a_replicated_agent_is_refused(tmp_path):
         (["valid", "r_valid", "stub_r_valid"], {}, "stub1_r_valid"),
         (["valid"], {"clock": "r_valid"}, "stub_r_valid"),
         (["rst"], {"reset": "r_rst"}, "stub_r_rst"),
+        (["w"], {}, "stub_r_w"),
     ],
 )
 def test_a_register_of_the_stub_is_no_port(tmp_path, outs, dut, reg):
     top = {"reset": {"external": True}} if "reset" in dut else {}
-    stub = _gen(tmp_path, _bench(outs=outs, dut=dut, **top))("d1.sv")
+    agent = {"parameters": [{"name": "r_w", "default": 8}]} if outs == ["w"] else {}
+    stub = _gen(tmp_path, _bench(outs=outs, dut=dut, agent=agent, **top))("d1.sv")
     assert re.search(rf"^  logic {reg};$", stub, re.M)
     declared = re.findall(r"^\s+(?:input |output )?logic\s+(\w+)", stub, re.M)
     assert len(declared) == len(set(declared)), declared
@@ -188,3 +190,91 @@ def test_a_line_break_in_the_author_stays_in_the_comment(tmp_path):
     assert re.search(r"^// Author: +A B C$", text, re.M)
     cfg["project"]["author"] = "A  B"  # one line: as it is written
     assert re.search(r"^// Author: +A  B$", _gen(tmp_path, cfg)("a_agent.svh"), re.M)
+
+
+@pytest.mark.parametrize("name", ["p\n", "p\n\n", "\np", "p\nq"])
+def test_a_line_break_in_the_name_is_in_no_file(tmp_path, name):
+    """`name: |` in YAML ends with one: `compile.f` had a line `.`, make a line `.`."""
+    cfg = _bench(sim={}, regress={})
+    cfg["project"]["name"] = name
+    read = _gen(tmp_path, cfg)
+    want = " ".join(name.split())
+    for f in ("compile.f", "Makefile", "sim_xcelium.sh", "a_agent.svh"):
+        lines = read(f).splitlines()
+        assert any(want in line for line in lines[:12]), f
+        assert not [line for line in lines if re.match(r"(\.$|q\b)", line)], f
+
+
+# ---- a responder that answers in the same cycle ----------------------------
+
+
+@pytest.mark.parametrize("idle", [None, {"x": 0}])
+def test_a_combinational_responder_without_idle(tmp_path, idle):
+    agent = {"mode": "responder", "request_valid": "q", "respond": "combinational"}
+    text = _gen(tmp_path, _bench(agent={**agent, **({"idle": idle} if idle else {})}))(
+        "a_driver.svh"
+    )
+    assert ("m_active_drives++" in text) == ("m_active_drives;" in text) == bool(idle)
+
+
+# ---- the C model's bridge --------------------------------------------------
+
+C_MODEL = {
+    "scoreboards": [{"name": "sb", "source": "a", "reference_model": {"language": "c"}}]
+}
+
+
+@pytest.mark.parametrize(
+    "outs, var",
+    [
+        (["q"], "q"),
+        (["t"], "t_o"),
+        (["extr"], "extr_o"),
+        (["t", "t_o"], "t_o_o"),
+    ],
+)
+def test_an_output_named_like_a_variable_of_predict(tmp_path, outs, var):
+    text = _gen(tmp_path, _bench(outs=outs, analysis=C_MODEL))("d1_reference_model.svh")
+    body = text[text.index("::predict(") :]
+    assert f"  byte {var};\n" in body
+    assert f"  extr.{outs[0]} = {var};\n" in body
+    assert f"    {var}{',' if len(outs) > 1 else ''}\n" in body
+
+
+@pytest.mark.parametrize(
+    "type_, line",
+    [
+        ("p::pc#(2)::t", "extr.q = p::pc#(2)::t'(q);"),
+        ("cfg", "extr.q = cfg'(q);"),  # a variable of the monitor, not of predict()
+        ("t", "if (!$cast(extr.q, q))"),
+        ("logic signed [1:0]", "if (!$cast(extr.q, q))"),
+    ],
+)
+def test_the_models_answer_replaces_the_duts(tmp_path, type_, line):
+    """`extr` is a copy of what the DUT answered: a `$cast` that failed without a word
+    left that in the field, and the comparison passed."""
+    q = {"name": "q", "width": 2, "type": type_}
+    text = _gen(tmp_path, _bench(outs=[q], analysis=C_MODEL))("d1_reference_model.svh")
+    assert f"  {line}\n" in text
+    assert "void'($cast" not in text
+
+
+# ---- the flags of the field macros -----------------------------------------
+
+
+def test_field_macros_compare_the_payload_of_a_response(tmp_path):
+    """A two-stream model predicts the monitor agent's `fields:` in a new item."""
+    cfg = _bench(agent={"seq_item_style": "field_macros"})
+    fields = [
+        {"name": "payload", "kind": "queue"},
+        {"name": "note", "kind": "queue", "randomize": False},
+    ]
+    ports = {"inputs": [{"name": "y"}], "outputs": [{"name": "r"}]}
+    b = {"name": "b", "interface": "b_if", "sequence_item": "b_item", "ports": ports}
+    cfg["agents"].append({**b, "seq_item_style": "field_macros", "fields": fields})
+    cfg["analysis"] = {"scoreboards": [{"name": "s", "source": "a", "monitor": "b"}]}
+    item = _gen(tmp_path, cfg)("b_item.svh")
+    assert "`uvm_field_queue_int(payload, UVM_ALL_ON)" in item
+    assert "`uvm_field_queue_int(note, UVM_ALL_ON | UVM_NOCOMPARE)" in item
+    assert "`uvm_field_int(r, UVM_ALL_ON)" in item
+    assert "`uvm_field_int(y, UVM_ALL_ON | UVM_NOCOMPARE)" in item

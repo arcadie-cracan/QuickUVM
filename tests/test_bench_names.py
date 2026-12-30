@@ -26,8 +26,9 @@ def _agent(name, p, extra="", item=None, interface=None, ports=None):
     )
 
 
-def _two(extra="", **kw):
-    return "agents:\n" + _agent("ag", "a", extra, **kw) + _agent("bg", "b")
+def _two(extra="", ports2=None, **kw):
+    first = "agents:\n" + _agent("ag", "a", extra, **kw)
+    return first + _agent("bg", "b", ports=ports2)
 
 
 def _one(extra="", **kw):
@@ -64,6 +65,34 @@ def _parameter(name, extra=""):
     return _one(p) + "auto_virtual_sequences: false\n" + TESTS
 
 
+def _response(name):
+    """A two-stream scoreboard; the request has the other of the two names."""
+    other = {"compare": "copy", "copy": "compare"}[name]
+    first = _agent("ag", "a", ports=f"{{inputs: [{{name: {other}}}], outputs: []}}")
+    second = _agent("bg", "b", ports=f"{{inputs: [], outputs: [{{name: {name}}}]}}")
+    board = "analysis: {scoreboards: [{name: s, source: ag, monitor: bg}]}\n"
+    return "agents:\n" + first + second + board + TESTS
+
+
+def _responder(respond, port="rdata", item=None):
+    ports = (
+        f"{{inputs: [{{name: gnt}}, {{name: {port}, width: 8}}], "
+        "outputs: [{name: rv}, {name: addr, width: 8}]}"
+    )
+    mode = f", mode: responder, request_valid: rv, respond: {respond}"
+    return "agents:\n" + _agent("mem", "m", mode, item=item, ports=ports)
+
+
+def _reset(agents):
+    """The agent drives the DUT's reset: no `reset: {external: true}`."""
+    return "# agent-driven reset\n" + agents + TESTS
+
+
+RST_TR = "{inputs: [{name: rst_n}, {name: tr}], outputs: [{name: q}]}"
+STRUCT = (
+    "{inputs: [{name: s, struct: [{name: k, width: 1, enum: {idle: 0, burst: 1}}]}], "
+    "outputs: [{name: q}]}"
+)
 BURST = (
     "{inputs: [{name: d, width: 1, enum: {idle: 0, burst: 1}}], outputs: [{name: q}]}"
 )
@@ -81,14 +110,47 @@ REFUSED = {
     "name 'env_cfg', which": _two(_library("env_cfg")) + _runs("env_cfg"),
     "'factory'": _two(_library("factory")) + _runs("factory"),
     "'burst'": _one(_library("burst"), ports=BURST) + TESTS,
+    "value 'burst' of port 's'": _one(_library("burst"), ports=STRUCT) + TESTS,
+    "typedef 's_k_e' of port 's'": _one(_library("s_k_e"), ports=STRUCT) + TESTS,
+    "'step_0'": _one(
+        ", sequences: [{name: step_0}, {name: n1, kind: nested, steps: [step_0]}]"
+    )
+    + TESTS,
+    "'e'": _two(_library("e")) + _runs("e"),
+    "'p_sequencer'": _two(_library("p_sequencer")) + _virtual("p_sequencer") + TESTS,
+    "virtual sequence 'seq'": _two()
+    + _virtual("ag_seq").replace("v1", "seq")
+    + "tests: [{name: t1, vseq: seq}]\n",
+    "'ag_cfg'": _two() + _scoreboard("ag_cfg") + TESTS,
+    "'b_scoreboard'": _two() + _scoreboard("b_scoreboard") + TESTS,
+    "'b_probe_monitor'": _two()
+    + _scoreboard("b_probe_monitor")
+    + "probes: [{name: st, path: x, width: 2, coverage: true}]\n"
+    + TESTS,
     "port 'tr' of": _port("tr", STEPS),
     **{f"'{n}'": _two(item=n) + TESTS for n in "tr t cfg vif ap req rsp".split()},
+    **{f"'{n}' ": _two(item=n) + TESTS for n in ("extr", "results_ap", "m_sequencer")},
+    "name 'count'": _two(item="count")
+    + "tests: [{name: t1}, {name: t2, num_items: 7}]",
+    **{
+        f"name '{n}'": _responder(mode, item=n) + TESTS
+        for n, mode in (
+            ("req", "combinational"),
+            ("rsp", "prefetch"),
+            ("request_ap", "on_request"),
+        )
+    },
     **{f"port '{n}'": _port(n) for n in "copy compare randomize create".split()},
+    **{f"port '{n}' ": _port(n) for n in ("type_id", "srandom", "convert2string")},
+    "port 'compare' of agent 'bg' would": _response("compare"),
+    "port 'copy' of agent 'mem'": _responder("on_request", port="copy") + TESTS,
+    "port 'tr' of agent 'ag'": _reset("agents:\n" + _agent("ag", "a", ports=RST_TR)),
     "port 'do_copy'": _port("do_copy", side="out"),
     "port 'get_type_name'": _port("get_type_name", MACROS, "out"),
     **{
         f"parameter '{n}'": _parameter(n)
-        for n in "tr t cfg vif ap cg phase drv mon clk cb1 rst_n ad aq".split()
+        for n in "tr t cfg vif ap cg phase drv mon clk cb1 rst_n ad aq name "
+        "seq_item_port is_active sqr type_id".split()
     },
     "parameter 'ag_driver'": _parameter("ag_driver"),
     "parameter 'ag_item'": _parameter("ag_item"),
@@ -111,12 +173,34 @@ LEGAL = {
     "a port name": _port("name"),
     "a parameter W": _parameter("W"),
     "a parameter req": _parameter("req"),
-    "a parameter name": _parameter("name"),
+    "a port compare of an agent nothing compares": _two(
+        ports2="{inputs: [{name: compare}], outputs: [{name: copy}]}"
+    )
+    + _scoreboard("sbd")
+    + TESTS,
+    "a request with a port compare, a response with a port copy": _response("copy"),
+    "a combinational responder with a port copy": _two()
+    + _responder("combinational", port="copy").removeprefix("agents:\n")
+    + _scoreboard("sbd")
+    + TESTS,
+    "a field clk of a parameterized agent": _parameter(
+        "W", ", fields: [{name: clk, max_size: 4}]"
+    ),
+    "a port type_name of a parameterized agent": _one(
+        ", parameters: [{name: W, default: 8}]",
+        ports="{inputs: [{name: type_name}], outputs: [{name: q}]}",
+    )
+    + "auto_virtual_sequences: false\n"
+    + TESTS,
+    "an item count, one number of items": _two(item="count") + TESTS,
+    "a library sequence step_0 that nothing nests": _two(_library("step_0")) + TESTS,
     "a parameter mon_cb": _parameter("mon_cb"),
 }
 
 
 def _load(folder, text):
+    if "# agent-driven reset" in text:
+        text = text.replace("reset: {external: true}\n", "")
     (folder / "b.yaml").write_text(text, encoding="utf-8")
     return ProjectConfig.from_yaml(folder / "b.yaml")
 
@@ -124,8 +208,16 @@ def _load(folder, text):
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])
 @pytest.mark.parametrize("name", REFUSED)
 def test_refused(tmp_path, name, layout):
-    with pytest.raises(ValueError, match=re.escape(name)):
+    with pytest.raises(ValueError, match=re.escape(name.strip())):
         _load(tmp_path, HEAD + layout + REFUSED[name])
+
+
+def test_a_value_named_like_a_test(tmp_path):
+    """One package in a flat bench; with `layout: packaged` the test is in another."""
+    text = _one(ports=BURST.replace("burst", "t1")) + TESTS
+    with pytest.raises(ValueError, match="value 't1' of port 'd' of agent 'ag'"):
+        _load(tmp_path, HEAD + text)
+    _load(tmp_path, HEAD + "layout: packaged\n" + text)
 
 
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])
@@ -161,3 +253,35 @@ def test_the_blocks_of_a_composition(tmp_path):
     with pytest.raises(ValueError, match="'env_cfg'"):
         _load(tmp_path, top("two"))
     _load(tmp_path, top("one"))
+
+    def boundary(lib, extra="", item=None):
+        ag = "agents:\n" + _agent("bd", "c", _library(lib), item=item) + extra
+        run = f"tests: [{{name: t1, sequence: {{agent: bd, name: {lib}}}}}]\n"
+        return top("one").replace(TESTS, ag + run)
+
+    for name in ("seq", "e", "env_cfg"):
+        with pytest.raises(ValueError, match=f"name '{name}'"):
+            _load(tmp_path, boundary(name))
+    with pytest.raises(ValueError, match="'tr'"):
+        _load(tmp_path, boundary("s1", item="tr"))
+    _load(tmp_path, boundary("factory"))  # the base test there has no such member
+
+
+def test_what_a_cross_block_scoreboard_compares(tmp_path):
+    comb = "layout: packaged\ndut: {name: %s, combinational: true, reset: ''}\n"
+
+    def block(name, agents):
+        text = "project: {name: p}\n" + comb % name + "agents:\n" + agents
+        text += "analysis: {scoreboards: [], coverage: []}\n"
+        (tmp_path / f"{name}.yaml").write_text(text, encoding="utf-8")
+
+    named = "{inputs: [{name: bd}], outputs: [{name: compare}]}"
+    block("one", _agent("xg", "a") + _agent("yg", "b", ports=named))
+    block("two", _agent("zg", "c"))
+    subs = "subenvs: [{name: u0, config: one.yaml}, {name: u1, config: two.yaml}]\n"
+    top = "project: {name: p}\n" + comb % "soc" + subs + TESTS
+    board = "analysis: {scoreboards: [{name: x, source: %s, monitor: %s}]}\n"
+    _load(tmp_path, top)
+    _load(tmp_path, top + board % ("u0.yg", "u1.zg"))
+    with pytest.raises(ValueError, match="port 'compare' of agent 'yg'"):
+        _load(tmp_path, top + board % ("u1.zg", "u0.yg"))

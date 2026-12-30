@@ -111,7 +111,9 @@ class {{ agent.name }}_driver{{ agent.param_decl }} extends uvm_driver #({{ agen
         // the next edge. Nothing here is generatable: no generator emits protocol logic.
         // pragma quickuvm custom response_logic begin
         // pragma quickuvm custom response_logic end
+{% if agent.idle %}
         if (!driving_idle()) m_active_drives++;
+{% endif %}
       end
       else drive_idle();
     end

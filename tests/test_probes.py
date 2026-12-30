@@ -289,6 +289,7 @@ def test_a_typedef_and_a_coverpoint_of_one_name_are_two_scopes(tmp_path):
         ([_struct_probe("s_a", _BIT), {"name": "a_t"}], "its field 's_a_t'"),
         ([{"name": "s_a", "enum": {"P": 0}}, {"name": "a_e"}], "its field 's_a_e'"),
         ([{"name": "p", "enum": {"vif": 0}}], "enum value name 'vif'"),
+        ([{"name": "p", "enum": {"type_id": 0}}], "enum value name 'type_id'"),
         (
             [_struct_probe("p", [{"name": "m", "enum": {"p_t": 0}}])],
             "enum value name 'p_t'",
@@ -339,3 +340,10 @@ def test_a_real_probe_alone_may_be_named_mon_cb(tmp_path):
     # no integral probe, no clocking block
     _gen(tmp_path, [ProbeConfig(name="mon_cb", path="x", real=True)])
     assert "clocking" not in (tmp_path / "d_probe_if.sv").read_text()
+
+
+@pytest.mark.parametrize("coverage", [False, True])
+def test_an_empty_type_is_no_type(tmp_path, coverage):
+    probe = ProbeConfig(name="st", path="x", width=3, type="", coverage=coverage)
+    out = _gen(tmp_path, [probe])
+    assert "logic [2:0]" in (out / "d_probe_if.sv").read_text(encoding="utf-8")

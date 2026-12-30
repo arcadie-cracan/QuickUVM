@@ -19,7 +19,9 @@
 // fields are not passed to C.
 {% endif %}
 //----------------------------------------------------------------------
-{% set ns = namespace(sig=[], call=[], outs=[]) %}
+{# predict() has a variable per output, beside its own `t` and `extr` #}
+{% set _ports = pa.all_ports | map(attribute=1) | map(attribute="name") | list %}
+{% set ns = namespace(sig=[], call=[], outs=[], vars={}) %}
 {% for port in pa.input_ports %}
 {% set _arg = (port.dpi_sv_type ~ "'(t." ~ port.name ~ ")") if port.is_typed else ("t." ~ port.name) %}
 {% set ns.sig = ns.sig + ["input " ~ port.dpi_sv_type ~ " " ~ port.name] %}
@@ -27,7 +29,14 @@
 {% endfor %}
 {% for port in pa.output_ports %}
 {% set ns.sig = ns.sig + ["output " ~ port.dpi_sv_type ~ " " ~ port.name] %}
-{% set ns.call = ns.call + [port.name] %}
+{% set _v = namespace(name=port.name) %}
+{% if port.name in ["t", "extr"] %}
+{% for k in range(1, _ports | length + 2) if _v.name in ["t", "extr"] and port.name ~ "_o" * k not in _ports %}
+{% set _v.name = port.name ~ "_o" * k %}
+{% endfor %}
+{% endif %}
+{% set ns.vars = dict(ns.vars, **{port.name: _v.name}) %}
+{% set ns.call = ns.call + [_v.name] %}
 {% set ns.outs = ns.outs + [port] %}
 {% endfor %}
 
@@ -40,7 +49,7 @@ import "DPI-C" function void {{ dut.name }}_predict(
 function {{ pa.sequence_item }} {{ dut.name }}_predictor::predict({{ pa.sequence_item }} t);
   {{ pa.sequence_item }} extr = {{ pa.sequence_item }}::type_id::create("extr");
 {% for port in ns.outs %}
-  {{ port.dpi_sv_type }} {{ port.name }};
+  {{ port.dpi_sv_type }} {{ ns.vars[port.name] }};
 {% endfor %}
   extr.copy(t);   // carry the sampled inputs (and any non-predicted fields) through
   {{ dut.name }}_predict(
@@ -49,7 +58,14 @@ function {{ pa.sequence_item }} {{ dut.name }}_predictor::predict({{ pa.sequence
 {% endfor %}
   );
 {% for port in ns.outs %}
-  {{ port.sampled("extr." ~ port.name, port.name) }}
+{% set _set = port.sampled("extr." ~ port.name, ns.vars[port.name], ["t", "extr"] + ns.vars.values() | list) %}
+{% if _set.startswith("void") %}
+  // extr.{{ port.name }} is a copy of what the DUT answered until this assigns it
+  if (!$cast(extr.{{ port.name }}, {{ ns.vars[port.name] }}))
+    `uvm_error("DPI_MODEL", "{{ dut.name }}_predict: the value of `{{ port.name }}` is none of its type")
+{% else %}
+  {{ _set }}
+{% endif %}
 {% endfor %}
   return extr;
 endfunction

@@ -3,10 +3,11 @@
 ## Unreleased
 
 - **With `seq_item_style: field_macros`, a scoreboard compares what the DUT answered.**
-  The outputs were registered with `UVM_NOCOMPARE` and the inputs without it, so
-  `compare()` looked at what was driven, which the model copies: every vector passed,
-  whatever the DUT did. It is as in the `manual` style now, whose `do_compare()` was
-  right. **Look at this before you generate such a bench again**: a mismatch it reports
+  The outputs were registered with `UVM_NOCOMPARE` and the inputs without it, so of the
+  ports `compare()` looked at what was driven, which the model copies: a vector passed
+  whatever the DUT put on its outputs. The outputs are compared now, as the `manual`
+  style's `do_compare()` does, and the inputs are not; `fields:` are compared as they
+  were. **Look at this before you generate such a bench again**: a mismatch it reports
   now was there before.
 - **An `enum:` or `type:` field holds the bits that were on the line, also when they are
   no value of the type.** The driver holds its lines at all ones until its first item;
@@ -14,11 +15,14 @@
   failed without a word, and the field stayed X. The model predicted from X while the
   DUT had seen 3: a false mismatch on the first vector, in any bench whose monitor
   samples before the first item (no `emit_when:`). The monitor uses a static cast now,
-  and a value without a name is printed as bits. A covered `enum` probe counted the
+  and a value without a name is printed as bits. (One exception: a `type:` without its
+  package that is called like a variable of the monitor: `t`, `tr`, `vif`, `cfg`, `ap`.)
+  A covered `enum` probe counted the
   state BEFORE an unnamed one again; it counts nothing there now. Three shapes that
   did not compile are generated: an `enum:` or `type:` port as a responder's
   `request_ready` or as an agent-driven reset, and, with `reference_model: {language:
-  c}`, an output whose `type:` is more than a name (`logic signed [1:0]`).
+  c}`, an output whose `type:` is more than a name (`logic signed [1:0]`). An output
+  named `t` or `extr` compiles with a C model too.
 - **A probe with `struct:` and `coverage: true` is generated.** It ended in a Python
   traceback. The probe monitor declares the struct (nested structs and enums included)
   and has a coverpoint per member, `cp_<probe>_<member>`; an enum member has a bin per
@@ -38,18 +42,25 @@
   address range like `[2147483648, 4294967295]` held negative values.
 - **More shapes that generated and did not compile.** `register_model.coverage: true` with
   `layout: packaged` (no package had the class; `<dut>_reg_cg` and `<dut>_reg_cb` are
-  names of the environment's package there now); `instances` with a reset among the
-  agent's ports (connected twice); an output `r_<x>` next to an output `<x>`, in the
-  DUT's stub; a line break in `project.name` or `project.author`. A register model
-  whose `bus_agent` has `replicas` is refused: it needs one sequencer.
+  names of the environment's package there now); a responder with `respond:
+  combinational` and no `idle:` (a counter was not declared); `instances` with a reset
+  among the agent's ports (connected twice); an output `r_<x>` next to an output `<x>`,
+  in the DUT's stub; a line break in `project.name` or `project.author`. A register
+  model whose `bus_agent` has `replicas` is refused: it needs one sequencer.
 - **Two names that become one in an ordinary bench are refused, with both owners named**,
-  as 1.12.0 does for a composition. Each generated and did not compile: a scoreboard
-  `<agent>_agnt`, `env_cfg` or `vsqr`; an agent `env`; an interface `dut`; a library
-  sequence named like a member of the test that starts it (`seq`, `e`, `env_cfg`) or
-  like a handle of a virtual sequence (`<agent>_seq1`); an item `tr`, `t`, `cfg`, `vif`,
-  `ap`, `req` or `rsp`; a port `copy`, `compare`, `randomize`, `create` and the other
-  functions of the item; a parameter named like a port, a member or a class of its
-  agent. An item port named `tr`, `vif` or `name` is not refused: those compile.
+  as 1.12.0 does for a composition. Each generated and did not compile:
+  - a scoreboard `<agent>_agnt`, `env_cfg` or `vsqr`, an agent `env`, an interface `dut`;
+  - a library or virtual sequence named like a member of the test that starts it (`seq`,
+    `e`, `env_cfg`; in a composition too), or a library sequence named like a handle of a
+    virtual or nested sequence (`<agent>_seq1`, `step_0`);
+  - an item `tr`, `t`, `cfg`, `vif`, `ap`, `req`, `rsp` or `extr`;
+  - a port `randomize`, `create`, `convert2string` or another function of the item, and
+    `compare` or `copy` where a scoreboard or a responder calls that function on the item;
+  - a port `tr` when the agent has an `incrementing` sequence or drives the reset;
+  - a parameter named like a port, a class or one of the variables (`tr`, `cfg`, `vif`,
+    `drv`...) of its agent;
+  - a value of a port's `enum:`, or a typedef made for the port, named like a sequence, a
+    test or an item of the same package.
 
 ## 1.12.0 — 2026-12-29
 

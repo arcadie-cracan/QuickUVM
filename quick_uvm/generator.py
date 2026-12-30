@@ -758,6 +758,7 @@ class Generator:
         taken = {p.name for _, p in _dut_ports} | {cfg.dut.clock, cfg.dut.reset}
         taken |= {port for port, _ in cfg.dut_clock_ports}
         taken |= {r.name for r in cfg.effective_resets}
+        taken |= {q.name for a in cfg.agents for q in a.parameters}
         base_ctx["dut_stub_reg"] = next(
             pre
             for pre in ("r_", *(f"stub{n or ''}_r_" for n in range(len(taken) + 1)))
