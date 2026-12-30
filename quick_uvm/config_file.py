@@ -69,19 +69,25 @@ def _is_damaged_utf8(raw: bytes) -> bool:
     `« vérifié\u00a0»`, `«È»` and `2 ×\u00a08` hold, by accident, a character of an
     alphabet that is not the one of the text, and that says nothing. Is it a character
     of Europe (`Š`, `à`), its neighbours tell: before a letter, or after a small one, it
-    is UTF-8. Alone (`à`), it weighs as much as one damaged byte.
+    is UTF-8. Alone (`à`), it weighs as much as one damaged byte. A character of another
+    alphabet needs the majority: two capitals of Czech or Polish side by side, in the
+    code page 1250, are one by accident (`ČÍŽEK`, `ŁÓŻKO`).
     """
     text = raw.decode("utf-8", "surrogateescape")
-    damaged = possible = 0
+    damaged = possible = exotic = other = 0
     for found in re.finditer(r"[^\x00-\x7f]", text):
         char, at = found[0], found.start()
         if "\udc80" <= char <= "\udcff":  # a byte that is no UTF-8
             damaged += 1
             continue
-        if char.encode()[1:].strip(_AFTER_A_WORD):
-            return True
         common = char <= "\u00ff" or "\u0370" <= char <= "\u03ff"  # à, «, µ, λ
-        if not (common or char <= "\u017f" or char in "ȘșȚț"):
+        european = common or char <= "\u017f" or char in "ȘșȚț"
+        if char.encode()[1:].strip(_AFTER_A_WORD):
+            if european or char > "\u07ff":
+                return True
+            exotic += 1
+        if not european:
+            other += 1
             continue
         before, after = text[max(at - 1, 0) : at], text[at + 1 : at + 2]
         if re.fullmatch("[a-z]", before):
@@ -92,7 +98,7 @@ def _is_damaged_utf8(raw: bytes) -> bool:
         if re.fullmatch("[A-Za-z]", after):
             return True
         possible += common
-    return possible >= damaged
+    return possible >= damaged or (exotic > 0 and other > damaged)
 
 
 def _word_at(raw: bytes, at: int, encoding: str) -> str:

@@ -251,6 +251,9 @@ CODE_PAGE = [
     ("cp1250", "mașină de stare, ieșire și intrare"),
     ("cp1250", "Își „verifică” ÎNȘTIINȚAREA"),
     ("cp1250", "ÎȘI CÂȘTIGĂ, CĂȘTIGUL"),
+    ("cp1250", "ČÍŽEK"),
+    ("cp1250", "PŘÍŠTÍ"),
+    ("cp1250", "ŁÓŻKO"),
 ]
 
 
