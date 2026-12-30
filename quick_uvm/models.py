@@ -439,6 +439,23 @@ def _collect_struct_typedefs(members: list[StructMember], prefix: str) -> list[d
     return out
 
 
+def _four_state(typedefs: list[dict]) -> list[dict]:
+    """`typedefs` with 4-state members, for a struct that is SAMPLED: in a `bit` an X of
+    the design is a 0, so a check against 0 passes and a covergroup counts it."""
+    return [
+        td
+        if td["kind"] == "enum"
+        else {**td, "decls": [re.sub(r"^bit ", "logic ", d) for d in td["decls"]]}
+        for td in typedefs
+    ]
+
+
+def _legal_enum(labels: dict[str, int]) -> str:
+    """The label a field of this enum starts at: the one that is 0, as a plain field
+    starts at 0, else the first one written."""
+    return next((n for n, v in labels.items() if v == 0), next(iter(labels)))
+
+
 def _is_type_name(text: str) -> bool:
     """Whether a static cast can be written with it: `op_t`, `pkg::op_t`, `int`,
     `cls#(.W($clog2(4)))::t`."""
@@ -713,6 +730,42 @@ class PortConfig(_SchemaModel):
         if not self.struct:
             return []
         return _collect_struct_typedefs(self.struct, self.name)
+
+    @property
+    def sampled_typedefs(self) -> list[dict]:
+        """`struct_typedefs` for an OUTPUT, which is sampled: 4-state members."""
+        return _four_state(self.struct_typedefs)
+
+    @property
+    def sampled_type(self) -> str:
+        """`sv_type` for an OUTPUT: 4-state, as a plain-width output is (`logic`). The
+        model compares with `===`, which is there to see an X; a `bit` has none."""
+        if self.packed_dims:
+            return "logic " + "".join(f"[{d - 1}:0]" for d in self.packed_dims)
+        return self.sv_type
+
+    @property
+    def legal_start(self) -> list[str]:
+        """What `new()` assigns to an input that is not randomized and is an enum, or a
+        struct with an enum inside: the rest of the assignment, `` = NOP`` or
+        ``.op = NOP``. Its type is 4-state, so without this it starts at X, which the
+        driver puts on the DUT's pin; a plain input starts at 0."""
+
+        def enums(members: list[StructMember], path: str) -> list[str]:
+            out: list[str] = []
+            for m in members:
+                here = f"{path}.{m.name}"
+                if m.enum:
+                    out.append(f"{here} = {_legal_enum(m.enum)}")
+                out += enums(m.struct or [], here)
+            return out
+
+        if self.randomize and self.rand_mode:
+            return []
+        if self.enum:
+            return [f" = {_legal_enum(self.enum)}"]
+        inside = enums(self.struct or [], "")
+        return [" = '0", *inside] if inside else []
 
     @property
     def dpi_sv_type(self) -> str:
@@ -1232,7 +1285,11 @@ class AgentConfig(_SchemaModel):
     @property
     def is_continuous(self) -> bool:
         """The CONTINUOUS responder shape — non-blocking driver + drive-idle-on-miss."""
-        return self.is_responder and bool(self.idle) and self.respond == "on_request"
+        return (
+            self.is_responder
+            and bool(self.idle)
+            and self.respond in ("on_request", "pipelined")
+        )
 
     @property
     def is_proactive(self) -> bool:
@@ -1711,7 +1768,8 @@ class AgentConfig(_SchemaModel):
                     f"agent '{self.name}': request_ready='{self.request_ready}' must "
                     f"be 1 bit (a handshake qualifier), got {rr.bit_width}."
                 )
-        # idle composes with on_request (the CONTINUOUS shape) and combinational
+        # idle composes with on_request and pipelined (the CONTINUOUS shape: the driver
+        # lowers a response the cycle after it is taken) and with combinational
         # (zero-slack parking values) — but prefetch has NO per-cycle drive path, so
         # idle+prefetch validated and then generated a bench whose SILENT_RESPONDER
         # check can never be satisfied (it always fails; the request_ready validator
@@ -2370,8 +2428,9 @@ class ScoreboardSpec(_SchemaModel):
     match_key: str | None = None  # monitor-item field to key on; required iff OOO
     # A2 — latency window: max request→response latency in CLOCK CYCLES. When set,
     # the comparator flags (SB_LATENCY) a response that matches its request but
-    # arrived later than this; a response that never arrives is caught by
-    # SB_LEFTOVER. Two-stream only.
+    # arrived later than this, and at the end of the test one that never arrived
+    # although its window had closed. An expected still inside its window then is
+    # only the SB_LEFTOVER warning (the test may have ended early). Two-stream only.
     # Works with both match modes: the OoO pool stamps each pooled
     # expected; the in-order pair holds expected in a stamped local queue.
     max_latency: int | None = None
@@ -3499,16 +3558,8 @@ class ProbeConfig(_SchemaModel):
 
     @property
     def struct_typedefs(self) -> list[dict]:
-        """The port's typedefs with 4-state members (a port's are `bit`): in a `bit`
-        an X of the design is a 0, and the covergroup would count it."""
-        if self.real:
-            return []
-        return [
-            td
-            if td["kind"] == "enum"
-            else {**td, "decls": [re.sub(r"^bit ", "logic ", d) for d in td["decls"]]}
-            for td in self._as_port.struct_typedefs
-        ]
+        """The port's typedefs with 4-state members: a probe is sampled."""
+        return [] if self.real else self._as_port.sampled_typedefs
 
     @property
     def coverpoints(self) -> list[tuple[str, str]]:
@@ -4977,7 +5028,8 @@ class ProjectConfig(_SchemaModel):
                 if fifo:
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
-                    own += " m_accepted m_answered"
+                    own += " m_accepted m_answered m_patience m_ending m_owed"
+                    own += " answered waited"
                 if a.is_responder:
                     own += " m_responses" + (" m_t0" if a.is_prefetch else "")
                     own += " m_active_drives" if a.idle else ""

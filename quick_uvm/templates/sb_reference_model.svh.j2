@@ -76,9 +76,6 @@ endfunction
 // Two-stream scoreboard: `t` is the observed {{ sb_in_agent.name }} (request) item;
 // return the EXPECTED {{ sb_out_agent.name }} (response) item it should produce.
 function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   {{ sb_out_item }} extr = {{ sb_out_item }}::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)
@@ -88,20 +85,40 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
 {% for out in sb_out_agent.output_ports %}
   //   extr.{{ out.name }} = ...;   // from t.<request field>
 {% endfor %}
-
-  // AN UNFILLED SEAM CANNOT FAIL. `extr` is a copy of what was OBSERVED, so leaving this
-  // stub in place makes expected == actual for every field: the scoreboard reports
-  // "N Ran / N Passed" against a DUT it never modelled. That is a green bench measuring
-  // nothing, and it is the single easiest way to fool yourself with this generator.
+{% set _both = [sb_in_agent, sb_out_agent] | selectattr("input_ports") | selectattr("output_ports")
+   | rejectattr("is_responder") | list %}
+{% if _both and not dut.combinational %}
+{% set _in = _both[0].input_ports[0] %}
+{% set _at = "vif." if _both[0].active else "vif.cb1." %}
   //
-  // So the stub FAILS until you replace it. Delete this line as you write the model.
+  // THE INPUTS AND THE OUTPUTS OF ONE ITEM ARE ONE CLOCK APART: the inputs are those the
+  // DUT takes at one edge, the outputs those it shows at the next. So `valid && ready` of
+  // one item, when one of the two is an input and the other an output, is NOT the
+  // handshake. To have a whole item at one edge, read the inputs again in the monitor's
+  // section `sample_dut_additional`, for every input of the agent ({{ _both[0].name }}):
+  //   {{ _in.sampled("t." ~ _in.name, _at ~ _in.name) }}
+  // `valid && ready` is the handshake then. To publish only the items that were taken, add
+  // `t.<valid> &= t.<ready>;` there and set `emit_when: <valid>` on the agent.
+{% endif %}
+  //
+  // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
+  // `class_item_additional` ({{ sb_prefix }}_predictor.svh), or here, in a block:
+  //   begin
+  //     static logic [7:0] prev = '0;
+  //     ...
+  //   end
+  // A line outside the marked sections is written over by the next generation.
+
+  // THE MODEL IS NOT WRITTEN. `extr` is a new item, not a copy of what was observed: its
+  // outputs are X until they are assigned, so no compare would say anything about the
+  // DUT. The stub stops the test until you replace it. Delete this line as you write the
+  // model.
   // (If this DUT genuinely needs no data-path scoreboard, set `analysis.scoreboards: []`
   // rather than leaving the seam empty — see examples/fifo.)
   `uvm_fatal("UNFILLED_PREDICTOR",
-             {"the `prediction_logic` seam is still the generated stub, so `extr` is just ",
-              "a copy of what was observed and every compare would trivially pass. Model ",
-              "the DUT here, or set `analysis.scoreboards: []` if it needs no data-path ",
-              "scoreboard."})
+             {"the `prediction_logic` seam is still the generated stub, so nothing is ",
+              "predicted: the outputs of `extr` are X. Model the DUT here, or set ",
+              "`analysis.scoreboards: []` if it needs no data-path scoreboard."})
   // pragma quickuvm custom prediction_logic end
 
   `uvm_info("CALC #2", extr.convert2string(), UVM_FULL)
@@ -110,9 +127,6 @@ endfunction
 {% else %}
 
 function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   {{ sb_out_item }} extr = {{ sb_out_item }}::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)
@@ -122,24 +136,38 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
 
   // pragma quickuvm custom prediction_logic begin
   // TODO: Replace this stub with the actual DUT prediction.
-  // Example for a simple register (din → dout):
-{% if dut.reset %}
-{% set _rname = sb_in_reset.name if sb_in_reset else dut.reset %}
-{% set _ral = sb_in_reset.active_low if sb_in_reset else dut.reset_active_low %}
-  // if ({% if _ral %}!{% endif %}extr.{{ _rname }}) begin
+{# The item has a reset field only when its agent drives the reset (`sb_in_reset`); with
+   any other reset the monitor starts after it, and the model never sees it. #}
+{% set _rname = sb_in_reset.name if sb_in_reset else "" %}
+{% set _ins = sb_in_agent.input_ports | rejectattr("name", "equalto", _rname) | list %}
+{% if _ins and sb_in_agent.output_ports %}
+  // Example for {{ "an output that follows an input" if dut.combinational else "a simple register (din → dout)" }}:
+{% if sb_in_reset %}
+  // if ({% if sb_in_reset.active_low %}!{% endif %}extr.{{ _rname }}) begin
 {% for port in sb_in_agent.output_ports %}
-  //   extr.{{ port.name }} = '0;
+  //   {{ port.sampled("extr." ~ port.name, "'0", ["t", "extr"]) }}
 {% endfor %}
   // end else begin
+{% endif %}
 {% for out in sb_in_agent.output_ports %}
-{% for inp in sb_in_agent.input_ports %}
-{% if inp.name != _rname %}
-  //   extr.{{ out.name }} = extr.{{ inp.name }};
-{% endif %}
+  //   {{ out.sampled("extr." ~ out.name, "extr." ~ _ins[0].name, ["t", "extr"]) }}
 {% endfor %}
-{% endfor %}
+{% if sb_in_reset %}
   // end
+{% elif dut.reset and not dut.combinational %}
+  // (`extr` has no reset field: no item is sampled before the reset is over.)
 {% endif %}
+{% else %}
+  //   extr.<output> = <what the DUT should have answered>;
+{% endif %}
+  //
+  // STATE KEPT FROM ONE CALL TO THE NEXT: declare it in the predictor's own section
+  // `class_item_additional` ({{ sb_prefix }}_predictor.svh), or here, in a block:
+  //   begin
+  //     static logic [7:0] prev = '0;
+  //     ...
+  //   end
+  // A line outside the marked sections is written over by the next generation.
 
   // AN UNFILLED SEAM CANNOT FAIL. `extr` is a copy of what was OBSERVED, so leaving this
   // stub in place makes expected == actual for every field: the scoreboard reports

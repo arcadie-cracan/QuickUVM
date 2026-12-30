@@ -1015,7 +1015,8 @@ multi-transaction-type scoreboards all landed (see the status blocks below).
 - **Latency window landed:** `max_latency: <cycles>` on an out-of-order scoreboard
   stamps each pooled expected with `$realtime` and flags (`SB_LATENCY`) a response
   that arrived later than the window (cycles × clock period, emitted as a timescale-
-  independent time literal); a never-arriving response is caught by `SB_LEFTOVER`, and
+  independent time literal), and at the end of the test one that never came although its
+  window had closed (a younger one is the `SB_LEFTOVER` warning);
   the data check is not skipped on a late match. The window is end-to-end *monitored*
   latency (req-monitor → rsp-monitor sample points). Validated on `reqrsp`:
   `max_latency: 8` passes 30/30, `max_latency: 3` fails every slow-lane (5-cycle)
