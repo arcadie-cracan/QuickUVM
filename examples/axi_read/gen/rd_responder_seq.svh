@@ -79,6 +79,7 @@ class rd_responder_seq extends uvm_sequence #(rd_item);
         foreach (ready[i]) if (ready[i] < pick) pick = ready[i];
         req = id_q[pick].pop_front();
         outstanding--;
+        p_sequencer.request_taken(req);
 
         rsp = rd_item::type_id::create("rsp");
         rsp.copy(req);   // seed the response from the request (id/addr/tag preserved)
@@ -87,6 +88,8 @@ class rd_responder_seq extends uvm_sequence #(rd_item);
         // memory model, a protocol response, an error policy. The default echo is almost
         // never right. No generator emits protocol logic; switching on_request<->pipelined
         // preserves whatever you write here.
+        // (A request that you answer yourself, or that needs no answer: count it with
+        // `p_sequencer.m_answered++;` and say `continue;`.)
         // pragma quickuvm custom response_logic begin
         // Build the R beat for the request we chose to answer. `req` is that request (its
         // AR fields are populated); reflect its id and return a single-beat read whose data

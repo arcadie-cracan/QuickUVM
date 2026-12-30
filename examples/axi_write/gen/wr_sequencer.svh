@@ -32,6 +32,7 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
   // request is not one of theirs. (A test may change it.)
   int unsigned m_patience = 1000;
   protected wr_item m_open[$];   // accepted and not answered yet, oldest first
+  protected wr_item m_taken;     // the one the sequence took up last
   protected bit          m_named;    // the sequence says WHICH request it answered
   protected bit          m_ending;
   protected int unsigned m_due;      // how many were accepted before the end
@@ -54,10 +55,22 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
     m_open.push_back(req);
   endfunction
 
+  // The sequence takes `req` up. What code of yours counted until now (`m_answered++`)
+  // was for the requests before it.
+  virtual function void request_taken(wr_item req);
+    settle_counted(m_taken);
+    m_taken = req;
+  endfunction
+
   virtual function void request_answered(wr_item req);
     m_answered++;
-    // Once, or once more for each answer that code of yours counted itself (`m_answered++`,
-    // where one response answers several requests).
+    settle_counted(req);
+  endfunction
+
+  // One request goes off the list for each answer, those that code of yours counted itself
+  // among them: `m_answered++` where one response answers several requests, or where the
+  // section sends its own response, or none, and says `continue`.
+  protected function void settle_counted(wr_item req);
     while (m_open.size() != 0 && m_open.size() + m_answered > m_accepted) settle_one(req);
   endfunction
 
@@ -65,7 +78,7 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
   protected function void settle_one(wr_item req);
     int hit[$];
     hit = m_open.find_first_index(r) with (r == req);
-    if (hit.size() == 0)
+    if (hit.size() == 0 && req != null)
       hit = m_open.find_first_index(r) with (r.awid === req.awid);
     if (hit.size() == 0) hit.push_back(0);
     if (hit[0] < m_owed) m_owed--;
@@ -75,11 +88,13 @@ class wr_sequencer extends uvm_sequencer #(wr_item);
   // How many requests accepted before the end have no answer. (A sequence of your own that
   // only counts, `m_accepted++` and `m_answered++`, is taken to answer in order.)
   protected function int unsigned unanswered();
+    settle_counted(m_taken);
     if (m_named) return m_owed;
     return (m_answered < m_due) ? m_due - m_answered : 0;
   endfunction
 
   protected function void fix_what_is_owed();
+    settle_counted(m_taken);
     m_due  = m_accepted;
     m_owed = m_open.size();
   endfunction

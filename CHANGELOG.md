@@ -4,10 +4,10 @@
 
 **Look at these before you generate an existing bench again** (each has its entry below):
 
-- a passive agent with inputs and outputs on a clocked DUT pairs the inputs of one edge
-  with the outputs of the next, as an active agent does. A model that uses `t.valid &&
-  t.ready` of one such item, one of them an input and the other an output, was right and
-  now needs a line in the monitor (see the entry);
+- a passive agent with inputs and outputs on a clocked DUT, when it is the source of a
+  single-stream scoreboard, pairs the inputs of one edge with the outputs of the next,
+  as an active agent does. A model that was adjusted to the old pairing, or that uses
+  `t.valid && t.ready` of one such item, has to change (see the entry);
 - a response that never came is an error with `max_latency`, no longer a warning;
 - an X on a `packed_dims` or `struct` output is a mismatch, it used to read as 0;
 - a port with a built-in `type:` and no `width:` has the width of its type now: `{type:
@@ -77,13 +77,14 @@
     `drv`...) of its agent;
   - a value of a port's `enum:`, or a typedef made for the port, named like a sequence, a
     test or an item of the same package.
-- **A passive agent pairs inputs and outputs as an active one does, on a clocked DUT.**
-  An item holds the inputs that the DUT takes at one edge and the outputs that it shows
-  at the next. Before, an input moved by another block's register was read after the
-  edge, so it was the input of the next edge. The inputs, and the reset among them, are
-  read through the clocking block now. This changes results for passive agents that have
-  inputs and outputs: blocks composed through `connections`, or lines driven by your own
-  RTL.
+- **A passive agent that a single-stream scoreboard compares pairs inputs and outputs as
+  an active one does, on a clocked DUT.** An item then holds the inputs that the DUT
+  takes at one edge and the outputs that it shows at the next. Before, an input moved by
+  another block's register was read after the edge, so it was the input of the next
+  edge, and a plain model (`out = in`) failed on almost every vector. The inputs, and
+  the reset among them, are read through the clocking block there. It is so for the
+  source agent of a scoreboard without a `monitor:`, declared or inferred, also in a
+  composed block.
   - A model that computes the outputs from the inputs of the same item, and was adjusted
     to the old pairing, has to lose the adjustment.
   - A model that uses `t.valid && t.ready` of one item, when one of the two is an input
@@ -93,7 +94,9 @@
     then taken at one edge, and the model stays as it is. The section is kept when you
     generate again.
 
-  Passive agents with inputs only, active agents and combinational DUTs are unchanged.
+  Every other passive agent is read as in 1.12.0: the source or the monitor of a
+  two-stream or cross-block scoreboard, an agent that no scoreboard compares, a VIP, an
+  agent with inputs only. Active agents and combinational DUTs are unchanged.
 - **A passive agent with only outputs, on a clock the DUT drives, can keep the first
   edge**, which is the first bit of a frame when the clock is gated. It is kept when the
   agent has `emit_when:`, or when no scoreboard can compare its stream. Where a
@@ -115,8 +118,10 @@
   answered is an error, whatever was answered after it: with `reorder_policy: priority`
   that is also an id that never gets its turn while a lower one keeps asking. The
   message shows the oldest such request. Code of yours that counts with `m_accepted` and
-  `m_answered` still works. A parameter of a pipelined agent named like a new member of
-  the sequencer (`m_open`, `m_due`, `settle`, `request_accepted`...) is refused.
+  `m_answered` still works, also a `response_logic` section that sends its own response,
+  or needs none, and says `p_sequencer.m_answered++; continue;`. A parameter of a
+  pipelined agent named like a new member of the sequencer (`m_open`, `m_due`,
+  `m_taken`, `settle`, `request_accepted`...) is refused.
 - **`idle:` works on a `respond: pipelined` responder.** It was accepted and only set
   the first value, so each response stayed on the bus and the DUT took it again every
   clock.
@@ -129,23 +134,28 @@
 - **An enum input that is not randomized starts at a legal value**: the label that is 0,
   or else the first one. It used to drive X. The same holds for an enum inside a struct.
   The generated code writes the value and names the label in a comment, so a label may
-  have the name of a port or of a UVM method.
+  have the name of a port or of a UVM method, and a port may be called like the enum's
+  typedef (`op_e` next to `op`).
 - **The text of the stubs is true of the bench it is in.** The predictor's example tests
   a reset only if the item has one. If the reset is a port of another agent, the stub
   says that items are sampled during reset too, and how to keep them away from the
   model. It says where to keep state so that the next generation does not remove it. The
   two-stream predictor says that its response starts at X, or at 0 for an output whose
-  `type:` has no X (`int`, `byte`). Both predictors say that the inputs and outputs of
-  one item are one clock apart (so `valid && ready` of an item is not the handshake),
-  and what to write to get the handshake.
+  `type:` has no X (`int`, `byte`). Both predictors say how far apart the inputs and the
+  outputs of one item are (one clock, so `valid && ready` of an item is not the
+  handshake; for a passive agent that is read as in 1.12.0, it can be the same edge),
+  and what to write to have both at one edge.
 - **A DUT reset that an agent declares and none drives is refused.** `dut.reset` as an
-  input of a passive agent next to an active one, or listed under `outputs`, was
-  generated with exit 0: the top took the reset from that agent's interface and nobody
-  drove it. The same holds for an `inouts` line of a passive agent without a `pullup`.
-  In a composition every block is asked, nested ones too: there a `connections:` entry
-  may drive a passive agent's input, and such a block stays legal. The message names the
-  block and the agent. Remove the port (the testbench top then generates the reset),
-  give it to an active agent's `inputs`, or connect it.
+  input of a passive agent next to an active one, or written in the file and listed
+  under `outputs`, was generated with exit 0: the top took the reset from that agent's
+  interface and nobody drove it. The same holds for an `inouts` line of a passive agent
+  without a `pullup`. In a composition every block is asked, nested ones too: there a
+  `connections:` entry may drive a passive agent's input, and such a block stays legal.
+  The message names the block and the agent. Remove the port (the testbench top then
+  generates the reset), give it to an active agent's `inputs`, or connect it. A DUT that
+  drives a port called `rst_n` while the file does not write `dut.reset` (a reset
+  synchronizer) is generated as before, with a note: that bench generates no reset, so
+  name the DUT's reset input in `dut.reset`, or write `dut.reset: ''`.
 - **An active-low reset or a stepped field that is not random is refused.** `randomize:
   false` or `rand_mode: false` on a reset an agent drives, and `rand_mode: false` on the
   field of an `incrementing` sequence, keep the field at 0, so randomization failed at
@@ -158,7 +168,10 @@
   one wire. The width is the type's now. **If the DUT's port is one wire, write `width:
   1`**: `{type: int, width: 1}` generates the one wire it did. A written `width:` that
   contradicts the type is refused; a wider type by name (`int` on 8 wires) stays legal.
-  Generate again a VIP that was made with such a port.
+  A VIP's manifest says the width of every port with a `type:`, so a bench that uses the
+  VIP has the VIP's wires. In a manifest of an older version such a port without a
+  `width:` is one wire, as in the interface that version generated; a note names the
+  ports and asks to generate the VIP again.
 - **A `type:` whose width cannot be read is said.** For a type of a package, or `logic
   [N-1:0]`, without `width:`, one wire is generated, as before. Every command that reads
   the configuration prints a note now that names the port and asks for `width:`.
@@ -199,9 +212,14 @@
   written in ps became 2000 ns, the DUT saw no stimulus and the test passed. The `.qvip`
   manifest records `drive_skew` and `timescale_unit`, and a consumer whose clock period
   is not longer than that delay is refused: generate the VIP again with a clock like the
-  bench's (a VIP used on several clocks: with the fastest). The delay is judged as the
-  simulator rounds it: 1.6 ns is 2 in a bench that runs in whole ns. Manifests of older
-  versions are not judged.
+  bench's (a VIP used on several clocks: with the fastest). Manifests of older versions
+  are not judged.
+- **A drive delay that rounds to a full clock period is said**, for a VIP and for an
+  ordinary agent. With `period: 2, drive_offset_pct: 80` the delay is 1.6 ns, and a
+  bench that runs in whole ns makes it 2: the pins change on the next edge, the DUT
+  takes them one clock late, and what the monitor reads there depends on the simulator.
+  It is a note, not a refusal: use a smaller `drive_offset_pct`, or write the clock in a
+  finer unit (`period: 2000, unit: ps`).
 - **`make regress` elaborates again after an edit of any generated file**, whatever
   `regress.filelist` is. With a list that says `-f run.f`, or with `run.f` / `compile.f`
   themselves, an edited driver gave PASS for the code before the edit. RTL named only by
@@ -232,9 +250,11 @@
 - **A configuration is UTF-8, with or without a byte-order mark, on every machine.** On
   Windows it was read in the code page: an accented name came out as another one, and a
   byte-order mark refused the file. A file saved in the Windows code page is still read,
-  with a note that asks to save it as UTF-8. A UTF-8 file with a damaged character is
-  refused, with the line and the word: read in the code page, every other accented
-  letter in it would come out wrong. `width: 7:0` is no longer read as the number 420.
+  as Windows-1252, with a note that shows the first word it had to guess and asks to
+  save the file as UTF-8 (Romanian saved in the code page 1250 shows `º` for `ş` there).
+  A UTF-8 file with a damaged character is refused, with the line and the word: read in
+  the code page, every other accented letter in it would come out wrong. `width: 7:0` is
+  no longer read as the number 420.
 - **`generate > log.txt` and `--help | more` no longer fail on Windows** with a
   UnicodeEncodeError: a character the stream cannot take is written in ASCII (`->`). A
   generated file that an editor saved in another encoding is named with its line, and
@@ -255,10 +275,11 @@
   `regress:` is regenerated, so `make regress` runs the new test.
 - **Code left in a file that the configuration does not generate is said**, by
   `generate` and by `status`: rename an agent and its old `<agent>_driver.svh` stays in
-  the folder, with your code in it. The note says that the file may also belong to
-  another bench of the same project in that folder. Not mentioned: another project's
-  bench, the files of an agent taken from a VIP, and files that a filelist in the folder
-  names.
+  the folder, with your code in it; rename the DUT and every `<dut>_...` file does. The
+  note says that the file may also belong to another bench of the same project in that
+  folder. Not mentioned: another project's bench, the files of an agent taken from a
+  VIP, files that a filelist of yours or a VIP's manifest names, and another packaged
+  bench whose configuration stands next to this one.
 - **`status` lists the files not generated yet**, says when nothing is generated, and no
   longer calls a change of the configuration an edit of the file.
 - The help of `generate`, the README and docs/defaults.md no longer name keys and
