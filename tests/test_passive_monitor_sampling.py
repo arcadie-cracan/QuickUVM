@@ -130,12 +130,63 @@ def _before_the_loop(monitor: str) -> str:
     return run[: run.index("forever")]
 
 
+def _primes(folder, monitor="spi_monitor.svh") -> bool:
+    text = _before_the_loop((folder / monitor).read_text())
+    # one of the two: the clock is waited for, or the comment says that it is not
+    assert ("@vif.cb1;" in text) != ("No clock is skipped here" in text)
+    return "@vif.cb1;" in text
+
+
+_BOARD = {"scoreboards": [{"name": "sb", "source": "h", "monitor": "spi"}]}
+
+
 def test_a_monitor_on_the_duts_own_clock_loses_no_edge(tmp_path):
-    """The first `sck` edge can be the first bit of a frame."""
-    _gen(tmp_path, **_spi())
-    assert "@vif.cb1" not in _before_the_loop(
-        (tmp_path / "spi_monitor.svh").read_text()
+    """The first `sck` edge can be the first bit of a frame. It is kept where nothing
+    compares the stream, and where `emit_when:` says which items count."""
+    _gen(tmp_path / "implicit", **_spi())  # the scoreboard is on the first agent
+    assert not _primes(tmp_path / "implicit")
+    _gen(tmp_path / "none", **_spi(), analysis={"scoreboards": []})
+    assert not _primes(tmp_path / "none")
+    ports = {"outputs": [{"name": "mosi"}, {"name": "ok"}]}
+    _gen(tmp_path / "ew", **_spi(ports=ports, emit_when="ok"), analysis=_BOARD)
+    assert not _primes(tmp_path / "ew")
+
+
+def test_a_compared_stream_keeps_its_first_item(tmp_path):
+    """A forwarded clock runs from the start: the value on its first edge answers no
+    request, and the scoreboard was one item off for the whole run."""
+    _gen(tmp_path / "two", **_spi(), analysis=_BOARD)
+    assert _primes(tmp_path / "two")
+    text = (tmp_path / "two/spi_monitor.svh").read_text()
+    assert "The first edge is skipped" in text and "`emit_when: <" in text
+    alone = {"scoreboards": [{"name": "sb", "source": "spi"}]}
+    _gen(tmp_path / "source", **_spi(), analysis=alone)
+    assert _primes(tmp_path / "source")
+    # the implicit scoreboard is on the first agent
+    cfg = _spi()
+    cfg["agents"].reverse()
+    _gen(tmp_path / "implicit", **cfg)
+    assert _primes(tmp_path / "implicit")
+
+
+def test_a_stream_someone_else_may_compare_keeps_its_first_item(tmp_path):
+    """A VIP, and a block of a composition: the scoreboard can be in another file."""
+    cfg = ProjectConfig.model_validate(
+        {**_BASE, **_spi(), "analysis": {"scoreboards": []}}
     )
+    gen, spi = Generator(cfg), cfg.agents[1]
+    assert not gen._stream_compared(spi)
+    assert gen._of_block(cfg)._stream_compared(spi)
+    vip = {
+        "project": {"name": "t"},
+        "kind": "vip",
+        "layout": "packaged",
+        "dut": {"name": "d", "reset": ""},
+        "clock": _spi()["clock"],
+        "agents": _spi()["agents"][1:],
+    }
+    Generator(ProjectConfig.model_validate(vip)).generate_all(tmp_path, backup=False)
+    assert _primes(tmp_path)
 
 
 def test_a_passive_agent_with_inputs_only_is_sampled_as_before(tmp_path):
