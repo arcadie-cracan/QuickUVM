@@ -18,15 +18,17 @@ In `gen/rd_responder_seq.svh`, change the DRIVE thread's `forever begin` to a on
 (answer one response, then stop — the exact failure the on_request shape has):
 
 ```
-UVM_ERROR .../rd_sequencer.svh(44) [STRANDED_REQUESTS] pipelined responder accepted 5
-  request(s) but answered only 1 — the tail of a burst was STRANDED. ...
+UVM_ERROR .../rd_sequencer.svh [STRANDED_REQUESTS] pipelined responder accepted 5
+  request(s) but answered only 1 of them — the rest were STRANDED (the oldest: ...). ...
 UVM_ERROR : 1
 [MASTER] ... recv order = [ 4 x x x x ]  got=1/5
 ```
 
 This is the point of the whole feature: a stranded burst is caught by a **UVM_ERROR**, not passed
 silently. `DEAD_RESPONDER` alone cannot catch it — the responder *did* drive one response, so it
-is not dead; it is stranded. `STRANDED_REQUESTS` (accepted != answered) is the complementary guard.
+is not dead; it is stranded. `STRANDED_REQUESTS` is the complementary guard: it fires if a request
+accepted before the test ended was never answered. The error comes about 1000 clocks after the
+stimulus ends (`m_patience`), because the end of the test waits for those requests first.
 
 ## M2 — wrong reorder policy → no reorder (proves the ordering is real)
 

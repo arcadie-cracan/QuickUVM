@@ -59,8 +59,11 @@ A responder can pass while doing nothing — the silent-pass trap. Two checks fa
 instead:
 
 - **`DEAD_RESPONDER`** (driver) — fires if the responder drove *nothing*.
-- **`STRANDED_REQUESTS`** (sequencer) — fires if `accepted != answered`, i.e. it answered *some*
-  of a burst and stranded the tail. This is the check that makes the T6 gap impossible to ship
+- **`STRANDED_REQUESTS`** (sequencer) — fires if a request accepted before the test ended was
+  never answered, i.e. the responder answered *some* of a burst and stranded the tail. The end of
+  the test waits for those requests: it gives up when none of them has been answered for 1000
+  clocks (`m_patience`). A request the DUT makes after that point is not judged, and an answer to
+  it does not count for an older one. This is the check that makes the T6 gap impossible to ship
   silently. See [`MUTATIONS.md`](MUTATIONS.md).
 
 Those guard *delivery*. The **out-of-order** property (the point of this bench) is guarded by a

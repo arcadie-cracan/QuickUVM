@@ -64,7 +64,9 @@ def test_what_was_accepted_before_the_end_is_waited_for(tmp_path):
     sqr = (tmp_path / "mem_sequencer.svh").read_text()
     ready = _function(sqr, "function void phase_ready_to_end")
     # what is owed is fixed at the end of the stimulus: later requests are not judged
-    assert "m_owed   = m_accepted;" in ready
+    assert "fix_what_is_owed();" in ready
+    fix = _function(sqr, "function void fix_what_is_owed")
+    assert "m_due  = m_accepted;" in fix and "m_owed = m_open.size();" in fix
     assert "phase.raise_objection(this" in ready
     # once, and in the run phase only: the hook is called for every phase, again and again
     assert "if (m_ending || !phase.is(uvm_run_phase::get())) return;" in ready
@@ -72,11 +74,51 @@ def test_what_was_accepted_before_the_end_is_waited_for(tmp_path):
     # bounded: a real strand must end the test and fail it
     assert "waited < m_patience" in settle
     assert "phase.drop_objection(this);" in settle
+    # and by progress on what is owed, or newer answers would hold the test for ever
+    assert "waited = (unanswered() == left) ? waited + 1 : 0;" in settle
+    assert "m_answered" not in settle
     check = _function(sqr, "function void check_phase")
-    assert "if (m_answered < m_owed)" in check
+    assert "if (unanswered() != 0)" in check
     assert '`uvm_error("STRANDED_REQUESTS"' in check
     # a bench whose run phase ended another way is judged on all it accepted
-    assert "if (!m_ending) m_owed = m_accepted;" in check
+    assert "if (!m_ending) fix_what_is_owed();" in check
+
+
+@pytest.mark.parametrize("policy", ["priority", "round_robin", "random"])
+def test_each_answer_is_booked_on_the_request_it_answers(tmp_path, policy):
+    """Two totals were compared: with `reorder_policy: priority` and a DUT that kept
+    asking for id 0, the answers to later requests paid for an id 3 that was never
+    answered, and the test passed. (Simulated: 104 of id 0 asked, one of id 3.)"""
+    _gen(tmp_path, agents=[_mem(reorder_policy=policy, **_PIPELINED)])
+    seq = (tmp_path / "mem_responder_seq.svh").read_text()
+    accept, drive = seq[seq.index("// ACCEPT") :].split("// DRIVE")
+    assert "p_sequencer.request_accepted(in_req);" in accept
+    # the REQUEST, once the driver has taken its response
+    assert drive.index("finish_item(rsp);") < drive.index("request_answered(req);")
+    sqr = (tmp_path / "mem_sequencer.svh").read_text()
+    assert "m_open.push_back(req);" in _function(sqr, "function void request_accepted")
+    one = _function(sqr, "function void settle_one")
+    assert "find_first_index(r) with (r == req);" in one
+    # only the front of the list was there when the test ended
+    assert one.index("if (hit[0] < m_owed) m_owed--;") < one.index("m_open.delete(")
+    assert "if (m_named) return m_owed;" in _function(sqr, "unsigned unanswered")
+    # the way out of a starved id, told where the policy can starve one
+    assert ("round_robin serves every id" in sqr) == (policy == "priority")
+
+
+def test_code_that_counts_by_hand_is_still_understood(tmp_path):
+    """`m_accepted` and `m_answered` are public, and a section or a sequence of the
+    user's may count with them: one response for two requests, or a whole responder."""
+    _gen(tmp_path, agents=[_mem(**_PIPELINED)])
+    sqr = (tmp_path / "mem_sequencer.svh").read_text()
+    assert re.search(r"^  int unsigned m_accepted;", sqr, re.M)
+    assert re.search(r"^  int unsigned m_answered;", sqr, re.M)
+    answered = _function(sqr, "function void request_answered")
+    assert "while (m_open.size() != 0 && m_open.size() + m_answered >" in answered
+    one = _function(sqr, "function void settle_one")
+    assert "with (r.id === req.id);" in one  # the oldest of the same id goes
+    totals = "return (m_answered < m_due) ? m_due - m_answered : 0;"
+    assert totals in _function(sqr, "unsigned unanswered")
 
 
 def test_the_wait_does_not_stand_on_a_clock_the_dut_may_have_stopped(tmp_path):

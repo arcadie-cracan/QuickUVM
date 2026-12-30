@@ -459,6 +459,24 @@ def _legal_enum(labels: dict[str, int]) -> str:
     return next((n for n, v in labels.items() if v == 0), next(iter(labels)))
 
 
+def _legal_struct(members: list[StructMember], path: str) -> tuple[int, list[str]]:
+    """The value a packed struct starts at, every member 0 except an enum without a 0,
+    and what its enums then hold (`.op = NOP`). The first member has the top bits."""
+    value = 0
+    holds: list[str] = []
+    for m in members:
+        here, part = f"{path}.{m.name}", 0
+        if m.enum:
+            label = _legal_enum(m.enum)
+            part = m.enum[label]
+            holds.append(f"{here} = {label}")
+        elif m.struct:
+            part, inside = _legal_struct(m.struct, here)
+            holds += inside
+        value = value << m.bit_width | part
+    return value, holds
+
+
 def _is_type_name(text: str) -> bool:
     """Whether a static cast can be written with it: `op_t`, `pkg::op_t`, `int`,
     `cls#(.W($clog2(4)))::t`."""
@@ -748,27 +766,23 @@ class PortConfig(_SchemaModel):
         return self.sv_type
 
     @property
-    def legal_start(self) -> list[str]:
+    def legal_start(self) -> tuple[str, list[str]] | None:
         """What `new()` assigns to an input that is not randomized and is an enum, or a
-        struct with an enum inside: the rest of the assignment, `` = NOP`` or
-        ``.op = NOP``. Its type is 4-state, so without this it starts at X, which the
-        driver puts on the DUT's pin; a plain input starts at 0."""
+        struct with an enum inside, and what that value means. Such a type is 4-state,
+        so without this it starts at X, which the driver puts on the DUT's pin; a plain
+        input starts at 0.
 
-        def enums(members: list[StructMember], path: str) -> list[str]:
-            out: list[str] = []
-            for m in members:
-                here = f"{path}.{m.name}"
-                if m.enum:
-                    out.append(f"{here} = {_legal_enum(m.enum)}")
-                out += enums(m.struct or [], here)
-            return out
-
+        The value, not the label: in the item's class another field, or a method that
+        the class inherits (`copy`), hides a label of that name. So does a field hide
+        the typedef of a struct's member; a packed struct takes a plain number."""
         if self.randomize and self.rand_mode:
-            return []
+            return None
         if self.enum:
-            return [f" = {_legal_enum(self.enum)}"]
-        inside = enums(self.struct or [], "")
-        return [" = '0", *inside] if inside else []
+            label = _legal_enum(self.enum)
+            value = f"{self.sv_type}'({self.width}'d{self.enum[label]})"
+            return value, [f" = {label}"]
+        bits, holds = _legal_struct(self.struct or [], "")
+        return (f"{self.bit_width}'h{bits:x}", holds) if holds else None
 
     @property
     def dpi_sv_type(self) -> str:
@@ -5128,7 +5142,9 @@ class ProjectConfig(_SchemaModel):
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
                     own += " m_accepted m_answered m_patience m_ending m_owed"
-                    own += " answered waited"
+                    own += " m_open m_named m_due settle settle_one"
+                    own += " unanswered fix_what_is_owed"
+                    own += " request_accepted request_answered"
                 if a.is_responder:
                     own += " m_responses" + (" m_t0" if a.is_prefetch else "")
                     own += " m_active_drives" if a.idle else ""

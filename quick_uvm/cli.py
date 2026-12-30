@@ -792,6 +792,11 @@ def status(config: str, output: str | None) -> None:
                 "has changed, or the file was edited outside its sections (regen "
                 "will overwrite)"
             )
+        if st.wrong_line_ends:
+            notes.append(
+                "has CRLF line ends, which a shell and make do not take (regen will "
+                "overwrite it with LF, and keep your sections)"
+            )
         click.echo(f"  {spec.output}")
         for n in notes:
             click.echo(f"      - {n}")

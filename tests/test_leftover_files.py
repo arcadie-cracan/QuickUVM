@@ -216,3 +216,20 @@ def test_status_after_a_change_of_the_configuration(tmp_path):
     assert "out-of-band" not in status
     assert "the configuration has changed, or the file was edited outside" in status
     assert "  b_driver.svh\n      - not generated yet" in status
+
+
+def test_status_names_a_makefile_with_the_line_ends_of_windows(tmp_path):
+    """`generate` writes it again with LF; `status` said "Clean"."""
+    cfg = _bench(tmp_path, "a", more="regress: {}\nsim: {tools: [xcelium]}\n")
+    _generate(cfg)
+    assert "Clean" in _status(cfg)
+    for name in ("Makefile", "sim_xcelium.sh", "tb_top.sv"):
+        path = tmp_path / "tb" / name
+        lf = path.read_bytes().replace(b"\r\n", b"\n")
+        path.write_bytes(lf.replace(b"\n", b"\r\n"))
+    status = _status(cfg)
+    assert "Clean" not in status and "has CRLF line ends" in status
+    # a source may have either: a regeneration leaves it alone
+    assert _changed_as_architect_reads_it(status) == {"Makefile", "sim_xcelium.sh"}
+    assert "2 updated" in _generate(cfg)
+    assert "Clean" in _status(cfg)

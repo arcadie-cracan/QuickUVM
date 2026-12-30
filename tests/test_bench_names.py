@@ -203,7 +203,10 @@ REFUSED = {
             ("mem_responder_seq", "prefetch"),
         )
     },
-    "parameter 'm_answered'": _pipelined(None, extra=_PARAM % "m_answered"),
+    **{
+        f"parameter '{n}'": _pipelined(None, extra=_PARAM % n)
+        for n in "m_answered m_open m_due settle request_accepted".split()
+    },
 }
 MEMBERS = {  # of every sequence, from UVM or its own: what `<name>` is
     "variable": "req rsp m_sequencer",
@@ -272,6 +275,7 @@ LEGAL = {
     + _scoreboard("sbd")
     + TESTS,
     "m_last_id, no round robin": _pipelined("m_last_id"),
+    "locals of the pipelined sequencer": _pipelined(None, extra=_PARAM % "left"),
     "m_answered, no pipeline": _responder("on_request", extra=_PARAM % "m_answered")
     + NO_AUTO,
     "step_1, one step": _parameter(

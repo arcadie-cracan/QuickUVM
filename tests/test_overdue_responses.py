@@ -57,8 +57,37 @@ def test_an_overdue_expected_fails_the_test(tmp_path, mode):
     # it fails the summary, not only the log
     assert "ERROR_CNT += overdue;" in body and "VECT_CNT  += overdue;" in body
     assert '`uvm_error("SB_LATENCY"' in body
+    assert re.search(r"exp_tr = exp_(q|pool\[k\])\[0\];", body)
     # both queues move together, or the next compare pairs the wrong two
     assert len(re.findall(r"pop_front\(\)", body)) == 2
+
+
+def test_the_item_printed_is_the_one_expected_first(tmp_path):
+    """The pool is walked by key: without a look at the age, tag 1 expected at 110 ns was
+    printed as "the first one expected" and not tag 9, expected at 10 ns."""
+    body = _comparator(tmp_path, max_latency=8, **_BY_TAG)
+    body = body[body.index("function void check_overdue") :]
+    kept = body[: body.index("exp_tr = exp_pool[k][0];")]
+    assert "if (overdue == 0 || exp_age[k][0] < first) begin" in kept
+    assert "first  = exp_age[k][0];" in kept
+
+
+def test_a_flush_does_not_hide_a_dut_that_never_answers(tmp_path):
+    """The flush waited for its first response before anything was stamped: with
+    `sb_flush` set, a DUT that never answered was the SB_LEFTOVER warning again."""
+    sv = _comparator(tmp_path, max_latency=8)
+    run = sv[sv.index("task run_phase") : sv.index("endtask")]
+    # everything expected is taken from the fifo in one place, which stamps it
+    assert run.count("expfifo.get(") == 1
+    stamp = run.index("exp_age_q.push_back($realtime);")
+    assert run.index("fork") < run.index("expfifo.get(") < stamp
+    # and the flush is after it, on pairs that both came: item and age leave together
+    flush = run.index("if (flush_count != 0) begin")
+    assert stamp < run.index("exp_tr = exp_q.pop_front();") < flush
+    assert "flush_count--;\n          void'(exp_age_q.pop_front());" in run[flush:]
+    # without a window there is no age, and the flush is what it was
+    plain = _comparator(tmp_path)
+    assert "repeat (flush_count) begin" in plain and "exp_q" not in plain
 
 
 @pytest.mark.parametrize("mode", [{}, _BY_TAG], ids=["in_order", "by_tag"])

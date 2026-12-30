@@ -130,16 +130,20 @@ class {{ sb_prefix }}_comparator extends uvm_component;
 {% else %}
     // Flush DUT-startup transactions (pipeline fill + sync/reset frames) that are
     // not meaningful to compare. Count set per-DUT via uvm_config_db "sb_flush".
-    if (flush_count) begin
+    if (flush_count){{ " begin" if not sb_max_latency }}
       `uvm_info("SB_CMP", $sformatf("flushing %0d startup transaction(s)", flush_count), UVM_LOW)
+{% if not sb_max_latency %}
       repeat (flush_count) begin
         expfifo.get(exp_tr);
         outfifo.get(out_tr);
       end
     end
+{% endif %}
 {% if sb_max_latency %}
     // In-order + latency window: two processes, so each expected is stamped when it
-    // ARRIVES (predict time) — a single get/get loop would start the clock late.
+    // ARRIVES (predict time) — a single get/get loop would start the clock late. The
+    // flush is in the second one: what is flushed waits for its response like the rest,
+    // and a DUT that never answers is overdue (check_overdue), not flushed for ever.
     fork
       forever begin
         {{ sb_out_item }} e;
@@ -151,7 +155,11 @@ class {{ sb_prefix }}_comparator extends uvm_component;
         outfifo.get(out_tr);
         wait (exp_q.size() != 0);
         exp_tr = exp_q.pop_front();
-        begin
+        if (flush_count != 0) begin
+          flush_count--;
+          void'(exp_age_q.pop_front());
+        end
+        else begin
           // A too-late response fails even if its data matches, and a wrong-data
           // response is still reported (the data check is not skipped).
           bit data_ok = out_tr.compare(exp_tr);
@@ -189,9 +197,13 @@ class {{ sb_prefix }}_comparator extends uvm_component;
   function void check_overdue();
     int overdue;
 {% if sb_match == 'out_of_order' %}
+    realtime first;   // the pool is walked by key: the one expected first is kept
     foreach (exp_age[k])
       while (exp_age[k].size() != 0 && ($realtime - exp_age[k][0]) > MaxLatency) begin
-        if (overdue == 0) exp_tr = exp_pool[k][0];
+        if (overdue == 0 || exp_age[k][0] < first) begin
+          first  = exp_age[k][0];
+          exp_tr = exp_pool[k][0];
+        end
         void'(exp_age[k].pop_front());
         void'(exp_pool[k].pop_front());
         overdue++;

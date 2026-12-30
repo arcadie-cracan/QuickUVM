@@ -142,8 +142,10 @@ every existing bench:
   `axi_rand_slave`-style — built and mutation-proved in `examples/axi_reorder/`). The
   `response_logic` seam is unchanged from `on_request`, so flipping shapes preserves the fill.
 - A new liveness guard, `STRANDED_REQUESTS`, on the sequencer: it fails if a
-  request accepted before the test ended was never answered (the end waits for those, bounded by
-  `m_patience` clocks; a DUT that is still asking then is not a strand).
+  request accepted before the test ended was never answered. The end waits for those, until none
+  of them has been answered for `m_patience` clocks. A DUT that is still asking then is not a
+  strand, and an answer to a later request does not count for an older one: an id that
+  `reorder_policy: priority` never picks is reported.
   `DEAD_RESPONDER` catches "answered nothing"; it is **blind to a strand** — the §1 failure, where
   the responder answers *some* of a burst. This check makes that failure impossible to ship silent.
 

@@ -21,7 +21,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from quick_uvm.generator import SECTIONS_RECORD, Generator, _lf_only
+from quick_uvm.generator import SECTIONS_RECORD, Generator
+from quick_uvm.merger import lf_only
 from quick_uvm.models import ProjectConfig
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -87,7 +88,7 @@ def test_committed_example_regenerates_byte_identical(example: Path, tmp_path: P
         # Scripts and Makefiles are LF everywhere, in history as in a new checkout
         # (.gitattributes). A Windows checkout made before that rule keeps its CRLF
         # copies until they change; the generated ones never have one.
-        return data.replace(b"\r\n", b"\n") if _lf_only(n) else data
+        return data.replace(b"\r\n", b"\n") if lf_only(n) else data
 
     drift = [
         n
