@@ -18,7 +18,14 @@ import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
-from .merger import MergeError, has_marker_lines, merge, section_fingerprints
+from .merger import (
+    MergeError,
+    extract_user_sections,
+    fingerprint,
+    has_marker_lines,
+    merge,
+    section_fingerprints,
+)
 from .models import (
     AgentConfig,
     ClockConfig,
@@ -288,6 +295,19 @@ def is_users_design(path: Path) -> bool:
     return bool(text.strip()) and not has_marker_lines(text)
 
 
+# The two lines of a generated file's header that say what it is, and whose.
+_HEADER_FILE = re.compile(r"\bThis File: +(\S+)[ \t]*$", re.MULTILINE)
+_HEADER_PROJECT = re.compile(r"\bProject: +(.*?)[ \t]*$", re.MULTILINE)
+_HEADER_SUFFIXES = {".sv", ".svh", ".c"}
+
+
+def _header(text: str) -> tuple[str, str] | None:
+    """(file name, project) from the header QuickUVM writes on a file, or None."""
+    top = "\n".join(text.split("\n", 12)[:12])
+    name, project = _HEADER_FILE.search(top), _HEADER_PROJECT.search(top)
+    return (name.group(1), project.group(1)) if name and project else None
+
+
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
     """Read a simple `.f` filelist into (files, include_dirs) for a Bender.yml.
 
@@ -430,6 +450,9 @@ class Generator:
         # a folder that has no record of what was generated in them.
         self.section_notes: list[tuple[str, str, str]] = []
         self.untracked_sections: list[tuple[str, str]] = []
+        # Files a whole generation found that it no longer writes, with the
+        # sections of them that hold the user's code (`leftover_files`).
+        self.leftovers: list[tuple[str, list[str]]] = []
 
     # ------------------------------------------------------------------
     # Build the ordered list of files to generate
@@ -1829,6 +1852,60 @@ class Generator:
     # Generate all files
     # ------------------------------------------------------------------
 
+    def _project_names(self) -> set[str]:
+        """The project names the headers of this bench's files carry: its own and,
+        on a subsystem, its blocks'."""
+        names: set[str] = set()
+        todo = [self.config]
+        while todo:
+            cfg = todo.pop()
+            names.add(cfg.project.name.strip())
+            todo.extend(cfg.subenv_configs.values())
+        return names
+
+    def leftover_files(
+        self,
+        output_dir: Path,
+        produced: set[str],
+        record: dict[str, dict[str, str]] | None,
+    ) -> list[tuple[str, list[str]]]:
+        """(file, sections) of what an EARLIER configuration generated here, this one
+        does not, and holds code the user wrote.
+
+        An agent renamed in the YAML gets new files, with the default bodies: the
+        code written in the old `<agent>_driver.svh` stayed there, in a file nothing
+        compiles, and nothing said so. A file counts as this bench's when its header
+        does — its own name, and the project of this configuration or of one of its
+        blocks: another project's bench in the same folder is not spoken of, nor a
+        file that has no header (the filelists). A body that is still the one
+        QuickUVM wrote (*record*) is not the user's.
+        """
+        found: list[tuple[str, list[str]]] = []
+        projects = self._project_names()
+        try:
+            here = sorted(Path(output_dir).iterdir())
+        except OSError:
+            return found
+        for path in here:
+            if path.name in produced or path.suffix not in _HEADER_SUFFIXES:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            header = _header(text)
+            if header is None or header[0] != path.name or header[1] not in projects:
+                continue
+            generated = (record or {}).get(path.name, {})
+            mine = [
+                name
+                for name, body in extract_user_sections(text).items()
+                if fingerprint(body) != generated.get(name)
+            ]
+            if mine:
+                found.append((path.name, mine))
+        return found
+
     def manifest(self, output_dir: Path | None = None) -> dict:
         """Machine-readable map of config ELEMENT → generated files, for per-item
         incremental regen and QuickUVM Architect's decorations. Grouped by
@@ -1894,12 +1971,14 @@ class Generator:
         record: dict[str, dict[str, str]] = dict(before or {})
         self.section_notes = []
         self.untracked_sections = []
+        self.leftovers = []
         specs = self.files_to_generate()
         # Never one file for two definitions (#129, #138) — asked before the first
         # write, so a refused run leaves the folder as it was.
         clash = self.definition_clash(specs)
         if clash is not None:
             raise GenerationError(clash)
+        produced = {spec.output for spec in specs}
         # ---- plan: read, merge, check. Nothing is written in this loop, and
         # every refusal about a file is raised from it.
         planned: list[tuple[FileSpec, str, str | None]] = []
@@ -1948,10 +2027,16 @@ class Generator:
         finally:
             # Also when a write fails half way (a full disk, a locked file): the
             # record must describe the files that WERE written. A file this
-            # configuration no longer generates leaves it (with `--only` too: the
-            # set of files is the configuration's).
+            # configuration no longer generates stays in it for as long as it is in
+            # the folder: what QuickUVM wrote there is what tells the user's code in
+            # it from ours (`leftover_files`), now and if the file comes back.
             if not dry_run and (results or before is not None):
-                produced = {spec.output for spec in specs}
-                record = {n: s for n, s in record.items() if n in produced}
+                record = {
+                    n: s
+                    for n, s in record.items()
+                    if n in produced or (Path(output_dir) / n).is_file()
+                }
                 _write_sections_record(Path(output_dir), record)
+        if only_set is None:
+            self.leftovers = self.leftover_files(Path(output_dir), produced, before)
         return results
