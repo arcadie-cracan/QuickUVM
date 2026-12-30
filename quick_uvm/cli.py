@@ -14,6 +14,8 @@ import yaml
 from pydantic import ValidationError
 
 from . import __version__
+from .config_errors import explain
+from .config_file import ConfigFileError, read_config_file
 from .generator import (
     SECTIONS_RECORD,
     GenerationError,
@@ -79,13 +81,28 @@ def _echo_section_notes(gen: Generator) -> None:
         )
 
 
+def _why_invalid(exc: Exception, path: str | Path) -> str:
+    """Why the configuration in `path` is refused, in the words of the file."""
+    if isinstance(exc, ValidationError):
+        try:
+            return explain(exc, read_config_file(path), ProjectConfig)
+        except (OSError, ConfigFileError):
+            pass  # the file changed meanwhile: what pydantic says is still true
+    return str(exc)
+
+
 def _load_config(config: str) -> ProjectConfig:
     try:
-        return ProjectConfig.from_yaml(config)
+        cfg = ProjectConfig.from_yaml(config)
     except FileNotFoundError:
         raise click.ClickException(f"Config file not found: {config}")
     except Exception as exc:
-        raise click.ClickException(f"Invalid config: {exc}")
+        # The first line names the first thing wrong: a tool that shows one line of
+        # this output (QuickUVM Architect does) shows that one.
+        raise click.ClickException(f"Invalid config: {_why_invalid(exc, config)}")
+    for note in cfg.load_notes:
+        click.echo(f"  [!]  {note}", err=True)
+    return cfg
 
 
 # ---------------------------------------------------------------------------
@@ -511,9 +528,10 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
     try:
         cfg = ProjectConfig.from_yaml(cfg_path)
     except Exception as exc:
+        reason = _why_invalid(exc, cfg_path)
         cfg_path.write_bytes(before)
         raise click.ClickException(
-            f"Test '{name}' was not added ({cfg_path} is unchanged): {exc}"
+            f"Test '{name}' was not added ({cfg_path} is unchanged): {reason}"
         )
     out_dir = Path(output) if output else Path("tb")
     gen = Generator(cfg)
