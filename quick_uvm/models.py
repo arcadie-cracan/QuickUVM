@@ -7105,6 +7105,7 @@ class ProjectConfig(_SchemaModel):
                 a.ref_filelist, a.ref_reset = ref.filelist, ref.reset
                 a.ref_reset_active_low = ref.reset_active_low
                 a.ref_drive_skew = ref.drive_skew
+        cfg.load_notes += cfg._unsized_types(_child)
         cfg._check_vip_coverage()
         # a subsystem top's VIP resets are judged once its blocks are loaded: a
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
@@ -7171,6 +7172,23 @@ class ProjectConfig(_SchemaModel):
         # a block composed twice is read twice, and says it once
         cfg.load_notes = list(dict.fromkeys([*source.notes, *cfg.load_notes]))
         return cfg
+
+    def _unsized_types(self, block: bool) -> list[str]:
+        """A note per port whose `type:` cannot be sized from here (a type of a package,
+        `logic [N-1:0]`) and that has no `width:`: the item has the whole type, and the
+        interface and the DUT stub one wire. Not refused, because the type may be one
+        bit. A VIP's ports are the VIP's to write. `block`: this file is a block of a
+        composition, and the note says which."""
+        whose = f"block '{self.dut.name}': " if block else ""
+        return [
+            f"{whose}agent '{a.name}', port '{p.name}': the width of `type: {p.type}` "
+            f"cannot be read from it and `width:` is not written, so one wire is "
+            f"generated. Write `width:`, the number of bits of the type (`width: 1` if "
+            f"it has one)."
+            for a in self.generated_agents
+            for _, p in a.all_ports
+            if p.type and "width" not in p.model_fields_set
+        ]
 
     def _check_vip_coverage(self) -> None:
         """The collector of a VIP's agent is the VIP's own class: coverpoints written
