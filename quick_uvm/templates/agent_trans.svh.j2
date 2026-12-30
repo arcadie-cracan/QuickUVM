@@ -165,7 +165,12 @@ class {{ agent.sequence_item }}{{ agent.param_decl }} extends uvm_sequence_item;
 {% for holds in port.legal_start[1] %}
     //   {{ port.name }}{{ holds }}
 {% endfor %}
-    {{ 'this.' if port.name == 'name' }}{{ port.name }} = {{ port.legal_start[0] }};
+{% set _field = ('this.' if port.name == 'name' else '') ~ port.name %}
+{% if port.enum %}
+    void'($cast({{ _field }}, {{ port.legal_start[0] }}));
+{% else %}
+    {{ _field }} = {{ port.legal_start[0] }};
+{% endif %}
 {% endif %}
 {% if port.randomize and not port.rand_mode %}
     {{ 'this.' if port.name == 'name' }}{{ port.name }}.rand_mode(0);   // off by default; re-enable: {{ port.name }}.rand_mode(1)

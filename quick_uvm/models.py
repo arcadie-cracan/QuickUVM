@@ -767,20 +767,20 @@ class PortConfig(_SchemaModel):
 
     @property
     def legal_start(self) -> tuple[str, list[str]] | None:
-        """What `new()` assigns to an input that is not randomized and is an enum, or a
-        struct with an enum inside, and what that value means. Such a type is 4-state,
-        so without this it starts at X, which the driver puts on the DUT's pin; a plain
+        """The bits `new()` gives an input that is not randomized and is an enum, or a
+        struct with an enum inside, and what they mean. Such a type is 4-state, so
+        without this it starts at X, which the driver puts on the DUT's pin; a plain
         input starts at 0.
 
-        The value, not the label: in the item's class another field, or a method that
-        the class inherits (`copy`), hides a label of that name. So does a field hide
-        the typedef of a struct's member; a packed struct takes a plain number."""
+        A number, neither the label nor a cast by the typedef's name: in the item's
+        class another field (`op_e` beside the enum `op`), or a method that the class
+        inherits (`copy`), hides either. A packed struct takes a number as it is, an
+        enum through `$cast`."""
         if self.randomize and self.rand_mode:
             return None
         if self.enum:
             label = _legal_enum(self.enum)
-            value = f"{self.sv_type}'({self.width}'d{self.enum[label]})"
-            return value, [f" = {label}"]
+            return f"{self.width}'d{self.enum[label]}", [f" = {label}"]
         bits, holds = _legal_struct(self.struct or [], "")
         return (f"{self.bit_width}'h{bits:x}", holds) if holds else None
 
@@ -5194,7 +5194,8 @@ class ProjectConfig(_SchemaModel):
                     own += f"{asked} request_fifo request_export"
                 if a.is_pipelined:
                     own += " m_accepted m_answered m_patience m_ending m_owed"
-                    own += " m_open m_named m_due settle settle_one"
+                    own += " m_open m_taken m_named m_due settle settle_one"
+                    own += " settle_counted request_taken"
                     own += " unanswered fix_what_is_owed"
                     own += " request_accepted request_answered"
                 if a.is_responder:

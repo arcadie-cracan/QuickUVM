@@ -5,8 +5,9 @@ there is the value from AFTER the edge. That is right for a line this agent's ow
 moves (it moves it later in the cycle) and wrong for a line that a register moves on the
 edge itself, which is what feeds a passive agent: another block of a subsystem. The value
 the DUT takes is the one from before the edge, `vif.cb1.x`.
-That is for an item with inputs AND outputs. An agent with inputs only has no pair to
-align, and keeps the raw read.
+That is for an item with inputs AND outputs that a single-stream scoreboard compares:
+the pair is what is compared. Everywhere else WHEN an item is published counts, and the
+raw read has the inputs of the edge where that happens.
 """
 
 import re
@@ -65,6 +66,66 @@ def test_a_passive_agent_samples_its_inputs_through_the_clocking_block(tmp_path)
     assert _through_cb1(mon) == ["op", "s", "pd", "ty", "x"]
 
 
+_B = _agent("b", ports={"inputs": [{"name": "r"}], "outputs": [{"name": "z"}]})
+
+
+def _reads(tmp_path, where, **cfg):
+    """How agent `a` (passive, inputs and outputs) reads its inputs: raw or cb1."""
+    _gen(tmp_path / where, agents=[_agent(active=False), _B], **cfg)
+    mon = (tmp_path / where / "a_monitor.svh").read_text()
+    assert bool(_raw_inputs(mon)) != bool(_through_cb1(mon))
+    # and the monitor says which of the two it does
+    said = "Through the clocking block" in mon
+    assert said == bool(_through_cb1(mon))
+    assert ("is read with its new value" in mon) != said
+    assert ("is no handshake" in mon) == said
+    return "cb1" if said else "raw"
+
+
+def _board(source, monitor=None, **over):
+    ends = {"source": source, "monitor": monitor} if monitor else {"source": source}
+    return {"name": f"{source}_{monitor}", **ends, **over}
+
+
+def test_only_a_single_stream_scoreboard_compares_the_pair(tmp_path):
+    """A request that reached a two-stream scoreboard a clock later came after an answer
+    of the same cycle: SB_NOEXP on 46 of 52 vectors with `match: out_of_order`, on a bench
+    that passed with 1.12.0. (Simulated.)"""
+    ooo = {"match": "out_of_order", "match_key": "z"}
+    for where, boards, how in (
+        ("implicit", None, "cb1"),
+        ("single", [_board("a")], "cb1"),
+        ("both", [_board("a"), _board("a", "b")], "cb1"),
+        ("source", [_board("a", "b", **ooo)], "raw"),
+        ("monitor", [_board("b", "a")], "raw"),
+        ("other", [_board("b")], "raw"),
+        ("none", [], "raw"),
+    ):
+        cfg = {} if boards is None else {"analysis": {"scoreboards": boards}}
+        assert _reads(tmp_path, where, **cfg) == how, where
+
+
+def test_a_composed_block_is_asked_for_its_own_scoreboards(tmp_path):
+    cfg = {**_BASE, "agents": [_agent(active=False), _B]}
+    for boards, how in (([_board("a")], True), ([_board("a", "b")], False)):
+        block = ProjectConfig.model_validate(
+            {**cfg, "analysis": {"scoreboards": boards}}
+        )
+        gen = Generator(block)._of_block(block)
+        specs = gen.files_to_generate(subenv=True)
+        (mon,) = [s for s in specs if s.output == "a_monitor.svh"]
+        assert mon.context["pairs_at_cb1"] is how
+
+
+def test_a_vip_reads_as_before(tmp_path):
+    vip = {k: v for k, v in _BASE.items() if k != "tests"}
+    vip |= {"kind": "vip", "layout": "packaged", "agents": [_agent(active=False)]}
+    config = ProjectConfig.model_validate(vip)
+    Generator(config).generate_all(tmp_path, backup=False)
+    (mon,) = tmp_path.rglob("a_monitor.svh")
+    assert _through_cb1(mon.read_text()) == []
+
+
 def test_an_active_agent_beside_it_is_unchanged(tmp_path):
     _gen(tmp_path, agents=[_agent()])
     mon = (tmp_path / "a_monitor.svh").read_text()
@@ -84,7 +145,8 @@ def test_the_reset_is_tested_again_through_the_clocking_block_too(tmp_path):
             "outputs": [{"name": "z"}],
         },
     )
-    _gen(tmp_path, agents=[drives, watches], reset={})
+    boards = {"scoreboards": [{"name": "sb", "source": "b"}]}
+    _gen(tmp_path, agents=[drives, watches], reset={}, analysis=boards)
     mon = (tmp_path / "b_monitor.svh").read_text()
     assert re.search(r"if \(!vif\.cb1\.b_rst_n\)", mon)
     assert not re.search(r"vif\.b_rst_n\b", mon)

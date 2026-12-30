@@ -87,7 +87,19 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
 {% endfor %}
 {% set _both = [sb_in_agent, sb_out_agent] | selectattr("input_ports") | selectattr("output_ports")
    | rejectattr("is_responder") | list %}
-{% if _both and not dut.combinational %}
+{% set _pairs = sb_in_pairs if _both and _both[0] is sameas sb_in_agent else sb_out_pairs %}
+{% if _both and not dut.combinational and not _both[0].active and not _pairs %}
+{% set _in = _both[0].input_ports[0] %}
+  //
+  // THE INPUTS OF ONE ITEM CAN BE THOSE OF ANOTHER EDGE THAN ITS OUTPUTS
+  // ({{ _both[0].name }}, a passive agent). Its monitor reads the inputs just after one edge,
+  // and the outputs just before the next. An input that a register moves on the edge is
+  // then the one the DUT takes when it shows those outputs: `valid && ready` of an item is
+  // the handshake. An input that moves later in the cycle is one clock older. To have a
+  // whole item at one edge whatever drives it, read every input again in the monitor's
+  // section `sample_dut_additional`:
+  //   {{ _in.sampled("t." ~ _in.name, "vif.cb1." ~ _in.name) }}
+{% elif _both and not dut.combinational %}
 {% set _in = _both[0].input_ports[0] %}
 {% set _at = "vif." if _both[0].active else "vif.cb1." %}
   //
@@ -172,7 +184,18 @@ function {{ sb_out_item }} {{ sb_prefix }}_predictor::predict({{ sb_in_item }} t
   //   that port. The monitor of `{{ sb_in_agent.name }}` then starts after the reset;
   // - set `emit_when:` on `{{ sb_in_agent.name }}` to an output that is 0 in reset.
 {% endif %}
-{% if not sb_in_agent.is_responder and not dut.combinational %}
+{% if not sb_in_agent.is_responder and not dut.combinational and not sb_in_agent.active
+   and not sb_in_pairs %}
+{% set _in = _ins[0] %}
+  //
+  // THE INPUTS OF ONE ITEM CAN BE THOSE OF ANOTHER EDGE THAN ITS OUTPUTS
+  // ({{ sb_in_agent.name }}, a passive agent of a VIP). Its monitor reads the inputs just after
+  // one edge, and the outputs just before the next. An input that a register moves on the
+  // edge is then the one the DUT takes when it shows those outputs: `valid && ready` of an
+  // item is the handshake, and an output of a register answers the inputs of the item
+  // BEFORE. An input that moves later in the cycle is one clock older, and such an output
+  // answers it.
+{% elif not sb_in_agent.is_responder and not dut.combinational %}
 {% set _in = _ins[0] %}
   //
   // THE INPUTS AND THE OUTPUTS OF ONE ITEM ARE ONE CLOCK APART: the DUT takes the inputs

@@ -114,11 +114,38 @@ def test_code_that_counts_by_hand_is_still_understood(tmp_path):
     assert re.search(r"^  int unsigned m_accepted;", sqr, re.M)
     assert re.search(r"^  int unsigned m_answered;", sqr, re.M)
     answered = _function(sqr, "function void request_answered")
-    assert "while (m_open.size() != 0 && m_open.size() + m_answered >" in answered
+    assert "settle_counted(req);" in answered
+    counted = _function(sqr, "function void settle_counted")
+    assert "while (m_open.size() != 0 && m_open.size() + m_answered >" in counted
     one = _function(sqr, "function void settle_one")
     assert "with (r.id === req.id);" in one  # the oldest of the same id goes
     totals = "return (m_answered < m_due) ? m_due - m_answered : 0;"
     assert totals in _function(sqr, "unsigned unanswered")
+
+
+def test_an_answer_counted_by_hand_is_booked_before_anything_is_judged(tmp_path):
+    """A section that says `m_answered++; continue;` (it sent its own response, or none
+    was needed) makes no later `request_answered` call that would book it: the last such
+    request, or all of them, were STRANDED. (Simulated: 3 requests, 3 answers, 1 error.)
+    """
+    _gen(tmp_path, agents=[_mem(**_PIPELINED)])
+    sqr = (tmp_path / "mem_sequencer.svh").read_text()
+    book = "settle_counted(m_taken);"
+    # when the end fixes what is owed, and at each look while it waits
+    fix = _function(sqr, "function void fix_what_is_owed")
+    assert fix.index(book) < fix.index("m_owed = m_open.size();")
+    left = _function(sqr, "unsigned unanswered")
+    assert left.index(book) < left.index("return m_owed;")
+    # it is the request the section had, not the oldest: an id that starves while the
+    # others are counted by hand is still owed
+    seq = (tmp_path / "mem_responder_seq.svh").read_text()
+    drive = seq[seq.index("// DRIVE") :]
+    take = drive.index("p_sequencer.request_taken(req);")
+    assert drive.index("pop_front()") < take < drive.index("response_logic begin")
+    taken = _function(sqr, "function void request_taken")
+    assert taken.index(book) < taken.index("m_taken = req;")
+    # a sequence of the user's may never say which it took: then the oldest goes
+    assert "if (hit.size() == 0 && req != null)" in _function(sqr, "void settle_one")
 
 
 def test_the_wait_does_not_stand_on_a_clock_the_dut_may_have_stopped(tmp_path):

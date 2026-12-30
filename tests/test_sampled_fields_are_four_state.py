@@ -99,7 +99,7 @@ def test_an_enum_that_is_not_randomized_starts_at_a_legal_value(
 ):
     sv = _item(tmp_path, inputs=[{"name": "op", "width": 2, "enum": labels, **off}])
     new = _new(sv)
-    assert f"    //   op = {start[1]}\n    op = op_e'(2'd{start[0]});\n" in new
+    assert f"    //   op = {start[1]}\n    void'($cast(op, 2'd{start[0]}));\n" in new
 
 
 def test_so_do_the_enums_inside_a_struct(tmp_path):
@@ -136,9 +136,11 @@ def test_the_start_is_not_written_with_a_name_the_class_hides(
         typed = {"struct": [{"name": "ok"}, {"name": "k", **typed}]}
     port = {"name": port, "randomize": False, **typed}
     new = _new(_item(tmp_path, inputs=[{"name": "run"}, port]))
-    values = re.findall(r"= *(.+?);", re.sub(r"//.*", "", new))
-    assert values[-1] == ("3'h0" if shape == "struct" else f"{port['name']}_e'(2'd0)")
-    assert label not in values
+    field = "this.name" if port["name"] == "name" else port["name"]
+    start = f"{field} = 3'h0;" if shape == "struct" else f"void'($cast({field}, 2'd0));"
+    lines = [ln.strip() for ln in new.splitlines() if "//" not in ln]
+    # nor with the typedef's name: a port `mode_e` is a field of the same class
+    assert start in lines
 
 
 def test_nothing_is_assigned_where_nothing_starts_at_x(tmp_path):
