@@ -18,12 +18,13 @@ from pydantic import ValidationError
 
 from . import __version__
 from .config_errors import explain
-from .config_file import ConfigFileError, read_config_file
+from .config_file import ConfigFileError, read_config_file, with_tests
 from .generator import (
     SECTIONS_RECORD,
     GenerationError,
     Generator,
     is_users_design,
+    next_backup_path,
     not_utf8,
     read_sections_record,
 )
@@ -548,20 +549,28 @@ def resolve_cmd(config: str, output: str | None) -> None:
     help="Output directory (default: ./tb).",
 )
 def add_test(config: str, name: str, num_items: int, output: str | None) -> None:
-    """Add a new test to the project config and regenerate test files."""
+    """Add a new test to the project config and regenerate the files that list it.
+
+    The test is written at the end of `tests:`; the rest of the file, its comments and
+    its layout, stays as it is. A configuration without `tests:` has one all the same,
+    `test1`: it is written out before the new one, so that it is still generated.
+    """
     cfg_path = Path(config)
     cfg = _load_config(config)
 
     if any(t.name == name for t in cfg.tests):
         raise click.ClickException(f"Test '{name}' already exists in config.")
 
-    # Append test entry to raw YAML
     before = cfg_path.read_bytes()
     before_cfg = cfg
-    with open(cfg_path) as fh:
-        raw = yaml.safe_load(fh)
-    raw.setdefault("tests", []).append({"name": name, "num_items": num_items})
-    cfg_path.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    source = read_config_file(cfg_path)
+    # A configuration that lists no tests has the default ones: listing the new one
+    # alone would take them out of the bench.
+    unwritten = [] if "tests" in source.data else cfg.tests
+    entries = [{"name": t.name, "num_items": t.num_items} for t in unwritten]
+    entries.append({"name": name, "num_items": num_items})
+    content, kept_comments = with_tests(source, entries)
+    cfg_path.write_bytes(content)
 
     # Reload and regenerate only the affected files. A name the configuration
     # cannot take (another generated file's — the test would be written over it)
@@ -585,7 +594,9 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
     gen._output_dir = out_dir
     produced = {spec.output for spec in gen.files_to_generate()}
     dut = cfg.dut.name
-    only = {f"{name}.svh"} | ({f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv"} & produced)
+    # …and the Makefile of a bench with `regress:`, which lists the tests it runs
+    lists = {f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv", "Makefile"}
+    only = {f"{name}.svh"} | (lists & produced)
     # #132 — the new test's count opens the gate: every default sequence starts
     # reading the config DB and every other test starts setting it, in the same
     # generation (the test alone would set a count nothing reads)
@@ -601,6 +612,20 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
             f"{cfg_path} is unchanged."
         )
     click.echo(f"Added test '{name}' to {cfg_path}")
+    for t in unwritten:
+        click.echo(
+            f"  [=]  '{t.name}', the test of a configuration without `tests:`, is "
+            "written there too: it stays in the bench"
+        )
+    if not kept_comments:
+        backup = next_backup_path(cfg_path)
+        backup.write_bytes(before)
+        click.echo(
+            f"  [!]  {cfg_path.name} is written in a way that leaves no plain place "
+            "for a new entry: it was written out anew, without its comments and its "
+            f"layout. The file as it was is in {backup.name}.",
+            err=True,
+        )
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
