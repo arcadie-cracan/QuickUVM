@@ -6,6 +6,8 @@ map.set_sequencer, optional explicit-prediction predictor), and an optional
 hw_reset/bit_bash register test. Omitting `register_model` changes nothing.
 """
 
+import re
+
 import pytest
 
 from quick_uvm.generator import Generator
@@ -519,3 +521,29 @@ def test_adapter_constructor_names_the_driver_and_the_response_rule(tmp_path):
     a = (tmp_path / "spi_reg_adapter.svh").read_text()
     assert "spi_driver.svh, its drive_item_additional section" in a
     assert "put_response()" in a
+
+
+# ---- an item named like a variable of the adapter's methods ------------------
+
+
+@pytest.mark.parametrize("item", ["bus_item", "rw", "tr"])
+def test_the_adapter_reaches_an_item_its_arguments_hide(tmp_path, item):
+    """`bus2reg(uvm_sequence_item bus_item, ...)` hid the class `bus_item`: exit 0, and
+    a bench that did not compile. UVM's argument names stay, for they are the
+    override's; the class is reached by another name."""
+    agent = _ag()
+    agent.sequence_item = item
+    Generator(_cfg(_rm(), [agent])).generate_all(tmp_path)
+    adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert f"  typedef {item} bus_tr_t;\n" in adapter
+    assert 'bus_tr_t tr = bus_tr_t::type_id::create("reg2bus_tr");' in adapter
+    assert "    bus_tr_t tr;\n" in adapter
+    assert not re.search(rf"^\s+{item} \w+( =|;)", adapter, re.M)
+    assert "bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw)" in adapter
+
+
+def test_the_adapter_of_any_other_item_is_as_it_was(tmp_path):
+    Generator(_cfg(_rm())).generate_all(tmp_path)
+    adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert "bus_tr_t" not in adapter
+    assert 'spi_trans tr = spi_trans::type_id::create("reg2bus_tr");' in adapter
