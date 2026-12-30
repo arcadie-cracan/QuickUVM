@@ -3299,6 +3299,17 @@ def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
     return out
 
 
+def _undriven_line(port: str, agent: str, remove: str, top: str) -> str:
+    """The refusal of a DUT reset that is an `inouts` line nobody holds."""
+    return (
+        f"the DUT's reset is driven by nobody: '{port}' is dut.reset and an `inouts` "
+        f"port of agent '{agent}', which is passive and never drives the line, and the "
+        f"line has no pullup. {remove} {top}, or write `pullup: true` on the port if "
+        f"the board has one, or make the agent active. If the DUT drives the line "
+        f"itself, it is not the DUT's reset input: write `dut.reset: ''`."
+    )
+
+
 def _refuse_meeting_names(scopes: list[_Scope]) -> None:
     """Refuse a name two owners declare in one scope, and a class that a member of its
     name hides there."""
@@ -7621,10 +7632,12 @@ class ProjectConfig(_SchemaModel):
         on a null sequencer, and wait now); then the usual pair, an agent that drives
         beside one that watches, where the watching one lists the reset too.
 
-        An `inouts` port is left alone beside an active agent: a pullup, or the DUT,
-        may hold such a line. Asked of the generated bench only: the same block composed
-        in a subsystem may take that port from another block."""
+        An `inouts` port with a `pullup` is held by it, and left alone beside an active
+        agent. Asked of the generated bench only: the same block composed in a subsystem
+        may take that port from another block (`_check_composed_resets`)."""
         d = self.dut
+        if self.subenvs:
+            self._check_composed_resets()
         if self.kind != "bench" or self.subenvs:
             return
         if not d.reset or d.external_reset or d.combinational or self.resets:
@@ -7659,6 +7672,54 @@ class ProjectConfig(_SchemaModel):
                     f"sequences then drive it). If the DUT does drive a port of that "
                     f"name, name its reset in `dut.reset`, or write `dut.reset: ''` if "
                     f"it has none."
+                )
+            line = next((p for p in owner.inout_ports if p.name == d.reset), None)
+            if line is not None and not owner.active and not line.pullup:
+                raise ValueError(_undriven_line(d.reset, owner.name, remove, top))
+
+    def _check_composed_resets(self) -> None:
+        """`_check_passive_reset` for the blocks of a composition, at every depth. A
+        block's DUT takes its reset from the interface of the agent that lists it (port
+        names are unique in a block, so that is one agent), and here a `connections:`
+        entry of any level may feed that input."""
+        fed = {c["dst"] for c in self.all_resolved_connections}
+        for lv in self.leaf_views:
+            cfg, path = lv.sv.cfg, ".".join(lv.path)
+            d, port = cfg.dut, cfg.dut.reset
+            if not port or d.external_reset or d.combinational or cfg.resets:
+                continue
+            for a in cfg.agents:
+                name = a.original_name or a.name
+                kind, p = next(
+                    ((k, p) for k, p in a.all_ports if p.name == port), ("", None)
+                )
+                remove = f"Remove '{port}' from the agent's ports in the block's file"
+                top = "(the testbench top then generates the reset)"
+                if p is None or (a.active and kind != "output"):
+                    continue
+                if kind == "inout":
+                    if p.pullup:
+                        continue
+                    raise ValueError(
+                        f"block '{path}': {_undriven_line(port, name, remove, top)}"
+                    )
+                if kind == "output":
+                    raise ValueError(
+                        f"block '{path}': the DUT's reset is driven by nobody: "
+                        f"'{port}' is dut.reset, an input of the DUT, and agent "
+                        f"'{name}' lists it under `outputs`, the ports the DUT drives. "
+                        f"{remove} {top}, or move it to the agent's `inputs`: an "
+                        f"active agent then drives it, and a passive one takes it from "
+                        f"a `connections:` entry."
+                    )
+                if f"{lv.pathname}_{a.interface}_inst.{port}" in fed:
+                    continue
+                raise ValueError(
+                    f"block '{path}': the DUT's reset is driven by nobody: '{port}' is "
+                    f"an input of agent '{name}', which is passive and has no driver, "
+                    f"and no `connections:` entry feeds it. {remove} {top}, or connect "
+                    f"it (`connections: [{{from: <block>.<port>, to: {path}.{port}}}]`)"
+                    f", or make the agent active."
                 )
 
     def _check_subsystem_top(self) -> None:
