@@ -190,3 +190,24 @@ def test_a_reset_without_a_clock_waits_five_periods_of_the_first(tmp_path):
     assert (
         "    #50;\n" in _gen(tmp_path / "ns", _two({"name": "clk"}, fast))["tb_top.sv"]
     )
+
+
+def test_the_advice_in_a_composition_names_the_other_clocks(tmp_path):
+    """one time unit for all blocks: the clock alone in ps was the next refusal"""
+    with pytest.raises(ValueError) as e:
+        _load(tmp_path, _soc(tmp_path, first={"period": 1}, second={"period": 2}))
+    text = str(e.value)
+    assert text.startswith("block 'one': clock 'clk': a period of 1 ns")
+    assert "composed blocks share one time unit: block 'two': `period: 2000" in text
+    ps = [{"period": n, "unit": "ps"} for n in (1000, 2000)]
+    _load(tmp_path / "ok", _soc(tmp_path / "ok", *ps))
+    # with the clock of the file itself, where a block sits on it
+    shared = tmp_path / "shared"
+    with pytest.raises(ValueError, match="the clock of this file `period: 10000, "):
+        _load(shared, _soc(shared, first={"period": 1}, comb=("two",)))
+
+
+def test_the_advice_for_one_bench_stays_short(tmp_path):
+    slow, fast = {"name": "slow", "period": 1}, {"name": "fast"}
+    with pytest.raises(ValueError, match="unit: ps`\\.$"):
+        _load(tmp_path, _two(slow, fast))

@@ -7384,6 +7384,17 @@ class ProjectConfig(_SchemaModel):
                 if finer
                 else "Give it a longer period (`fs` is the smallest unit)"
             )
+            others = [
+                f"{whose or 'the clock of this file '}`period: {o.period * 1000}, "
+                f"unit: {finer[0]}`"
+                for whose, o, _ in self.generated_clocks
+                if self.subenvs and finer and (whose, o) != (who, c)
+            ]
+            if others:
+                way_out += (
+                    f", and the other clocks of this composition with it, because "
+                    f"composed blocks share one time unit: {'; '.join(others)}"
+                )
             raise ValueError(
                 f"{who}clock '{c.name}': a period of 1 {c.unit} cannot be generated: "
                 f"the bench runs in whole {c.unit}, so half a period is no time at all "
