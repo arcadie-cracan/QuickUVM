@@ -7407,8 +7407,10 @@ class ProjectConfig(_SchemaModel):
         more of the clock the agent runs on, the stimulus reaches the DUT a cycle or
         more late — under another unit, a thousand times later: never within the test,
         which then compares the pins' parked values and passes. The same rule as
-        `drive_offset_pct: 0..99` on an ordinary agent. A smaller number is right
-        whatever its unit was, so units are not compared. Nothing is asked of a passive
+        `drive_offset_pct: 0..99` on an ordinary agent. The generated scripts compile
+        with a precision of one unit, so the delay is judged as the simulator rounds it:
+        `#1.6` is 2. A smaller number is right whatever its unit was, so units are not
+        compared. Nothing is asked of a passive
         agent (it drives nothing), where the DUT drives the clock (its `period:` is only
         a hint), or of an older manifest."""
         unit = self.subsystem_timescale_unit
@@ -7429,18 +7431,20 @@ class ProjectConfig(_SchemaModel):
             if a.ref_drive_skew is None or c.observed or not a.active:
                 continue
             skew, vip_unit = a.ref_drive_skew
-            if skew < period:
+            delay = int(skew + 0.5)
+            if delay < period:
                 continue
+            rounded = "" if delay == skew else ", rounded to whole units,"
             raise ValueError(
                 f"{who}agent '{a.name}' comes from a VIP whose interface drives its "
                 f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
-                f"{a.interface}.sv). This bench runs in {unit}, where that is {skew} "
-                f"{unit}: not less than the period of its clock '{c.name}', {period} "
-                f"{unit}, so the stimulus would reach the DUT a cycle or more late, or "
-                f"never. Generate the VIP again with a clock like this bench's "
-                f"(`clock: {{period: {c.period}, unit: {c.unit}}}` in its `kind: vip` "
-                f"configuration). A VIP for several benches takes the fastest clock of "
-                f"theirs."
+                f"{a.interface}.sv). This bench runs in {unit}, where that is{rounded} "
+                f"{delay} {unit}: not less than the period of its clock '{c.name}', "
+                f"{period} {unit}, so the stimulus would reach the DUT a cycle or more "
+                f"late, or never. Generate the VIP again with a clock like this "
+                f"bench's (`clock: {{period: {c.period}, unit: {c.unit}}}` in its "
+                f"`kind: vip` configuration). A VIP for several benches takes the "
+                f"fastest clock of theirs."
             )
 
     def _check_parameter_widths(self, path: str) -> None:

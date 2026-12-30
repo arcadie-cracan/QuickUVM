@@ -96,6 +96,8 @@ def test_the_manifest_says_the_drive_delay_and_its_unit(tmp_path):
         ({"period": 10000, "unit": "ps"}, {}),  # one clock, written in two units
         ({"period": 100}, {"period": 10}),  # `#20`: two cycles late
         ({"period": 50}, {"period": 10}),  # `#10`: on the next edge
+        ({"period": 8}, {"period": 2}),  # `#1.6` in whole ns is `#2`
+        ({"period": 13}, {"period": 3}),  # `#2.6`: 3
     ],
 )
 def test_a_delay_the_consumers_clock_cannot_take_is_refused(tmp_path, vip, bench):
@@ -110,10 +112,21 @@ def test_a_delay_the_consumers_clock_cannot_take_is_refused(tmp_path, vip, bench
         ({}, {"period": 10000, "unit": "ps"}),  # 2 ps after the edge: early, and right
         ({"period": 10}, {"period": 100}),
         ({"period": 45}, {"period": 10}),  # `#9`
+        ({"period": 7}, {"period": 2}),  # `#1.4` is `#1`
+        ({"period": 12}, {"period": 3}),  # `#2.4`: 2
+        ({"period": 2}, {"period": 2}),  # `#0.4`: with the edge
     ],
 )
 def test_a_delay_inside_the_period_is_not(tmp_path, vip, bench):
     _load(tmp_path, _with_vip(tmp_path, vip, clock=bench))
+
+
+def test_the_message_says_the_rounded_delay(tmp_path):
+    with pytest.raises(ValueError) as e:
+        _load(tmp_path, _with_vip(tmp_path, {"period": 8}, clock={"period": 2}))
+    text = str(e.value)
+    assert "(`output #1.6` in io_if.sv)" in text
+    assert "where that is, rounded to whole units, 2 ns: not less than the" in text
 
 
 def test_what_is_not_judged(tmp_path):
