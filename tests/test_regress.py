@@ -9,8 +9,11 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
+from click.testing import CliRunner
 from pydantic import ValidationError
 
+from quick_uvm.cli import main
 from quick_uvm.generator import Generator
 from quick_uvm.models import ProjectConfig
 
@@ -520,3 +523,47 @@ def test_the_results_are_printed_when_the_coverage_step_fails(tmp_path, monkeypa
     quick = make("regress", "COV=0")
     assert "---- 1/1 passed" in quick.stdout and "COVERAGE" not in quick.stdout
     assert quick.returncode == 0
+
+
+# --- the filelist nobody has written yet --------------------------------------
+
+
+def _cli(folder, *args, **over):
+    folder.mkdir(parents=True, exist_ok=True)
+    config = folder / "c.yaml"
+    config.write_text(yaml.safe_dump({**_BASE, **over}))
+    out = ["generate", "-c", str(config), "-o", str(folder / "tb"), *args]
+    done = CliRunner().invoke(main, out)
+    assert done.exit_code == 0, done.output
+    return done.output
+
+
+def test_generate_says_when_the_makefiles_filelist_is_not_there(tmp_path):
+    said = _cli(tmp_path, regress={})
+    assert "elaborates from ../sim/xrun.f" in said
+    for part in (
+        "-uvm",
+        "-access +rwc",
+        "-timescale 1ns/1ns",
+        "-top tb_top",
+        "stub r.sv",
+    ):
+        assert part in said
+    assert "elaborates from" in _cli(tmp_path / "dry", "--dry-run", regress={})
+    # written: nothing to say
+    (tmp_path / "sim").mkdir()
+    (tmp_path / "sim" / "xrun.f").write_text("-uvm\n")
+    assert "elaborates from" not in _cli(tmp_path, regress={})
+
+
+@pytest.mark.parametrize(
+    "args, over",
+    [
+        ((), {}),  # no regression
+        ((), {"regress": {"filelist": "run.f"}}),  # a generated one
+        (("--dry-run",), {"regress": {"filelist": "./run.f"}}),
+        (("--only", "io_driver.svh"), {"regress": {}}),  # not about the Makefile
+    ],
+)
+def test_no_filelist_note_where_there_is_nothing_to_write(tmp_path, args, over):
+    assert "elaborates from" not in _cli(tmp_path, *args, **over)
