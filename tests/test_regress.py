@@ -556,6 +556,46 @@ def test_generate_says_when_the_makefiles_filelist_is_not_there(tmp_path):
     assert "elaborates from" not in _cli(tmp_path, regress={})
 
 
+def _bare_note(tmp_path, monkeypatch, out, text) -> str:
+    (tmp_path / "tb").mkdir(exist_ok=True)
+    (tmp_path / "tb" / "c.yaml").write_text(text)
+    monkeypatch.chdir(tmp_path / "tb")
+    done = CliRunner().invoke(main, ["generate", "-c", "c.yaml", "-o", out])
+    assert done.exit_code == 0, done.output
+    return next(x for x in done.output.splitlines() if "elaborates from" in x)
+
+
+def test_the_note_names_the_c_model_and_the_folder(tmp_path, monkeypatch):
+    """A list of the .sv files alone leaves `d_predict` undefined; and with `-o .` the
+    folder had no name (`a +incdir+ of , and the .sv files of `)."""
+    model = {"language": "c"}
+    board = {"name": "s", "source": "io", "reference_model": model}
+    over = {"regress": {}, "analysis": {"scoreboards": [board]}}
+    text = yaml.safe_dump({**_BASE, **over})
+    said = _bare_note(tmp_path, monkeypatch, ".", text)
+    assert "+incdir+../tb and the .sv files of that folder" in said
+    assert "r_reference_model.c, the C model" in said
+    without = _bare_note(
+        tmp_path, monkeypatch, "sub", yaml.safe_dump({**_BASE, "regress": {}})
+    )
+    assert "+incdir+../tb/sub" not in without  # from tb/sim, where the list is
+    assert "+incdir+../sub" in without and "C model" not in without
+
+
+def test_the_note_names_the_filelist_of_a_vip(tmp_path, monkeypatch):
+    vip = {k: v for k, v in _BASE.items() if k not in ("dut", "tests")}
+    vip.update(kind="vip", layout="packaged")
+    (tmp_path / "vip.yaml").write_text(yaml.safe_dump(vip))
+    args = ["-c", str(tmp_path / "vip.yaml"), "-o", str(tmp_path / "vip")]
+    done = CliRunner().invoke(main, ["generate", *args])
+    assert done.exit_code == 0, done.output
+    manifest = next((tmp_path / "vip").glob("*.qvip")).name
+    ref = {"name": "io", "from_vip": f"../vip/{manifest}"}
+    con = {**_BASE, "layout": "packaged", "agents": [ref], "regress": {}}
+    said = _bare_note(tmp_path, monkeypatch, ".", yaml.safe_dump(con))
+    assert "then -F ../vip/io_pkg.f (what the bench takes from a VIP), " in said
+
+
 @pytest.mark.parametrize(
     "args, over",
     [

@@ -7,6 +7,7 @@ from __future__ import annotations
 import codecs
 import datetime
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -104,11 +105,20 @@ def _echo_idle_register_accesses(cfg: ProjectConfig) -> None:
         )
 
 
+def _relative(path: Path, start: Path) -> str:
+    """`path` as it is written in a filelist of the folder `start`."""
+    try:
+        return Path(os.path.relpath(path.resolve(), start.resolve())).as_posix()
+    except ValueError:  # another drive
+        return path.resolve().as_posix()
+
+
 def _echo_missing_filelist(
-    cfg: ProjectConfig, out_dir: Path, results: list[tuple[str, str]]
+    gen: Generator, out_dir: Path, results: list[tuple[str, str]]
 ) -> None:
     """The Makefile elaborates from a filelist the user writes: say so while it is not
     there, and what goes in it. Without one `make` stops at "No rule to make target"."""
+    cfg = gen.config
     written = [Path(path).resolve() for _, path in results]
     if cfg.regress is None or (out_dir / "Makefile").resolve() not in written:
         return
@@ -122,13 +132,21 @@ def _echo_missing_filelist(
     else:
         rtl = f", with your RTL in place of the stub {cfg.dut.name}.sv"
     unit = cfg.subsystem_timescale_unit
+    # what a list of the .sv files alone would leave out
+    start = filelist.parent
+    vips = {a.ref_filelist: None for a, _ in gen.vip_agents() if a.ref_filelist}
+    lists = ", ".join(f"-F {_relative(Path(f), start)}" for f in vips)
+    if lists:
+        lists += " (what the bench takes from a VIP), "
+    models = [s.output for s in gen.files_to_generate() if s.output.endswith(".c")]
+    also = f"; and {', '.join(models)}, the C model" if models else ""
     click.echo(
         f"\n  [!]  the Makefile elaborates from {cfg.regress.filelist} "
         f"(`regress.filelist`), which does not exist: `make` stops until you write it. "
         f"It holds the switches -uvm, -access +rwc, -timescale 1{unit}/1{unit} and "
-        f"-top {cfg.top_name}, a +incdir+ of {out_dir.name}, and the .sv files of "
-        f"{out_dir.name} in the order of its run.f{rtl}. Paths start at the "
-        f"filelist's own folder.",
+        f"-top {cfg.top_name}, then {lists}+incdir+{_relative(out_dir, start)} and "
+        f"the .sv files of that folder in the order its run.f compiles them"
+        f"{rtl}{also}. Paths start at the filelist's own folder.",
         err=True,
     )
 
@@ -326,7 +344,7 @@ def generate(
 
     _echo_idle_register_accesses(cfg)
 
-    _echo_missing_filelist(cfg, out_dir, results)
+    _echo_missing_filelist(gen, out_dir, results)
 
     kept = [Path(p).name for s, p in results if s == "kept"]
     for name in kept:
