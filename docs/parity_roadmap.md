@@ -442,6 +442,10 @@ two byte-identical copies). F2' adds the ownership model:
   filelist is chained with Cadence `-F`. `project.version` stamps the VIP's identity. *(Shipped as
   a separate top-level `agent_refs:` list; folded into `agents:` post-audit — an entry that IS an
   agent belongs in the agents list. The old key errors with a move hint.)*
+  The manifest records the drive delay of the VIP's interface and its unit (`drive_skew`,
+  `timescale_unit`): the number is compiled under the consumer's `-timescale`, and one that is not
+  smaller than the period of the agent's clock there is refused. A VIP used on several clocks is
+  generated with the fastest of them.
 - **`kind: selftest`** exercises the VIP with NO DUT (a loopback top).
 
 Mutation-proved on `examples/f2_iovip` + `f2_con` + `f2_selftest`: two generated benches share one

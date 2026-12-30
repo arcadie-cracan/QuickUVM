@@ -1158,6 +1158,16 @@ class Generator:
                         if (r := cfg.agent_reset(a)) is not None
                         else {}
                     ),
+                    # the delay in the interface's `output #<n>`, and the unit it is
+                    # meant in: the consumer compiles that number under ITS
+                    # -timescale (see `ProjectConfig._check_vip_drive_skew`)
+                    "drive_skew": yaml.safe_load(
+                        _skew_literal(
+                            cfg.agent_clock(a).drive_offset_pct,
+                            cfg.agent_clock_period_ts(a),
+                        )
+                    ),
+                    "timescale_unit": cfg.timescale_unit,
                     "config": a.model_dump(
                         mode="json", exclude_defaults=True, exclude_none=True
                     ),
