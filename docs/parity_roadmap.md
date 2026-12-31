@@ -442,6 +442,10 @@ two byte-identical copies). F2' adds the ownership model:
   filelist is chained with Cadence `-F`. `project.version` stamps the VIP's identity. *(Shipped as
   a separate top-level `agent_refs:` list; folded into `agents:` post-audit — an entry that IS an
   agent belongs in the agents list. The old key errors with a move hint.)*
+  The manifest records the drive delay of the VIP's interface and its unit (`drive_skew`,
+  `timescale_unit`): the number is compiled under the consumer's `-timescale`, and one that is not
+  smaller than the period of the agent's clock there is refused. A VIP used on several clocks is
+  generated with the fastest of them.
 - **`kind: selftest`** exercises the VIP with NO DUT (a loopback top).
 
 Mutation-proved on `examples/f2_iovip` + `f2_con` + `f2_selftest`: two generated benches share one
@@ -1015,7 +1019,8 @@ multi-transaction-type scoreboards all landed (see the status blocks below).
 - **Latency window landed:** `max_latency: <cycles>` on an out-of-order scoreboard
   stamps each pooled expected with `$realtime` and flags (`SB_LATENCY`) a response
   that arrived later than the window (cycles × clock period, emitted as a timescale-
-  independent time literal); a never-arriving response is caught by `SB_LEFTOVER`, and
+  independent time literal), and at the end of the test one that never came although its
+  window had closed (a younger one is the `SB_LEFTOVER` warning);
   the data check is not skipped on a late match. The window is end-to-end *monitored*
   latency (req-monitor → rsp-monitor sample points). Validated on `reqrsp`:
   `max_latency: 8` passes 30/30, `max_latency: 3` fails every slow-lane (5-cycle)
@@ -1136,8 +1141,13 @@ un-exercised register. **Access-aware** — a read-only register is not expected
 is reachable and a `never written` line is a real hole. Built on `examples/regfile/` and proved to
 have teeth by *differentiating the CSR tests*: `rw`/`bit_bash` → 4/4 read + 4/4 written; `hw_reset`
 (read-only) → 4/4 read, **0/4 written** with all four registers named. Opt-in and byte-identical when
-off. *Scope:* counts PREDICTED (RAL-initiated front-door) accesses — raw bus sequences that bypass the
-RAL aren't counted; it is access coverage, not field-value coverage (UVM_CVR_FIELD_VALS).
+off. *Scope:* counts PREDICTED accesses. With `use_predictor` (the default) that is every item the bus
+agent's monitor publishes at a register's address, whoever started it: raw bus sequences count, and
+on an agent without `emit_when:` — whose monitor publishes on every clock — so do idle cycles, as
+reads of the register whose address is still on the bus (`generate` says so). For figures that mean
+something, give the bus agent `emit_when: <valid>`, or let `bus2reg` give an idle item an address that
+is no register's. With `use_predictor: false` only the register model's own reads and writes count. It
+is access coverage, not field-value coverage (UVM_CVR_FIELD_VALS).
 
 **Registered-read bus — RESOLVED** *(the T2 spi_host frontdoor gap, closed on `examples/ahb_regs`)*.
 A pipelined bus returns read data one cycle after the address; T2 concluded this "needs a custom

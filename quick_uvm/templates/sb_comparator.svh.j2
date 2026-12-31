@@ -130,16 +130,20 @@ class {{ sb_prefix }}_comparator extends uvm_component;
 {% else %}
     // Flush DUT-startup transactions (pipeline fill + sync/reset frames) that are
     // not meaningful to compare. Count set per-DUT via uvm_config_db "sb_flush".
-    if (flush_count) begin
+    if (flush_count){{ " begin" if not sb_max_latency }}
       `uvm_info("SB_CMP", $sformatf("flushing %0d startup transaction(s)", flush_count), UVM_LOW)
+{% if not sb_max_latency %}
       repeat (flush_count) begin
         expfifo.get(exp_tr);
         outfifo.get(out_tr);
       end
     end
+{% endif %}
 {% if sb_max_latency %}
     // In-order + latency window: two processes, so each expected is stamped when it
-    // ARRIVES (predict time) — a single get/get loop would start the clock late.
+    // ARRIVES (predict time) — a single get/get loop would start the clock late. The
+    // flush is in the second one: what is flushed waits for its response like the rest,
+    // and a DUT that never answers is overdue (check_overdue), not flushed for ever.
     fork
       forever begin
         {{ sb_out_item }} e;
@@ -151,7 +155,11 @@ class {{ sb_prefix }}_comparator extends uvm_component;
         outfifo.get(out_tr);
         wait (exp_q.size() != 0);
         exp_tr = exp_q.pop_front();
-        begin
+        if (flush_count != 0) begin
+          flush_count--;
+          void'(exp_age_q.pop_front());
+        end
+        else begin
           // A too-late response fails even if its data matches, and a wrong-data
           // response is still reported (the data check is not skipped).
           bit data_ok = out_tr.compare(exp_tr);
@@ -182,8 +190,46 @@ class {{ sb_prefix }}_comparator extends uvm_component;
 {% endif %}
   endtask
 
+{% if sb_max_latency %}
+  // A response that never came, although its window closed while the test was running:
+  // as late as one can be. It fails like a late one. (An expected younger than the
+  // window may still have been answered: that one stays the SB_LEFTOVER warning.)
+  function void check_overdue();
+    int overdue;
+{% if sb_match == 'out_of_order' %}
+    realtime first;   // the pool is walked by key: the one expected first is kept
+    foreach (exp_age[k])
+      while (exp_age[k].size() != 0 && ($realtime - exp_age[k][0]) > MaxLatency) begin
+        if (overdue == 0 || exp_age[k][0] < first) begin
+          first  = exp_age[k][0];
+          exp_tr = exp_pool[k][0];
+        end
+        void'(exp_age[k].pop_front());
+        void'(exp_pool[k].pop_front());
+        overdue++;
+      end
+{% else %}
+    while (exp_age_q.size() != 0 && ($realtime - exp_age_q[0]) > MaxLatency) begin
+      if (overdue == 0) exp_tr = exp_q[0];
+      void'(exp_age_q.pop_front());
+      void'(exp_q.pop_front());
+      overdue++;
+    end
+{% endif %}
+    if (overdue == 0) return;
+    VECT_CNT  += overdue;
+    ERROR_CNT += overdue;
+    `uvm_error("SB_LATENCY", $sformatf(
+      {"%0d response(s) never came, and the {{ sb_max_latency }}-cycle window had closed for ",
+       "each. The first one expected:%s"}, overdue, exp_tr.convert2string()))
+  endfunction
+
+{% endif %}
   function void report_phase(uvm_phase phase);
     super.report_phase(phase);
+{% if sb_max_latency %}
+    if (enabled) check_overdue();
+{% endif %}
 {% if sb_match == 'out_of_order' %}
     // Pooled expected (and undrained actuals) never matched by tag — surface them
     // rather than letting an undersized drain silently pass with fewer vectors.

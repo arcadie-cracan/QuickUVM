@@ -347,3 +347,14 @@ def test_selector_on_passive_agent_rejected():
             agent=agent,
             tests=[TConf(name="t", sequence=SeqSel(agent="mon", name="mon_rand"))],
         )
+
+
+def test_incrementing_on_a_field_held_by_rand_mode_is_refused():
+    def agent(**key):
+        a = _agent([{"name": "s", "kind": "incrementing", "field": "a"}]).model_dump()
+        a["ports"]["inputs"][0].update(key)
+        return AgentConfig.model_validate(a)
+
+    with pytest.raises(ValueError, match="which has `rand_mode: false`"):
+        agent(rand_mode=False)
+    _cfg(agent=agent(rand_mode=True))

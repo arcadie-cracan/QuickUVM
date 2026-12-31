@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function a_item acc_predictor::predict(a_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   a_item extr = a_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

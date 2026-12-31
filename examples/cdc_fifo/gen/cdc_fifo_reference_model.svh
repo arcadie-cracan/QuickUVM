@@ -15,9 +15,6 @@
 // Two-stream scoreboard: `t` is the observed wr (request) item;
 // return the EXPECTED rd (response) item it should produce.
 function rd_item cdc_fifo_predictor::predict(wr_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   rd_item extr = rd_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

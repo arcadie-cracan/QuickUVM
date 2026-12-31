@@ -40,7 +40,8 @@ cycles out of the scoreboard.
 
 `max_latency: 8` adds a **latency window**: each pooled expected is stamped with its
 time, and a response that matches but arrives later than 8 cycles raises `SB_LATENCY`
-(a never-arriving response is still caught by `SB_LEFTOVER`). Tightening it to 3 cycles
+(so does a response that never came, once its window has closed; one still inside the
+window when the test ends is an `SB_LEFTOVER` warning). Tightening it to 3 cycles
 fails every slow-lane (5-cycle) response while the fast lane passes. The window is
 measured between **monitor sample points** (req-monitor → rsp-monitor), so it is
 end-to-end *monitored* latency — budget for the monitors' sampling, not just raw DUT

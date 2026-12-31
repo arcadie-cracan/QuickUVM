@@ -262,3 +262,75 @@ def test_a_vip_is_asked_where_it_is_used(tmp_path):
     other = _bench("z", _agent("az", [_port("z_d")], [_port("z_q")]))
     top = _subsystem("s", ("u0", "k", {"W": 1}), ("u1", "z", {}))
     _load(tmp_path, top, k=user, z=other)
+
+
+# ---- a value the parameter's type does not hold ------------------------------
+
+
+def _typed(type_, default, **more):
+    return _agent(
+        "g",
+        [_port("a", 8)],
+        [_port("y", 8)],
+        parameters=[{"name": "N", "type": type_, "default": default}],
+        **more,
+    )
+
+
+@pytest.mark.parametrize(
+    "type_, value, got",
+    [
+        ("byte", 200, -56),
+        ("bit", 9, 1),
+        ("bit [3:0]", 16, 0),
+        ("int unsigned", -1, 2**32 - 1),
+        ("shortint", 40000, 40000 - 2**16),
+        ("logic signed [3:0]", 8, -8),
+    ],
+)
+def test_a_default_its_type_does_not_hold_is_refused(type_, value, got):
+    with pytest.raises(ValueError, match="parameter 'N': the default is") as e:
+        ProjectConfig.model_validate(_bench("d", _typed(type_, value)))
+    assert f"the generated bench would have {got}." in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "type_, value",
+    [
+        ("byte", 127),
+        ("byte", -128),
+        ("byte unsigned", 200),
+        ("bit [3:0]", 15),
+        ("int", -1),
+        ("logic [W-1:0]", 300),
+        ("pkg::t", 300),
+        ("unsigned", 300),
+        ("", 300),
+    ],
+)
+def test_the_values_it_holds_and_the_types_that_are_not_sized(type_, value):
+    agent = _typed(type_, value)
+    if type_ == "logic [W-1:0]":
+        agent["parameters"].insert(0, {"name": "W", "default": 9})
+    ProjectConfig.model_validate(_bench("d", agent))
+
+
+def test_the_values_of_the_instances(tmp_path):
+    def bench(n):
+        lanes = [{"name": "u0", "values": {"N": 1}}, {"name": "u1", "values": {"N": n}}]
+        cfg = _bench("d", _typed("byte", 8, instances=lanes), layout="flat")
+        del cfg["analysis"]
+        return ProjectConfig.model_validate(cfg)
+
+    bench(9)
+    with pytest.raises(ValueError, match="instance 'u1': parameter 'N' is 200"):
+        bench(200)
+
+
+def test_the_params_of_a_subsystem(tmp_path):
+    block = _bench("b", _typed("byte", 8))
+    _load(tmp_path, _subsystem("t", ("u0", "b", {"N": 9}), ("u1", "b", {})), b=block)
+    with pytest.raises(ValueError, match="subenv 'u0': params: 'N' is 200"):
+        _load(
+            tmp_path, _subsystem("t", ("u0", "b", {"N": 200}), ("u1", "b", {})), b=block
+        )

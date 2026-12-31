@@ -26,10 +26,10 @@
       "dut_logic": "dcb5e7d9998dfb06"
     },
     "dualreg_a_sb_reference_model.svh": {
-      "prediction_logic": "fea12a729220a6e5"
+      "prediction_logic": "059eb52e14e8bf52"
     },
     "dualreg_b_sb_reference_model.svh": {
-      "prediction_logic": "20594243ab7f0888"
+      "prediction_logic": "46b5c54a4f9021d2"
     },
     "tb_top.sv": {
       "dut_connections": "c64735c11b0609ab"

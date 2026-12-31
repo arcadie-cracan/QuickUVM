@@ -17,6 +17,8 @@ agents:
     filelist: io_pkg.f
     interface: io_if
     sequence_item: io_seq_item
+    drive_skew: 2
+    timescale_unit: ns
     config:
       name: io
       interface: io_if

@@ -17,10 +17,10 @@
       "dut_logic": "f6b1b9950f55d775"
     },
     "twowidth_io16_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "4ab3e0b5af6204ff"
     },
     "twowidth_io8_reference_model.svh": {
-      "prediction_logic": "279545ff83a63286"
+      "prediction_logic": "3642d208ecddab68"
     }
   },
   "version": 1

@@ -356,10 +356,15 @@ def test_only_updates_the_files_it_regenerates(tmp_path):
     assert after["two.sv"] == before["two.sv"]
 
 
-def test_a_file_that_is_no_longer_generated_leaves_the_record(tmp_path):
+def test_a_file_that_is_no_longer_generated_leaves_the_record_when_deleted(tmp_path):
+    # while it is there, what was generated in it is what tells the user's code from
+    # ours (tests/test_leftover_files.py)
     out = tmp_path / "tb"
     _generate(_config(tmp_path, "a", "b"), out)
-    assert "b_item.svh" in (read_sections_record(out) or {})
+    was = (read_sections_record(out) or {})["b_item.svh"]
+    _generate(_config(tmp_path, "a"), out)
+    assert (read_sections_record(out) or {}).get("b_item.svh") == was
+    (out / "b_item.svh").unlink()
     _generate(_config(tmp_path, "a"), out)
     assert "b_item.svh" not in (read_sections_record(out) or {})
 

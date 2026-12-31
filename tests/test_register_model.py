@@ -6,8 +6,13 @@ map.set_sequencer, optional explicit-prediction predictor), and an optional
 hw_reset/bit_bash register test. Omitting `register_model` changes nothing.
 """
 
-import pytest
+import re
 
+import pytest
+import yaml
+from click.testing import CliRunner
+
+from quick_uvm.cli import main
 from quick_uvm.generator import Generator
 from quick_uvm.models import (
     AgentConfig,
@@ -519,3 +524,99 @@ def test_adapter_constructor_names_the_driver_and_the_response_rule(tmp_path):
     a = (tmp_path / "spi_reg_adapter.svh").read_text()
     assert "spi_driver.svh, its drive_item_additional section" in a
     assert "put_response()" in a
+
+
+def test_a_passive_bus_agent_is_refused():
+    bus = _ag().model_dump(exclude_unset=True)
+    with pytest.raises(ValueError, match="bus_agent 'spi' is passive") as e:
+        _cfg(_rm(), [AgentConfig(**{**bus, "active": False})])
+    assert "Set `active: true`" in str(e.value)
+    # a passive agent that is not the bus stays legal
+    watcher = {
+        "name": "mon",
+        "interface": "mon_if",
+        "sequence_item": "mon_item",
+        "active": False,
+        "ports": {"inputs": [{"name": "sel"}], "outputs": [{"name": "q"}]},
+    }
+    _cfg(_rm(), [_ag(), AgentConfig.model_validate(watcher)])
+
+
+# ---- an item named like a variable of the adapter's methods ------------------
+
+
+def _load_with_item(folder, item):
+    """from a file, as a user writes it: every rule about the name is asked"""
+    agent = _ag().model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    agent["sequence_item"] = item
+    model = _rm().model_dump(mode="json", exclude_defaults=True)
+    cfg = {"project": {"name": "t"}, "dut": {"name": "d"}, "agents": [agent]}
+    (folder / "c.yaml").write_text(yaml.safe_dump(cfg | {"register_model": model}))
+    return ProjectConfig.from_yaml(folder / "c.yaml")
+
+
+def test_an_item_tr_is_the_monitors_to_refuse(tmp_path):
+    with pytest.raises(ValueError, match="'tr', which the generated spi_monitor"):
+        _load_with_item(tmp_path, "tr")
+
+
+@pytest.mark.parametrize("item", ["bus_item", "rw"])
+def test_the_adapter_reaches_an_item_its_arguments_hide(tmp_path, item):
+    """`bus2reg(uvm_sequence_item bus_item, ...)` hid the class `bus_item`: exit 0, and
+    a bench that did not compile. UVM's argument names stay, for they are the
+    override's; the class is reached by another name."""
+    Generator(_load_with_item(tmp_path, item)).generate_all(tmp_path)
+    adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert f"  typedef {item} bus_tr_t;\n" in adapter
+    assert 'bus_tr_t tr = bus_tr_t::type_id::create("reg2bus_tr");' in adapter
+    assert "    bus_tr_t tr;\n" in adapter
+    assert not re.search(rf"^\s+{item} \w+( =|;)", adapter, re.M)
+    assert "bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw)" in adapter
+
+
+def test_the_adapter_of_any_other_item_is_as_it_was(tmp_path):
+    Generator(_cfg(_rm())).generate_all(tmp_path)
+    adapter = (tmp_path / "spi_reg_adapter.svh").read_text()
+    assert "bus_tr_t" not in adapter
+    assert 'spi_trans tr = spi_trans::type_id::create("reg2bus_tr");' in adapter
+
+
+# ---- what register coverage counts -------------------------------------------
+
+
+def _bus(tmp_path, emit_when=None, **over):
+    """`generate` on a bench with a register model: its output, and the collector"""
+    agent = _ag().model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    agent["ports"]["inputs"].append({"name": "vld", "width": 1})
+    if emit_when:
+        agent["emit_when"] = emit_when
+    model = _rm(**over).model_dump(mode="json", exclude_defaults=True)
+    cfg = {"project": {"name": "t"}, "dut": {"name": "d"}, "agents": [agent]}
+    config = tmp_path / "c.yaml"
+    config.write_text(yaml.safe_dump(cfg | {"register_model": model}))
+    out = tmp_path / "tb"
+    done = CliRunner().invoke(main, ["generate", "-c", str(config), "-o", str(out)])
+    assert done.exit_code == 0, done.output
+    cov = out / "d_reg_cov.svh"
+    return done.output, cov.read_text() if cov.exists() else ""
+
+
+def test_register_coverage_says_that_idle_cycles_count(tmp_path):
+    """the monitor publishes on every clock and the predictor takes every item"""
+    said, cov = _bus(tmp_path, coverage=True)
+    assert "counts idle bus cycles: agent 'spi' has no `emit_when:`" in said
+    assert "The monitor publishes one on EVERY clock" in cov
+
+
+@pytest.mark.parametrize(
+    "over, header",
+    [
+        ({"coverage": True, "emit_when": "vld"}, "only the items with `vld` set"),
+        ({"coverage": True, "use_predictor": False}, "made through the register model"),
+        ({}, ""),  # no coverage
+    ],
+)
+def test_no_note_where_idle_cycles_do_not_count(tmp_path, over, header):
+    said, cov = _bus(tmp_path, **over)
+    assert "idle bus cycles" not in said
+    assert header in cov and "EVERY clock" not in cov

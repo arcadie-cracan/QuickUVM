@@ -90,7 +90,7 @@ endclass
         p_sequencer.request_fifo.get(in_req);
         id_q[int'(in_req.{{ agent.reorder_by }})].push_back(in_req);
         outstanding++;
-        p_sequencer.m_accepted++;   // liveness: the sequencer checks accepted == answered
+        p_sequencer.request_accepted(in_req);   // liveness: the sequencer wants an answer to it
       end
       // DRIVE. Answers the backlog; does NOT block on a new request. THIS is the loop the
       // on_request shape could not express.
@@ -121,6 +121,7 @@ endclass
 {% endif %}
         req = id_q[pick].pop_front();
         outstanding--;
+        p_sequencer.request_taken(req);
 
         rsp = {{ agent.sequence_item }}{{ agent.param_args }}::type_id::create("rsp");
         rsp.copy(req);   // seed the response from the request (id/addr/tag preserved)
@@ -132,12 +133,14 @@ endclass
         // memory model, a protocol response, an error policy. The default echo is almost
         // never right. No generator emits protocol logic; switching on_request<->pipelined
         // preserves whatever you write here.
+        // (A request that you answer yourself, or that needs no answer: count it with
+        // `p_sequencer.m_answered++;` and say `continue;`.)
         // pragma quickuvm custom response_logic begin
         // pragma quickuvm custom response_logic end
 
         start_item(rsp);
         finish_item(rsp);
-        p_sequencer.m_answered++;   // liveness: counted once the driver has taken it
+        p_sequencer.request_answered(req);   // liveness: once the driver has taken it
       end
     join
   endtask

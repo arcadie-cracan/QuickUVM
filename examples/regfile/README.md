@@ -79,7 +79,8 @@ All four are GREEN on Xcelium (0 UVM_WARNING / 0 UVM_ERROR / 0 UVM_FATAL).
 It tracks per-register read/write access — from the RAL's own register list at run time, so it needs
 no covergroups in the RAL — plus a per-register covergroup, and reports at end of test, naming any
 un-exercised register. It is **access-aware** (a read-only register is never expected to be written,
-so it is not reported as a gap), counts RAL-predicted front-door accesses, and measures access — not
+so it is not reported as a gap), counts what the predictor sees — with `emit_when:` on the bus agent
+that is one item per access, without it (as here) one per clock, idle cycles included — and measures access, not
 field values. It differentiates the CSR tests, which is how you know it has teeth:
 
 ```

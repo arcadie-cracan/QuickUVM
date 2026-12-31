@@ -29,7 +29,7 @@ no-consensus flags below are where the survey explicitly **failed** to find a mo
 |---|---|---|---|
 | **Agent structure** | one **active** agent per interface; sequencer+driver+monitor; `is_active` knob (default ACTIVE); single env [EasierUVM, Doulos, gen_uvm] | `active: true`; sqr+drv+mon; one env | **matches** |
 | **Config objects** | one config object per component; **read-own-only** [EasierUVM] | `<dut>_env_cfg` + one `<agent>_cfg` each, which the agent hands to its driver, monitor and sequencer. The scoreboard and its predictor read `<dut>_env_cfg`, the agents' included: a value that an agent and the model share is written once | **matches** for the agents; a deliberate divergence for the model |
-| **Clocking** | one clocking block per interface; drive skew ≈ **20%** of the period; monitor samples outputs `input #1step`; DUT inputs sampled raw on the edge [Cummings `uvmtb_template`] | `cb1`/`mon_cb`; `drive_offset_pct: 20`; registered monitor = raw-in + `#1step`-out | **matches** |
+| **Clocking** | one clocking block per interface; drive skew ≈ **20%** of the period; monitor samples outputs `input #1step`; DUT inputs sampled raw on the edge [Cummings `uvmtb_template`] | `cb1`/`mon_cb`; `drive_offset_pct: 20`; registered monitor of an active agent = raw-in + `#1step`-out one clock later. A passive agent reads its inputs raw too: one that a register moves on the edge itself has its new value, the one the DUT takes at the next edge, where the item is published. The exception is a passive agent with inputs and outputs that is the source of a single-stream scoreboard: it reads its inputs through `cb1` (`#1step`), so that each item pairs inputs with the outputs that answer them | **matches** |
 | **Scoreboard** | **predictor + comparator** split; reference model isolated in **one** editable file; TLM analysis FIFOs + `compare()` [Cummings SNUG'13; OpenTitan; CV32E4*] | `<dut>_predictor` + `<dut>_comparator` + `<dut>_scoreboard`; model in `<dut>_reference_model.svh` (`predict()`) | **matches** (the canonical pattern) |
 | **Virtual-seq mechanism** | `vseq_base` with `` `uvm_declare_p_sequencer ``; all vseqs extend it; subsequencer handles via `connect()`/`p_sequencer` **not** config_db [Cummings/Bergeron DVCon'16] | `<dut>_base_vseq` + `<dut>_virtual_sequencer`; `p_sequencer.<agent>_sqr` | **matches** (config_db path was *refuted*) |
 | **Virtual-seq *policy*** | "add a vsqr **as a habit**"; the modal skeleton's Test "runs a virtual sequence to start one simple sequence per agent" [Cummings/Bergeron; EasierUVM] | **auto** vsqr + default vseq for ≥2 active agents (see below) | **matches** |
@@ -86,8 +86,10 @@ The survey explicitly could not find a modal default for these; QuickUVM's choic
 deliberate, and each stays **opt-in / simple-by-default**:
 
 - **Reset modeling** — sources split between a dedicated reset *agent*, a reset
-  *interface*, and a reset *sequence*. QuickUVM offers `external_reset` (reset interface +
-  generator) **and** agent-port reset; pick per design.
+  *interface*, and a reset *sequence*. QuickUVM offers a reset the testbench top generates and
+  passes into every interface (`reset: {external: true}`, the default when no agent
+  declares the port) **and** agent-port reset; pick per design. The port is `dut.reset`,
+  `rst_n` when the key is left out; a DUT with no reset port says `dut: {reset: ''}`.
 - **Coverage policy** — "functional coverage on by default" was **refuted**; no modal
   per-agent-vs-central default exists. QuickUVM ships a light generic covergroup and a rich
   opt-in model (V1) — defensible precisely *because* the field hasn't converged.

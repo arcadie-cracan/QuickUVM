@@ -61,6 +61,7 @@ class io_monitor extends uvm_monitor;
     //---------------------------------------------
     // Sample DUT outputs #1step before posedge clk
     // Uses clocking block timing
+    // (one clock after the inputs above: `valid && ready` of an item is no handshake)
     //---------------------------------------------
     t.io_dout = vif.cb1.io_dout;
 

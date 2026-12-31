@@ -14,7 +14,7 @@
       "dut_logic": "28118dfeec6e930d"
     },
     "sat_adder_reference_model.c": {
-      "reference_model": "7d1d615b613af6ba"
+      "reference_model": "021ba1175aec556d"
     },
     "tb_top.sv": {
       "dut_connections": "2138e57f93ac3ee4"

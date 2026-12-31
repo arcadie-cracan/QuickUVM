@@ -29,6 +29,7 @@ Three layers:
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from quick_uvm.generator import Generator
@@ -344,6 +345,281 @@ def test_a_commented_out_connection_is_ignored():
         "  demo dut_inst (\n    // .rst_n(a_if_inst.rst_n),\n    .din(a_if_inst.din)  );"
     )
     assert v == []
+
+
+# --- the port is an agent's, and that agent does not drive it ------------------
+
+
+def _from_file(tmp_path, cfg, **kw):
+    path = tmp_path / "c.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    return ProjectConfig.from_yaml(path, **kw)
+
+
+def _tb_top(cfg, folder):
+    Generator(cfg).generate_all(folder / "tb", backup=False)
+    return (folder / "tb" / "tb_top.sv").read_text()
+
+
+def _watcher(*inputs, **more):
+    return {
+        "name": "mon",
+        "interface": "mon_if",
+        "sequence_item": "mon_item",
+        "active": False,
+        "ports": {
+            "inputs": [{"name": n} for n in inputs],
+            "outputs": [{"name": "q", "width": 8}],
+        },
+        **more,
+    }
+
+
+def _beside(watcher, **over):
+    cfg = _cfg(**over)
+    cfg["agents"].append(watcher)
+    return cfg
+
+
+def test_a_reset_only_a_passive_agent_lists_is_refused(tmp_path):
+    # generated with exit 0: tb_top took `rst_n` from the monitor's interface, and
+    # neither the monitor nor the active agent beside it drives that line
+    with pytest.raises(ValueError, match="driven by nobody") as e:
+        _from_file(tmp_path, _beside(_watcher("rst_n", "sel")))
+    text = str(e.value)
+    assert "'rst_n' is a port of agent 'mon', and that agent is passive" in text
+    assert "Remove 'rst_n' from the agent's ports" in text
+
+
+def test_a_reset_listed_as_an_output_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="driven by nobody") as e:
+        _from_file(tmp_path, _with_port(_cfg(), "outputs"))
+    assert "agent 'cmd' lists it under `outputs`" in str(e.value)
+    assert "If the DUT does drive a port of that name, name its reset" in str(e.value)
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_an_output_called_like_the_default_reset_is_the_duts(tmp_path, active):
+    """a reset synchronizer: `rst_n` comes out of it, and the file says no reset"""
+    cfg = _with_port(_cfg(dut={"name": "d"}), "outputs")
+    cfg["agents"][0]["active"] = active
+    bench = _from_file(tmp_path, cfg)
+    (note,) = bench.load_notes
+    assert note.startswith("agent 'cmd' lists 'rst_n' under `outputs`, so the DUT ")
+    assert ".rst_n(cmd_if_inst.rst_n)" in _tb_top(bench, tmp_path)
+    cfg["dut"]["reset"] = ""  # what the note asks for
+    assert _from_file(tmp_path, cfg).load_notes == []
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        _beside(_watcher("sel")),  # the top drives it, as inferred
+        _beside(_watcher("sel"), reset={"external": True}),
+        _with_port(_beside(_watcher("sel")), "inputs"),  # the active agent does
+        # no reset of the DUT's: a port of that name is any other port
+        _beside(_watcher("rst_n"), dut={"name": "d", "clock": "clk", "reset": ""}),
+        _with_port(_cfg(dut={"name": "d", "clock": "clk", "reset": ""}), "outputs"),
+        _beside(_watcher("rst_n"), dut={"name": "d", "combinational": True}),
+    ],
+)
+def test_the_neighbours_of_that_shape_load(tmp_path, cfg):
+    _from_file(tmp_path, cfg)
+
+
+def test_a_block_on_its_own_is_not_asked(tmp_path):
+    # another block may drive the port there: `test_a_blocks_reset_...`
+    _from_file(tmp_path, _beside(_watcher("rst_n", "sel")), _child=True)
+
+
+# a line of a passive agent, beside an active one
+
+
+def _line(cfg, **port):
+    cfg["agents"][-1]["ports"]["inouts"] = [{"name": "rst_n", **port}]
+    return cfg
+
+
+def test_a_reset_line_nobody_holds_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="driven by nobody") as e:
+        _from_file(tmp_path, _line(_beside(_watcher("sel"))))
+    assert "`inouts` port of agent 'mon', which is passive" in str(e.value)
+    assert "write `pullup: true`" in str(e.value)
+
+
+def test_a_reset_line_that_is_held_loads(tmp_path):
+    _from_file(tmp_path, _line(_beside(_watcher("sel")), pullup=True))
+    _from_file(tmp_path, _line(_cfg()))  # the active agent's
+
+
+# in a composition a `connections:` entry may drive the port as well
+
+
+def _block(folder, name, active=True, reset="rst_n", ports=None, **over):
+    """a clocked block with a driving agent and a second one, `ports`"""
+
+    def agent(n, inputs, outputs, **more):
+        ports = {"inputs": inputs, "outputs": outputs, **more}
+        names = {"name": n, "interface": f"{n}_if", "sequence_item": f"{n}_item"}
+        return names | {"ports": ports}
+
+    agents = [agent(f"{name}_a", [{"name": "x"}], [{"name": "y"}])]
+    if ports is not None:
+        shape = {"inputs": [], "outputs": [{"name": "z"}]} | ports
+        agents.append(agent(f"{name}_b", **shape) | {"active": active})
+    dut = {"name": name, "clock": "clk", "reset": reset}
+    cfg = {"project": {"name": name}, "layout": "packaged", "dut": dut}
+    folder.mkdir(parents=True, exist_ok=True)
+    text = yaml.safe_dump(cfg | {"agents": agents} | over)
+    (folder / f"{name}.yaml").write_text(text)
+
+
+def _soc(folder, subs, name="soc", load=True, **over):
+    dut = {"name": name, "reset": "", "combinational": True}
+    cfg = {"project": {"name": name}, "layout": "packaged", "dut": dut}
+    cfg["subenvs"] = [{"name": n, "config": f"{c}.yaml", **more} for n, c, more in subs]
+    path = folder / f"{name}.yaml"
+    path.write_text(yaml.safe_dump(cfg | over))
+    return ProjectConfig.from_yaml(path) if load else None
+
+
+RST = {"inputs": [{"name": "rst_n"}]}
+_WIRE = [{"from": "u2.y", "to": "u1.rst_n"}]
+_PAIR = [("u1", "one", {}), ("u2", "two", {})]
+
+
+@pytest.mark.parametrize(
+    "ports, said",
+    [
+        (RST, "input of agent 'one_b', which is passive and has no driver, and no"),
+        ({"outputs": [{"name": "rst_n"}]}, "agent 'one_b' lists it under `outputs`"),
+        ({"inouts": [{"name": "rst_n"}]}, "`inouts` port of agent 'one_b', which is"),
+    ],
+)
+def test_a_blocks_reset_that_nobody_drives_is_refused(tmp_path, ports, said):
+    """exit 0: the DUT was on a line that nothing in the composition assigns"""
+    _block(tmp_path, "one", active=False, ports=ports)
+    _block(tmp_path, "two")
+    with pytest.raises(ValueError, match="block 'u1': the DUT's reset is driven") as e:
+        _soc(tmp_path, _PAIR)
+    assert said in str(e.value)
+    # the repair for a DUT that does drive the port, which the others do not have
+    named = "If the DUT does drive a port of that name, name its reset" in str(e.value)
+    assert named == ("outputs" in ports)
+
+
+def test_a_block_may_drive_a_port_called_like_the_default_reset(tmp_path):
+    """a reset synchronizer that feeds another block's reset: refused, and each of the
+    two repairs of the message was refused too"""
+    _block(tmp_path, "one", ports={"outputs": [{"name": "rst_n"}]})
+    _block(tmp_path, "two", active=False, ports=RST)
+    path = tmp_path / "one.yaml"
+    cfg = yaml.safe_load(path.read_text())
+    del cfg["dut"]["reset"]
+    path.write_text(yaml.safe_dump(cfg))
+    top = _soc(tmp_path, _PAIR, connections=[{"from": "u1.rst_n", "to": "u2.rst_n"}])
+    (note,) = top.load_notes
+    assert note.startswith("block 'one': agent 'one_b' lists 'rst_n' under `outputs`")
+    wire = "assign u2_two_b_if_inst.rst_n = u1_one_b_if_inst.rst_n;"
+    assert wire in _tb_top(top, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "block, more",
+    [
+        ({"active": False, "ports": RST}, {"connections": _WIRE}),
+        ({"ports": RST}, {}),  # an active agent's sequences drive it
+        ({"active": False, "ports": {}}, {}),  # the top does
+        ({"active": False, "ports": {}, "reset": {"external": True}}, {}),
+        ({"active": False, "ports": {"inouts": [{"name": "rst_n", "pullup": 1}]}}, {}),
+        ({"ports": {"inouts": [{"name": "rst_n"}]}}, {}),
+        # not the DUT's reset
+        ({"active": False, "ports": RST, "name": ""}, {}),
+    ],
+)
+def test_a_blocks_reset_that_is_driven_loads(tmp_path, block, more):
+    if "name" in block:  # the port is any port of a DUT without a reset
+        _block(tmp_path, "one", active=False, ports=RST, reset="")
+    elif isinstance(block.get("reset"), dict):
+        _block(tmp_path, "one", active=False, ports={})
+        path = tmp_path / "one.yaml"
+        cfg = yaml.safe_load(path.read_text()) | {"reset": block["reset"]}
+        path.write_text(yaml.safe_dump(cfg))
+    else:
+        _block(tmp_path, "one", **block)
+    _block(tmp_path, "two")
+    _soc(tmp_path, _PAIR, **more)
+
+
+def test_a_boundary_agent_may_drive_a_blocks_reset(tmp_path):
+    _block(tmp_path, "one", active=False, ports=RST)
+    _block(tmp_path, "two")
+    ports = {"inputs": [{"name": "por"}], "outputs": [{"name": "o"}]}
+    bd = {"name": "bd", "interface": "bd_if", "sequence_item": "bd_item"}
+    wire = [{"from": "bd.por", "to": "u1.rst_n"}]
+    cfg = _soc(tmp_path, _PAIR, agents=[bd | {"ports": ports}], connections=wire)
+    out = tmp_path / "tb"
+    Generator(cfg).generate_all(out, backup=False)
+    top = (out / "tb_top.sv").read_text()
+    assert "assign u1_one_b_if_inst.rst_n = bd_if_inst.por;" in top
+
+
+def test_each_use_of_a_block_is_asked(tmp_path):
+    """composed twice, its names have a prefix, and only one use is connected"""
+    _block(tmp_path, "one", active=False, ports=RST)
+    _block(tmp_path, "two")
+    subs = [*_PAIR, ("u3", "one", {})]
+    wires = [*_WIRE, {"from": "u2.y", "to": "u3.rst_n"}]
+    with pytest.raises(ValueError, match="block 'u3': .* agent 'one_b', which"):
+        _soc(tmp_path, subs, connections=_WIRE)
+    _soc(tmp_path, subs, connections=wires)
+    named = [("u1", "one", {"namespace": "n"}), _PAIR[1]]
+    _soc(tmp_path, named, connections=_WIRE)
+
+
+@pytest.mark.parametrize("level", ["cluster", "top"])
+def test_a_nested_blocks_reset(tmp_path, level):
+    """the wire may be in the cluster's file or in the top's"""
+    _block(tmp_path, "one", active=False, ports=RST)
+    for name in ("two", "three"):
+        _block(tmp_path, name)
+    subs = [("cl", "cluster", {}), ("u3", "three", {})]
+    _soc(tmp_path, _PAIR, name="cluster", load=False)
+    with pytest.raises(ValueError, match="block 'cl.u1': .*to: cl.u1.rst_n"):
+        _soc(tmp_path, subs)
+    if level == "cluster":
+        _soc(tmp_path, _PAIR, name="cluster", load=False, connections=_WIRE)
+        _soc(tmp_path, subs)
+    else:
+        _soc(tmp_path, subs, connections=[{"from": "u3.y", "to": "cl.u1.rst_n"}])
+
+
+# --- ... and one the agent drives, but not through a random field ---------------
+
+
+def _held(key, active_low=True, **agent):
+    cfg = _with_port(_cfg(reset={"active_low": active_low}), "inputs")
+    cfg["agents"][0]["ports"]["inputs"][-1][key] = False
+    cfg["agents"][0].update(agent)
+    return cfg
+
+
+@pytest.mark.parametrize("key", ["randomize", "rand_mode"])
+def test_an_active_low_reset_that_is_not_random_is_refused(key):
+    # `randomize() with {tr.rst_n == 1}` on a field that stays 0: the first item failed
+    with pytest.raises(ValidationError, match=f"Remove `{key}: false`") as e:
+        ProjectConfig.model_validate(_held(key))
+    assert "agent 'cmd' drives the DUT's reset 'rst_n'" in str(e.value)
+
+
+@pytest.mark.parametrize("key", ["randomize", "rand_mode"])
+def test_an_active_high_one_stays_legal(key):
+    # 0 is the released level there, and 0 is what the field holds
+    ProjectConfig.model_validate(_held(key, active_low=False))
+
+
+def test_a_passive_agents_reset_is_not_asked():
+    ProjectConfig.model_validate(_held("randomize", active=False))
 
 
 # --- 4. every generated example -----------------------------------------------

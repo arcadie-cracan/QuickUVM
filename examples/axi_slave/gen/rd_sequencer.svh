@@ -22,9 +22,21 @@ class rd_sequencer extends uvm_sequencer #(rd_item);
   // LIVENESS for the pipelined responder — the analog of the driver's DEAD_RESPONDER, and
   // deliberately NOT in a pragma. DEAD_RESPONDER catches "answered NOTHING"; it is blind to
   // a STRAND — answering some of a burst and leaving the tail queued. The responder
-  // sequence bumps these; check_phase fails if the backlog was not fully drained.
+  // sequence reports each request here (`request_accepted`, `request_answered`);
+  // check_phase fails if one that was accepted before the end was never answered.
   int unsigned m_accepted;    // requests buffered by the accept thread
   int unsigned m_answered;    // responses handed to the driver
+  // A DUT that is still asking when the test ends always has a request in flight. So the
+  // requests accepted by then are what is owed, and they are given the time to be
+  // answered: until none of THEM has been for this many clocks. An answer to a later
+  // request is not one of theirs. (A test may change it.)
+  int unsigned m_patience = 1000;
+  protected rd_item m_open[$];   // accepted and not answered yet, oldest first
+  protected rd_item m_taken;     // the one the sequence took up last
+  protected bit          m_named;    // the sequence says WHICH request it answered
+  protected bit          m_ending;
+  protected int unsigned m_due;      // how many were accepted before the end
+  protected int unsigned m_owed;     // how many of m_open, from its front, are of those
 
   function new (string name, uvm_component parent);
     super.new(name, parent);
@@ -37,15 +49,93 @@ class rd_sequencer extends uvm_sequencer #(rd_item);
     request_export.connect(request_fifo.analysis_export);
   endfunction
 
+  virtual function void request_accepted(rd_item req);
+    m_named = 1;
+    m_accepted++;
+    m_open.push_back(req);
+  endfunction
+
+  // The sequence takes `req` up. What code of yours counted until now (`m_answered++`)
+  // was for the requests before it.
+  virtual function void request_taken(rd_item req);
+    settle_counted(m_taken);
+    m_taken = req;
+  endfunction
+
+  virtual function void request_answered(rd_item req);
+    m_answered++;
+    settle_counted(req);
+  endfunction
+
+  // One request goes off the list for each answer, those that code of yours counted itself
+  // among them: `m_answered++` where one response answers several requests, or where the
+  // section sends its own response, or none, and says `continue`.
+  protected function void settle_counted(rd_item req);
+    while (m_open.size() != 0 && m_open.size() + m_answered > m_accepted) settle_one(req);
+  endfunction
+
+  // Take `req` off the list; if it is not there (any more), the oldest with its id.
+  protected function void settle_one(rd_item req);
+    int hit[$];
+    hit = m_open.find_first_index(r) with (r == req);
+    if (hit.size() == 0 && req != null)
+      hit = m_open.find_first_index(r) with (r.arid === req.arid);
+    if (hit.size() == 0) hit.push_back(0);
+    if (hit[0] < m_owed) m_owed--;
+    m_open.delete(hit[0]);
+  endfunction
+
+  // How many requests accepted before the end have no answer. (A sequence of your own that
+  // only counts, `m_accepted++` and `m_answered++`, is taken to answer in order.)
+  protected function int unsigned unanswered();
+    settle_counted(m_taken);
+    if (m_named) return m_owed;
+    return (m_answered < m_due) ? m_due - m_answered : 0;
+  endfunction
+
+  protected function void fix_what_is_owed();
+    settle_counted(m_taken);
+    m_due  = m_accepted;
+    m_owed = m_open.size();
+  endfunction
+
+  virtual function void phase_ready_to_end(uvm_phase phase);
+    super.phase_ready_to_end(phase);
+    if (m_ending || !phase.is(uvm_run_phase::get())) return;
+    m_ending = 1;
+    fix_what_is_owed();
+    if (unanswered() == 0) return;
+    phase.raise_objection(this, "answering the requests accepted before the end");
+    fork
+      settle(phase);
+    join_none
+  endfunction
+
+  protected task settle(uvm_phase phase);
+    int unsigned left   = unanswered();
+    int unsigned waited = 0;
+    while (left != 0 && waited < m_patience) begin
+      @(posedge cfg.vif.clk);
+      waited = (unanswered() == left) ? waited + 1 : 0;
+      left   = unanswered();
+    end
+    phase.drop_objection(this);
+  endtask
+
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
-    if (m_accepted != m_answered)
+    if (!m_ending) fix_what_is_owed();
+    if (unanswered() != 0)
       `uvm_error("STRANDED_REQUESTS",
                  $sformatf({"pipelined responder accepted %0d request(s) but answered ",
-                            "only %0d — the tail of a burst was STRANDED. The drive thread ",
+                            "only %0d of them — the rest were STRANDED%s. The drive thread ",
                             "must drain the per-ID backlog; a loop that answers one per ",
-                            "incoming request cannot (docs/t6_axi_outstanding_assessment.md)."},
-                           m_accepted, m_answered))
+                            "incoming request cannot (docs/t6_axi_outstanding_assessment.md)",
+                            ". With `reorder_policy: priority` a request also waits while ",
+                            "one with a lower id is ready: round_robin serves every id",
+                            "."},
+                           m_due, m_due - unanswered(),
+                           m_owed == 0 ? "" : {" (the oldest: ", m_open[0].convert2string(), ")"}))
   endfunction
 
 endclass

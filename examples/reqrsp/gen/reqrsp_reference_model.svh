@@ -15,9 +15,6 @@
 // Two-stream scoreboard: `t` is the observed req (request) item;
 // return the EXPECTED rsp (response) item it should produce.
 function rsp_seq_item reqrsp_predictor::predict(req_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   rsp_seq_item extr = rsp_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function alu_seq_item alu_predictor::predict(alu_seq_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   alu_seq_item extr = alu_seq_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

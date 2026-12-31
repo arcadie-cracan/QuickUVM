@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function sys_item mclk_sys_sb_predictor::predict(sys_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   sys_item extr = sys_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

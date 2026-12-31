@@ -20,7 +20,7 @@
       "dut_logic": "d3bfe8c1c6a687a5"
     },
     "spi_host_ot_reference_model.svh": {
-      "prediction_logic": "a8e97ac74158436b"
+      "prediction_logic": "c6f3efa0a74f42b1"
     },
     "tb_top.sv": {
       "dut_connections": "ea6b1be9d00170a7",

@@ -4,21 +4,29 @@ QuickUVM CLI — entry point: quick-uvm
 
 from __future__ import annotations
 
+import codecs
 import datetime
 import json
+import os
+import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
 from pydantic import ValidationError
 
 from . import __version__
+from .config_errors import explain
+from .config_file import ConfigFileError, read_config_file, with_tests
 from .generator import (
     SECTIONS_RECORD,
     GenerationError,
     Generator,
     is_users_design,
+    next_backup_path,
+    not_utf8,
     read_sections_record,
 )
 from .merger import MergeError, analyze
@@ -27,6 +35,41 @@ from .models import ProjectConfig
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# What the messages are written with and a stream of another encoding may not have.
+_PLAIN = {"→": "->", "—": "-", "–": "-", "…": "...", "“": '"', "”": '"', "’": "'"}
+
+
+def _plain(exc: UnicodeError) -> tuple[str, int]:
+    """The codec error handler of our output: a character the stream cannot take is
+    written as its ASCII likeness, else as `?`."""
+    if not isinstance(exc, UnicodeEncodeError):
+        raise exc
+    lost = exc.object[exc.start : exc.end]
+    return "".join(_PLAIN.get(c, "?") for c in lost), exc.end
+
+
+codecs.register_error("quickuvm_plain", _plain)
+
+
+def _make_streams_safe() -> None:
+    """A redirected or piped stream has the locale's encoding, on Windows a code page
+    without `→`: the first line of `generate > log.txt` ended the run with a
+    UnicodeEncodeError, and nothing was generated."""
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if hasattr(stream, "reconfigure") and not encoding.startswith("utf"):
+            stream.reconfigure(errors="quickuvm_plain")
+
+
+class _Cli(click.Group):
+    """The command group; `--help` prints before any command's own code runs, so the
+    streams are looked after here."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        _make_streams_safe()
+        return super().main(*args, **kwargs)
 
 
 def _status_icon(status: str) -> str:
@@ -47,6 +90,65 @@ def _echo_ignored_num_items(cfg: ProjectConfig) -> None:
             f"composition — {cfg.num_items_note}",
             err=True,
         )
+
+
+def _echo_idle_register_accesses(cfg: ProjectConfig) -> None:
+    """`register_model.coverage` counts what the bus agent's monitor publishes."""
+    if cfg.reg_coverage_counts_idle and cfg.reg_bus_agent is not None:
+        click.echo(
+            f"\n  [!]  register_model.coverage counts idle bus cycles: agent "
+            f"'{cfg.reg_bus_agent.name}' has no `emit_when:`, so its monitor publishes "
+            f"an item on every clock and each is an access to the register whose "
+            f"address is on the bus. Give the agent `emit_when: <its valid>`, or an "
+            f"idle item an address that is no register's in the adapter's bus2reg.",
+            err=True,
+        )
+
+
+def _relative(path: Path, start: Path) -> str:
+    """`path` as it is written in a filelist of the folder `start`."""
+    try:
+        return Path(os.path.relpath(path.resolve(), start.resolve())).as_posix()
+    except ValueError:  # another drive
+        return path.resolve().as_posix()
+
+
+def _echo_missing_filelist(
+    gen: Generator, out_dir: Path, results: list[tuple[str, str]]
+) -> None:
+    """The Makefile elaborates from a filelist the user writes: say so while it is not
+    there, and what goes in it. Without one `make` stops at "No rule to make target"."""
+    cfg = gen.config
+    written = [Path(path).resolve() for _, path in results]
+    if cfg.regress is None or (out_dir / "Makefile").resolve() not in written:
+        return
+    filelist = out_dir / cfg.regress.filelist
+    if filelist.exists() or filelist.resolve() in written:
+        return
+    if cfg.is_selftest:
+        rtl = ""
+    elif cfg.subenvs:
+        rtl = ", with the RTL of the blocks before the last"
+    else:
+        rtl = f", with your RTL in place of the stub {cfg.dut.name}.sv"
+    unit = cfg.subsystem_timescale_unit
+    # what a list of the .sv files alone would leave out
+    start = filelist.parent
+    vips = {a.ref_filelist: None for a, _ in gen.vip_agents() if a.ref_filelist}
+    lists = ", ".join(f"-F {_relative(Path(f), start)}" for f in vips)
+    if lists:
+        lists += " (what the bench takes from a VIP), "
+    models = [s.output for s in gen.files_to_generate() if s.output.endswith(".c")]
+    also = f"; and {', '.join(models)}, the C model" if models else ""
+    click.echo(
+        f"\n  [!]  the Makefile elaborates from {cfg.regress.filelist} "
+        f"(`regress.filelist`), which does not exist: `make` stops until you write it. "
+        f"It holds the switches -uvm, -access +rwc, -timescale 1{unit}/1{unit} and "
+        f"-top {cfg.top_name}, then {lists}+incdir+{_relative(out_dir, start)} and "
+        f"the .sv files of that folder in the order its run.f compiles them"
+        f"{rtl}{also}. Paths start at the filelist's own folder.",
+        err=True,
+    )
 
 
 def _echo_section_notes(gen: Generator) -> None:
@@ -79,13 +181,56 @@ def _echo_section_notes(gen: Generator) -> None:
         )
 
 
+def _echo_leftovers(gen: Generator) -> None:
+    """Name the files this configuration does not write that hold code which may be
+    the user's. The folder does not say whose they are: another bench of the project
+    may be generated here too, so nothing is to be deleted without that being known."""
+    if gen.leftovers:
+        click.echo("", err=True)
+    for name, sections, known in gen.leftovers:
+        code = ", ".join(sections)
+        click.echo(
+            f"  [!]  {name} is not generated by this configuration, and "
+            + (
+                f"holds code that QuickUVM did not write ({code})."
+                if known
+                else f"holds code ({code}). The record of this folder does not say "
+                f"whether you wrote it or QuickUVM did."
+            ),
+            err=True,
+        )
+    if gen.leftovers:
+        click.echo(
+            "       Such a file may belong to another bench of the same project that "
+            "is generated in this folder: leave it then. If it belonged to something "
+            "you renamed or removed in this configuration, move the code you need to "
+            "the new file, and then the old one can be deleted.",
+            err=True,
+        )
+
+
+def _why_invalid(exc: Exception, path: str | Path) -> str:
+    """Why the configuration in `path` is refused, in the words of the file."""
+    if isinstance(exc, ValidationError):
+        try:
+            return explain(exc, read_config_file(path), ProjectConfig)
+        except (OSError, ConfigFileError):
+            pass  # the file changed meanwhile: what pydantic says is still true
+    return str(exc)
+
+
 def _load_config(config: str) -> ProjectConfig:
     try:
-        return ProjectConfig.from_yaml(config)
+        cfg = ProjectConfig.from_yaml(config)
     except FileNotFoundError:
         raise click.ClickException(f"Config file not found: {config}")
     except Exception as exc:
-        raise click.ClickException(f"Invalid config: {exc}")
+        # The first line names the first thing wrong: a tool that shows one line of
+        # this output (QuickUVM Architect does) shows that one.
+        raise click.ClickException(f"Invalid config: {_why_invalid(exc, config)}")
+    for note in cfg.load_notes:
+        click.echo(f"  [!]  {note}", err=True)
+    return cfg
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +238,7 @@ def _load_config(config: str) -> ProjectConfig:
 # ---------------------------------------------------------------------------
 
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(cls=_Cli, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, "-V", "--version")
 def main() -> None:
     """QuickUVM — UVM testbench generator (Paradigm Works style).\n
@@ -120,7 +265,7 @@ def main() -> None:
     "--output",
     default=None,
     metavar="DIR",
-    help="Output directory (default: value of project.output_dir or ./tb).",
+    help="Output directory (default: ./tb).",
 )
 @click.option(
     "--dry-run", is_flag=True, help="Show what would be written without writing."
@@ -193,8 +338,13 @@ def generate(
         click.echo(f"  {_status_icon(status)}  {path}")
 
     _echo_section_notes(gen)
+    _echo_leftovers(gen)
 
     _echo_ignored_num_items(cfg)
+
+    _echo_idle_register_accesses(cfg)
+
+    _echo_missing_filelist(gen, out_dir, results)
 
     kept = [Path(p).name for s, p in results if s == "kept"]
     for name in kept:
@@ -297,7 +447,9 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
         ],
     }
 
-    text = yaml.dump(starter, default_flow_style=False, sort_keys=False)
+    text = yaml.dump(
+        starter, default_flow_style=False, sort_keys=False, allow_unicode=True
+    )
 
     # The starter must generate as written: a name that cannot be a SystemVerilog
     # name (`--name my-proj` gives the agent `my-proj_agt`), or one a generated
@@ -307,7 +459,7 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
     reason = None
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "starter.yaml"
-        probe.write_text(text)
+        probe.write_text(text, encoding="utf-8")
         try:
             ProjectConfig.from_yaml(probe)
         except ValidationError as exc:
@@ -324,7 +476,7 @@ def init_cmd(name: str, output: str | None, dut_name: str | None) -> None:
     if dest.exists():
         click.confirm(f"{dest} already exists. Overwrite?", abort=True)
 
-    dest.write_text(text)
+    dest.write_text(text, encoding="utf-8")
     click.echo(f"Created {dest}")
     click.echo(f"  Edit it, then run:  quick-uvm generate --config {dest}")
 
@@ -490,20 +642,28 @@ def resolve_cmd(config: str, output: str | None) -> None:
     help="Output directory (default: ./tb).",
 )
 def add_test(config: str, name: str, num_items: int, output: str | None) -> None:
-    """Add a new test to the project config and regenerate test files."""
+    """Add a new test to the project config and regenerate the files that list it.
+
+    The test is written at the end of `tests:`; the rest of the file, its comments and
+    its layout, stays as it is. A configuration without `tests:` has one all the same,
+    `test1`: it is written out before the new one, so that it is still generated.
+    """
     cfg_path = Path(config)
     cfg = _load_config(config)
 
     if any(t.name == name for t in cfg.tests):
         raise click.ClickException(f"Test '{name}' already exists in config.")
 
-    # Append test entry to raw YAML
     before = cfg_path.read_bytes()
     before_cfg = cfg
-    with open(cfg_path) as fh:
-        raw = yaml.safe_load(fh)
-    raw.setdefault("tests", []).append({"name": name, "num_items": num_items})
-    cfg_path.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    source = read_config_file(cfg_path)
+    # A configuration that lists no tests has the default ones: listing the new one
+    # alone would take them out of the bench.
+    unwritten = [] if "tests" in source.data else cfg.tests
+    entries = [{"name": t.name, "num_items": t.num_items} for t in unwritten]
+    entries.append({"name": name, "num_items": num_items})
+    content, kept_comments = with_tests(source, entries)
+    cfg_path.write_bytes(content)
 
     # Reload and regenerate only the affected files. A name the configuration
     # cannot take (another generated file's — the test would be written over it)
@@ -511,9 +671,10 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
     try:
         cfg = ProjectConfig.from_yaml(cfg_path)
     except Exception as exc:
+        reason = _why_invalid(exc, cfg_path)
         cfg_path.write_bytes(before)
         raise click.ClickException(
-            f"Test '{name}' was not added ({cfg_path} is unchanged): {exc}"
+            f"Test '{name}' was not added ({cfg_path} is unchanged): {reason}"
         )
     out_dir = Path(output) if output else Path("tb")
     gen = Generator(cfg)
@@ -526,7 +687,9 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
     gen._output_dir = out_dir
     produced = {spec.output for spec in gen.files_to_generate()}
     dut = cfg.dut.name
-    only = {f"{name}.svh"} | ({f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv"} & produced)
+    # …and the Makefile of a bench with `regress:`, which lists the tests it runs
+    lists = {f"{dut}_tb_pkg.sv", f"{dut}_test_pkg.sv", "Makefile"}
+    only = {f"{name}.svh"} | (lists & produced)
     # #132 — the new test's count opens the gate: every default sequence starts
     # reading the config DB and every other test starts setting it, in the same
     # generation (the test alone would set a count nothing reads)
@@ -542,6 +705,20 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
             f"{cfg_path} is unchanged."
         )
     click.echo(f"Added test '{name}' to {cfg_path}")
+    for t in unwritten:
+        click.echo(
+            f"  [=]  '{t.name}', the test of a configuration without `tests:`, is "
+            "written there too: it stays in the bench"
+        )
+    if not kept_comments:
+        backup = next_backup_path(cfg_path)
+        backup.write_bytes(before)
+        click.echo(
+            f"  [!]  {cfg_path.name} is written in a way that leaves no plain place "
+            "for a new entry: it was written out anew, without its comments and its "
+            f"layout. The file as it was is in {backup.name}.",
+            err=True,
+        )
 
     for status, path in results:
         click.echo(f"  {_status_icon(status)}  {path}")
@@ -571,9 +748,11 @@ def add_test(config: str, name: str, num_items: int, output: str | None) -> None
 def status(config: str, output: str | None) -> None:
     """Show how on-disk files differ from what a regen would produce.
 
-    Distinguishes preserved user edits from code that would be LOST (orphaned),
-    malformed markers, and out-of-band edits to generated regions that a regen
-    would overwrite.
+    Tells the code you wrote, which a regen keeps, from code that would be LOST
+    (orphaned) and from malformed markers; names the files a regen would create or
+    change, because the configuration has changed or because the file was edited
+    outside its sections; and the files this configuration does not generate that hold
+    code which may be yours.
     """
     cfg = _load_config(config)
     out_dir = Path(output) if output else Path("tb")
@@ -582,9 +761,19 @@ def status(config: str, output: str | None) -> None:
 
     any_findings = False
     record = read_sections_record(out_dir)
-    for spec in gen.files_to_generate():
+    specs = gen.files_to_generate()
+    if not any((out_dir / spec.output).exists() for spec in specs):
+        click.echo(
+            f"  Nothing is generated in {out_dir.resolve()} yet: none of the "
+            f"{len(specs)} files of this configuration is there."
+        )
+        return
+    for spec in specs:
         dest = out_dir / spec.output
         if not dest.exists():
+            any_findings = True
+            click.echo(f"  {spec.output}")
+            click.echo("      - not generated yet (regen will create it)")
             continue
         if spec.template == "dut.sv.j2" and is_users_design(dest):
             # not a difference from the generator: `generate` leaves it alone
@@ -595,11 +784,14 @@ def status(config: str, output: str | None) -> None:
                 "`generate` leaves as it is"
             )
             continue
-        st = analyze(
-            dest,
-            gen.render(spec),
-            None if record is None else record.get(spec.output, {}),
-        )
+        try:
+            st = analyze(
+                dest,
+                gen.render(spec),
+                None if record is None else record.get(spec.output, {}),
+            )
+        except UnicodeDecodeError as exc:
+            raise click.ClickException(not_utf8(dest, exc))
         if st is None or st.clean:
             continue
         any_findings = True
@@ -628,10 +820,30 @@ def status(config: str, output: str | None) -> None:
                 f"in it keeps it without): {', '.join(st.emptied)}"
             )
         if st.structure_changed:
-            notes.append("out-of-band edits to generated region (regen will overwrite)")
+            notes.append(
+                "differs from what this configuration generates: the configuration "
+                "has changed, or the file was edited outside its sections (regen "
+                "will overwrite)"
+            )
+        if st.wrong_line_ends:
+            notes.append(
+                "has CRLF line ends, which a shell and make do not take (regen will "
+                "overwrite it with LF, and keep your sections)"
+            )
         click.echo(f"  {spec.output}")
         for n in notes:
             click.echo(f"      - {n}")
+
+    produced = {spec.output for spec in specs}
+    for name, sections, known in gen.leftover_files(out_dir, produced, record):
+        any_findings = True
+        click.echo(f"  {name}")
+        whose = "QuickUVM did not write" if known else "you or QuickUVM wrote"
+        click.echo(
+            "      - not generated by this configuration, and holds code that "
+            f"{whose}: {', '.join(sections)} (left from something renamed or removed, "
+            "or a file of another bench in this folder)"
+        )
 
     if not any_findings:
         click.echo(

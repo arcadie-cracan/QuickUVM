@@ -49,7 +49,8 @@ agents:
 
 # The DUT master self-checks (it matches R beats to its outstanding AR by rid and asserts it
 # received them all). The QuickUVM side proves LIVENESS: DEAD_RESPONDER (drove nothing) and
-# STRANDED_REQUESTS (accepted != answered) both guard the responder from the silent-pass trap.
+# STRANDED_REQUESTS (a request accepted before the end was never answered) guard the responder
+# from the silent-pass trap.
 analysis:
   coverage: []
   scoreboards: []

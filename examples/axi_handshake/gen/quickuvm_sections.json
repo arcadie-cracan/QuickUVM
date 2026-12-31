@@ -5,7 +5,7 @@
       "dut_logic": "c4d5c6fa64fe4e52"
     },
     "axi_handshake_reference_model.svh": {
-      "prediction_logic": "e94e25b2245e85d0"
+      "prediction_logic": "b130857579f5b915"
     },
     "clkgen.sv": {
       "clock_generator": "b6eba1b1b9ce60d0"

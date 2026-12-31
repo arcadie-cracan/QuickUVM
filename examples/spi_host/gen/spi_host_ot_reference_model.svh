@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function regbus_item spi_host_ot_predictor::predict(regbus_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   regbus_item extr = regbus_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

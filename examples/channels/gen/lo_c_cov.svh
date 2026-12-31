@@ -14,7 +14,8 @@ class lo_c_cov #(parameter int W = 8) extends uvm_subscriber #(lo_c_seq_item#(W)
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
 
-  // Modify the covergroup to sample desired signals
+  // Add your own coverpoints in the marked section below: the lines above it follow the
+  // configuration, and every generation writes them again.
   covergroup cg;
     option.per_instance = 1;
     option.at_least     = 10;

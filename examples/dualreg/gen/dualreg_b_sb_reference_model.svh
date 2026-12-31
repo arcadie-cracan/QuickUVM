@@ -14,9 +14,6 @@
 //----------------------------------------------------------------------
 
 function b_item dualreg_b_sb_predictor::predict(b_item t);
-  // Declare static state variables needed between calls
-  // static logic [W-1:0] ex_prev;
-
   b_item extr = b_item::type_id::create("extr");
 
   `uvm_info("CALC #1", t.convert2string(), UVM_FULL)

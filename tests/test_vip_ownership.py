@@ -397,3 +397,75 @@ def test_filelist_paths_use_forward_slashes_on_every_platform():
         "../../f2_iovip/gen/io_pkg.f"
     )
     assert _filelist_path(r"weird\name.f", sep="/") == r"weird\name.f"
+
+
+# ---- what a consumer says about a VIP that is the VIP's own to say -----------
+
+
+def _reset_vip(active_low):
+    return {
+        **_VIP,
+        "dut": {"name": "iovip", "clock": "clk", "reset": "rst"},
+        "reset": {"external": True, "active_low": active_low},
+    }
+
+
+def _against_reset(tmp_path, vip_low, low, **extra):
+    Generator(ProjectConfig.model_validate(_reset_vip(vip_low))).generate_all(
+        tmp_path / "vip"
+    )
+    cfg = {
+        "project": {"name": "con"},
+        "layout": "packaged",
+        "dut": {"name": "con", "clock": "clk", "reset": "rst"},
+        "reset": {"external": True, "active_low": low},
+        "agents": [{"name": "io", "from_vip": "vip/iovip.qvip"}],
+        **extra,
+    }
+    (tmp_path / "con.yaml").write_text(yaml.safe_dump(cfg))
+    return ProjectConfig.from_yaml(tmp_path / "con.yaml")
+
+
+@pytest.mark.parametrize("kind", ["bench", "selftest"])
+@pytest.mark.parametrize("vip_low", [True, False])
+def test_a_vip_and_its_consumer_agree_on_the_resets_level(tmp_path, vip_low, kind):
+    # the VIP's driver and monitor wait for ITS level: they ran during the reset
+    _against_reset(tmp_path, vip_low, vip_low, kind=kind)
+    with pytest.raises(ValueError, match="agent 'io' comes from a VIP") as e:
+        _against_reset(tmp_path, vip_low, not vip_low, kind=kind)
+    its, ours = ("low", "high") if vip_low else ("high", "low")
+    assert f"as active {its}, and in this bench it is active {ours}" in str(e.value)
+
+
+def test_a_manifest_that_does_not_say_the_level_is_not_judged(tmp_path):
+    _against_reset(tmp_path, True, True)
+    manifest = tmp_path / "vip" / "iovip.qvip"
+    said = yaml.safe_load(manifest.read_text())
+    del said["agents"]["io"]["reset_active_low"]
+    manifest.write_text(yaml.safe_dump(said))
+    cfg = yaml.safe_load((tmp_path / "con.yaml").read_text())
+    cfg["reset"]["active_low"] = False
+    (tmp_path / "con.yaml").write_text(yaml.safe_dump(cfg))
+    ProjectConfig.from_yaml(tmp_path / "con.yaml")
+
+
+def test_coverpoints_for_a_vips_agent_are_refused(tmp_path):
+    """Its collector is the VIP's class: they were generated nowhere."""
+    port = _VIP["agents"][0]["ports"]["inputs"][0]["name"]
+    rich = [{"agent": "io", "coverpoints": [{"field": port, "auto_bin_max": 4}]}]
+    with pytest.raises(ValueError, match="agent 'io' comes from a VIP") as e:
+        _make_vip_and_consumer(tmp_path, {"analysis": {"coverage": rich}})
+    assert "leave `coverage: [io]` here" in str(e.value)
+
+    # in a block of a composition too
+    text = "project: {name: t}\nlayout: packaged\ndut: {name: t, combinational: true, "
+    text += "reset: ''}\nsubenvs: [{name: u0, config: con.yaml}, "
+    text += "{name: u1, config: con.yaml}]\n"
+    (tmp_path / "con" / "top.yaml").write_text(text)
+    with pytest.raises(ValueError, match="agent 'io' comes from a VIP"):
+        ProjectConfig.from_yaml(tmp_path / "con" / "top.yaml")
+
+
+def test_a_vips_own_collector_is_wired_by_name(tmp_path):
+    cfg = _make_vip_and_consumer(tmp_path, {"analysis": {"coverage": ["io"]}})
+    assert "io_cov" in _render(cfg, "con_env.svh", tmp_path / "con" / "gen")

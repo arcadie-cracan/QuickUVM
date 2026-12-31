@@ -8,7 +8,7 @@
       "class_item_additional": "52350c811ed940ac"
     },
     "acc_reference_model.svh": {
-      "prediction_logic": "28053f7f7b8a165f"
+      "prediction_logic": "9fc55c757b353eae"
     },
     "clkgen.sv": {
       "clock_generator": "017240fd35661ade"
@@ -17,7 +17,7 @@
       "convert2string_additional": "354540845be99409"
     },
     "mul_reference_model.svh": {
-      "prediction_logic": "28053f7f7b8a165f"
+      "prediction_logic": "4eab7385866b7a15"
     },
     "tb_top.sv": {
       "dut_connections": "15e4213e95e0a9a3",

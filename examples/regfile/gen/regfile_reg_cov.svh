@@ -13,6 +13,15 @@
 //   * a read/written tally, reported at end of test — "N/M read, N/M written" — with every
 //     un-exercised register named so a gap is actionable (this is what a CSR `rw` test is
 //     supposed to drive to 100%).
+//
+// WHAT COUNTS as an access: every item the monitor of agent `host` publishes at a
+// register's address, whoever started it: the register predictor takes them all.
+// The monitor publishes one on EVERY clock (the agent has no `emit_when:`), so an idle
+// cycle is an access too, to the register whose address is still on the bus: a write is
+// followed by a "read" of the same register, and a test that never uses the register
+// model reports accesses. For figures that mean something, give the agent `emit_when:
+// <its valid>`, or let the adapter's bus2reg give an idle item an address that is no
+// register's.
 //----------------------------------------------------------------------
 
 // Per-register access covergroup, wrapped so it can be instantiated once per register.
@@ -95,7 +104,8 @@ class regfile_reg_cov extends uvm_component;
     reg_model.get_registers(regs);
     // Access-aware: a READ-ONLY register is not expected to be written (and vice versa),
     // so it is excluded from the write total instead of reported as an untested gap. So
-    // 100% is reachable, and a `never written`/`never read` line is a REAL hole.
+    // 100% is reachable, and a `never written`/`never read` line is a REAL hole. (What
+    // the other registers had is an access as this file's header says it.)
     foreach (regs[i]) begin
       string rights = regs[i].get_rights();   // "RW" / "RO" / "WO"
       if (rights != "WO") begin

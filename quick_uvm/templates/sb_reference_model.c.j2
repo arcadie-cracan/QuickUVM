@@ -45,6 +45,8 @@ void {{ dut.name }}_predict(
 ) {
   // pragma quickuvm custom reference_model begin
   // TODO: compute the expected DUT outputs from the inputs.
+  // A value kept from one call to the next is a `static` variable declared here: a line
+  // outside this section is written over by the next generation.
 {% for port in pa.output_ports %}
   *{{ port.name }} = 0;
 {% endfor %}

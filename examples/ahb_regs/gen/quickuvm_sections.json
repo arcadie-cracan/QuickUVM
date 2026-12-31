@@ -8,7 +8,7 @@
       "dut_logic": "1e5173f30d02d318"
     },
     "ahb_regs_reference_model.svh": {
-      "prediction_logic": "e91e8b946bff4fa1"
+      "prediction_logic": "310563aece6a89e2"
     },
     "ahb_seq.svh": {
       "class_item_additional": "782245de49287ad6"

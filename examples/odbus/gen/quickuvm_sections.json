@@ -14,7 +14,7 @@
       "dut_logic": "ce7822fa224ca25c"
     },
     "odbus_reference_model.svh": {
-      "prediction_logic": "2cff0cecc92c2de1"
+      "prediction_logic": "a60d6a8ef3369054"
     },
     "tb_top.sv": {
       "dut_connections": "00dcacd18fefc5c9",

@@ -253,8 +253,8 @@ draft rigged it by re-labelling reasoning's hits as "design" and counting only i
   * **A cross-agent nuance [C]:** on this two-agent bench a CSR-only test trips the SPI device's
     `DEAD_RESPONDER` liveness — the generated CSR test disables the data-path *scoreboard*
     (`sb_enable=0`) but not the responder's liveness. Gating that liveness on the same `sb_enable`
-    (a small generator change, mutation-verified not to weaken the real check) resolves it; a
-    candidate improvement, not built into main.
+    (a small generator change, mutation-verified not to weaken the real check) resolves it. Built
+    since: the responder of a bench with a register model, and of a VIP, reads `sb_enable`.
 * **Only 1-byte segments.** LEN > 1 and CSAAT chaining are unexercised. (A `clkdiv` sweep
   IS exercised now — `+SPI_CLKDIV`, MUTATIONS.md M10: divisors 2–32 all pass, proving the
   edge-relative device timing is divider-independent.)

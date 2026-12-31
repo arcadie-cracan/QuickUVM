@@ -10,9 +10,18 @@
 // pragma sections below (field names, opcodes, paging, byte ordering).
 //----------------------------------------------------------------------
 {% set ba = reg_bus_agent %}
+{# The names UVM gives the arguments of the two methods, which an override keeps: they
+   hide a class of that name. (An item `tr`, the local, is refused: the monitor.) #}
+{% set hidden = ba.sequence_item in ['bus_item', 'rw'] %}
+{% set item = 'bus_tr_t' if hidden else ba.sequence_item %}
 
 class {{ register_model.adapter }} extends uvm_reg_adapter;
   `uvm_object_utils({{ register_model.adapter }})
+{% if hidden %}
+
+  // `{{ ba.sequence_item }}` is also the name of a variable in the methods below, which hides the class.
+  typedef {{ ba.sequence_item }} bus_tr_t;
+{% endif %}
 
   // pragma quickuvm custom class_item_additional begin
   // pragma quickuvm custom class_item_additional end
@@ -41,7 +50,7 @@ class {{ register_model.adapter }} extends uvm_reg_adapter;
 
   // Register operation -> bus transaction
   virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
-    {{ ba.sequence_item }} tr = {{ ba.sequence_item }}::type_id::create("reg2bus_tr");
+    {{ item }} tr = {{ item }}::type_id::create("reg2bus_tr");
     // pragma quickuvm custom reg2bus begin
     // TODO: map rw.kind (UVM_READ/UVM_WRITE), rw.addr, rw.data onto tr fields, e.g.:
     //   tr.cmd_opcode = (rw.kind == UVM_WRITE) ? OP_WRITE : OP_READ;
@@ -53,7 +62,7 @@ class {{ register_model.adapter }} extends uvm_reg_adapter;
 
   // Bus transaction -> register operation
   virtual function void bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw);
-    {{ ba.sequence_item }} tr;
+    {{ item }} tr;
     if (!$cast(tr, bus_item)) begin
       `uvm_fatal("{{ register_model.adapter | upper }}", "bus2reg: unexpected bus item type")
       return;

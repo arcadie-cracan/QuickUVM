@@ -47,7 +47,7 @@ module {{ top_name }};
 {% if r.clock %}
     repeat (5) @(posedge {{ r.clock }});
 {% else %}
-    #{{ 5 * clocks[0].period }};
+    #{{ 5 * clock_periods_ts[clocks[0].name] }};
 {% endif %}
     // NOTE: the driver and monitor block until this deasserts — if you edit this
     // block you MUST drive {{ r.name }} to its inactive level or the TB will hang.

@@ -4,6 +4,7 @@ Generator — orchestrates Jinja2 rendering and output file management.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -11,12 +12,23 @@ import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import __version__
-from .merger import MergeError, has_marker_lines, merge, section_fingerprints
+from .config_file import ConfigFileError, read_config_file
+from .merger import (
+    MergeError,
+    extract_user_sections,
+    fingerprint,
+    has_marker_lines,
+    has_wrong_line_ends,
+    lf_only,
+    merge,
+    section_fingerprints,
+)
 from .models import (
     AgentConfig,
     ClockConfig,
@@ -26,19 +38,29 @@ from .models import (
     ScoreboardSpec,
     TestConfig,
 )
+from .template_cache import template_cache
 
 # ---------------------------------------------------------------------------
 # Jinja2 environment
 # ---------------------------------------------------------------------------
 
 
+# How the templates are read. A change here changes the compiled code, so it is part
+# of where that is kept (`template_cache`).
+_JINJA_SYNTAX: dict[str, Any] = {
+    "keep_trailing_newline": True,
+    "trim_blocks": True,
+    "lstrip_blocks": True,
+}
+
+
 def _make_jinja_env() -> Environment:
+    options = hashlib.sha256(repr(sorted(_JINJA_SYNTAX.items())).encode()).hexdigest()
     env = Environment(
         loader=PackageLoader("quick_uvm", "templates"),
         undefined=StrictUndefined,
-        keep_trailing_newline=True,
-        trim_blocks=True,
-        lstrip_blocks=True,
+        bytecode_cache=template_cache(options[:8]),
+        **_JINJA_SYNTAX,
     )
     env.filters["constraint_statement"] = constraint_statement
     return env
@@ -173,6 +195,18 @@ def _skew_literal(pct: int, period_ts: int) -> str:
     return f"{q}.{r:02d}".rstrip("0").rstrip(".")
 
 
+def _manifest_config(agent: AgentConfig) -> dict:
+    """An agent's configuration as a VIP's manifest records it: the keys that are not
+    at their default, and the `width:` of every port with a `type:`. There no width
+    means "the type's", so `{type: int, width: 1}` without its 1 is 32 wires."""
+    config = agent.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    for ports in (config.get("ports") or {}).values():
+        for port in ports:
+            if "type" in port:
+                port.setdefault("width", 1)
+    return config
+
+
 # ---------------------------------------------------------------------------
 # FileSpec — describes one file to generate
 # ---------------------------------------------------------------------------
@@ -276,6 +310,58 @@ def is_users_design(path: Path) -> bool:
     return bool(text.strip()) and not has_marker_lines(text)
 
 
+# The two lines of a generated file's header that say what it is, and whose.
+_HEADER_FILE = re.compile(r"\bThis File: +(\S+)[ \t]*$", re.MULTILINE)
+_HEADER_PROJECT = re.compile(r"\bProject: +(.*?)[ \t]*$", re.MULTILINE)
+_HEADER_SUFFIXES = {".sv", ".svh", ".c"}
+# The files whose header says their name without the `<dut>_` it begins with.
+_SHORT_HEADERS = {"tb_pkg.sv", "reg_test.svh"}
+
+# The one generated body that names its agent: elsewhere the same section holds the
+# same text whatever the agent, and one file's record tells another's.
+_DEFAULT_BODY = re.compile(r"\s*`uvm_declare_p_sequencer\([^\n]*\)\s*")
+
+# The sections that QuickUVM fills with code (`reset_generator_<reset>` too). In any
+# other section code is the user's, whatever the record knows of the file.
+_FILLED_SECTIONS = {
+    "body",
+    "class_item_additional",
+    "clock_generator",
+    "convert2string_additional",
+    "dut_connections",
+    "dut_logic",
+    "prediction_logic",
+    "reference_model",
+    "window_verdict",
+}
+
+
+def _is_filled(section: str) -> bool:
+    return section in _FILLED_SECTIONS or section.startswith("reset_generator")
+
+
+# The filelists that compile nothing by themselves: those of the packages. What a tool
+# is given is `run.f`, or a list of the user's, and that one names them.
+_PACKAGE_LIST = re.compile(r"(?:\w+_)?pkg\.f")
+_PACKAGE_LIST_SECTION = re.compile(
+    r"custom (?:(?:agent|env|test)_pkg_extra_files|extra_pkg_files) begin"
+)
+_TEST_LIST = "_test_pkg.f"  # `<dut>_test_pkg.f`: the first one of a packaged bench
+
+
+def _header(text: str) -> tuple[str, str] | None:
+    """(file name, project) from the header QuickUVM writes on a file, or None."""
+    top = "\n".join(text.split("\n", 12)[:12])
+    name, project = _HEADER_FILE.search(top), _HEADER_PROJECT.search(top)
+    return (name.group(1), project.group(1)) if name and project else None
+
+
+def _is_name_of(said: str, name: str) -> bool:
+    """Whether the name *said* in a header is that of the file: one under another name
+    is a copy the user made."""
+    return said == name or (said in _SHORT_HEADERS and name.endswith(f"_{said}"))
+
+
 def _read_filelist_sources(path: Path) -> tuple[list[str], list[str]]:
     """Read a simple `.f` filelist into (files, include_dirs) for a Bender.yml.
 
@@ -354,7 +440,18 @@ def _write_sections_record(output_dir: Path, files: dict[str, dict[str, str]]) -
     path.write_text(text, encoding="utf-8")
 
 
-def _next_backup_path(path: Path) -> Path:
+def not_utf8(path: Path, exc: UnicodeDecodeError) -> str:
+    """What to say of a generated file an editor saved in another encoding."""
+    line = exc.object.count(b"\n", 0, exc.start) + 1
+    return (
+        f"{path} is not a UTF-8 file any more (line {line} has a byte that is no "
+        f"UTF-8 character): an editor saved it in another encoding, and the code in "
+        f"its sections cannot be read. Save it as UTF-8, then generate again. "
+        f"Nothing was written."
+    )
+
+
+def next_backup_path(path: Path) -> Path:
     """Return the first free rolling backup path ``<file>.bak.<N>``.
 
     Existing backups are never overwritten: ``N`` increments until an unused
@@ -401,12 +498,17 @@ class Generator:
         # emitted RELATIVE to it (Cadence -F). None for list/status/dry-run without
         # an -o → the absolute path from the manifest is used as-is.
         self._output_dir: Path | None = None
+        # Set for the generator of a composed block (`_of_block`).
+        self._composed = False
         # What the last generate_all did with GENERATED section bodies, for the
         # caller to report: (kind, path, section), kind = refreshed | stale |
         # dropped (merger.MergeResult) — and the bodies (path, section) kept in
         # a folder that has no record of what was generated in them.
         self.section_notes: list[tuple[str, str, str]] = []
         self.untracked_sections: list[tuple[str, str]] = []
+        # Files a whole generation found that it no longer writes, with the
+        # sections of them that hold the user's code (`leftover_files`).
+        self.leftovers: list[tuple[str, list[str], bool]] = []
 
     # ------------------------------------------------------------------
     # Build the ordered list of files to generate
@@ -429,6 +531,11 @@ class Generator:
             "sb_out_agent": out_agent,
             # M1 — the reference model excludes the SOURCE agent's agent-driven reset.
             "sb_in_reset": cfg.agent_driven_reset(in_agent),
+            # does the source agent's monitor start only after a reset?
+            "sb_in_waits": cfg.agent_reset(in_agent) is not None,
+            # do their monitors pair inputs and outputs as an active agent's does?
+            "sb_in_pairs": Generator._pairs_at_cb1(cfg, in_agent),
+            "sb_out_pairs": Generator._pairs_at_cb1(cfg, out_agent),
             "sb_two_stream": sb.monitor is not None,
             "sb_match": sb.match,
             "sb_match_key": sb.match_key,
@@ -462,6 +569,9 @@ class Generator:
             "sb_in_agent": iv.agent,
             "sb_out_agent": iv.agent,
             "sb_in_reset": cfg.agent_driven_reset(iv.agent),
+            "sb_in_waits": cfg.agent_reset(iv.agent) is not None,
+            "sb_in_pairs": Generator._pairs_at_cb1(cfg, iv.agent),
+            "sb_out_pairs": Generator._pairs_at_cb1(cfg, iv.agent),
             "sb_two_stream": False,
             "sb_match": "in_order",
             "sb_match_key": None,
@@ -543,6 +653,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 — per-agent resolved clock net + external reset, keyed by agent name,
             # for the multi-domain tb_top wiring.
             "agent_clocks": {a.name: cfg.agent_clock(a).name for a in cfg.agents},
@@ -697,6 +808,9 @@ class Generator:
         base_ctx["sb_out_agent"] = sb_out_agent
         # M1 — the reference model excludes the source agent's agent-driven reset input.
         base_ctx["sb_in_reset"] = cfg.agent_driven_reset(sb_in_agent)
+        base_ctx["sb_in_waits"] = cfg.agent_reset(sb_in_agent) is not None
+        base_ctx["sb_in_pairs"] = self._pairs_at_cb1(cfg, sb_in_agent)
+        base_ctx["sb_out_pairs"] = self._pairs_at_cb1(cfg, sb_out_agent)
         base_ctx["sb_two_stream"] = two_stream_sb is not None
         base_ctx["sb_match"] = two_stream_sb.match if two_stream_sb else "in_order"
         base_ctx["sb_match_key"] = two_stream_sb.match_key if two_stream_sb else None
@@ -1044,6 +1158,42 @@ class Generator:
 
         return specs
 
+    def _stream_compared(self, agent: AgentConfig) -> bool:
+        """Whether a scoreboard may compare what this agent's monitor publishes, item by
+        item. True unless it is known that none does: a VIP and a composed block do not
+        know who uses them, and a scoreboard of a composition can sit a level higher."""
+        cfg = self.config
+        if cfg.is_vip or cfg.subenvs or cfg.instance_views or self._composed:
+            return True
+        if cfg.implicit_analysis_wired:
+            return agent.name == cfg.agents[0].name
+        boards = cfg.analysis.scoreboards if cfg.analysis else []
+        return any(agent.name in (sb.source, sb.monitor) for sb in boards)
+
+    @staticmethod
+    def _pairs_at_cb1(cfg: ProjectConfig, agent: AgentConfig) -> bool:
+        """Whether the monitor of a PASSIVE agent reads the inputs through `cb1`, so
+        that an item pairs the inputs the DUT takes at one edge with the outputs it
+        shows at the next. Only where that pair is what is compared: the agent is the
+        source of a SINGLE-stream scoreboard of its own bench or block. A two-stream
+        scoreboard (a composition's too) compares it with another agent's stream, so
+        WHEN the item is published counts, and the raw read has the inputs of the edge
+        it is published at. A VIP does not know who uses it, and keeps the raw read."""
+        if (
+            agent.active
+            or cfg.is_vip
+            or agent.is_reference
+            or not agent.input_ports
+            or not (agent.output_ports or agent.inout_ports)
+        ):
+            return False
+        if any(iv.agent.name == agent.name for iv in cfg.instance_views):
+            return True  # one single-stream scoreboard per instance
+        if cfg.implicit_analysis_wired:
+            return agent.name == cfg.agents[0].name
+        boards = cfg.analysis.scoreboards if cfg.analysis and not cfg.subenvs else []
+        return any(sb.source == agent.name and not sb.monitor for sb in boards)
+
     def _agent_source_specs(self, agent: AgentConfig, base_ctx: dict) -> list[FileSpec]:
         """The interface + TB-component source of ONE agent (the reusable VIP body).
         Shared by the ordinary bench path and the F2' VIP-only path, so an agent's files
@@ -1058,6 +1208,12 @@ class Generator:
             # the agent templates render byte-identical.
             "agent_clock": cfg.agent_clock(agent),
             "agent_reset": cfg.agent_reset(agent),
+            "stream_compared": self._stream_compared(agent),
+            "pairs_at_cb1": self._pairs_at_cb1(cfg, agent),
+            "agent_clock_period_ts": cfg.agent_clock_period_ts(agent),
+            # a VIP is generated before the bench that uses it, which may have a
+            # register model although this file has none
+            "bench_kind": cfg.kind,
             # M1 multi agent-driven reset — this agent's own reset port + polarity (None
             # on the external/combinational path). Falls back to dut.reset.
             "agent_driven_reset": cfg.agent_driven_reset(agent),
@@ -1157,9 +1313,17 @@ class Generator:
                         if (r := cfg.agent_reset(a)) is not None
                         else {}
                     ),
-                    "config": a.model_dump(
-                        mode="json", exclude_defaults=True, exclude_none=True
+                    # the delay in the interface's `output #<n>`, and the unit it is
+                    # meant in: the consumer compiles that number under ITS
+                    # -timescale (see `ProjectConfig._check_drive_delays`)
+                    "drive_skew": yaml.safe_load(
+                        _skew_literal(
+                            cfg.agent_clock(a).drive_offset_pct,
+                            cfg.agent_clock_period_ts(a),
+                        )
                     ),
+                    "timescale_unit": cfg.timescale_unit,
+                    "config": _manifest_config(a),
                 }
                 for a in cfg.generated_agents
             },
@@ -1206,6 +1370,7 @@ class Generator:
             "clock_periods_ts": {
                 c.name: cfg.clock_period_ts(c) for c in cfg.effective_clocks
             },
+            "odd_clock_period": cfg.odd_clock_period,
             # M1 clocked-subenv — the -timescale unit is the clocked leaves' shared unit
             # (or the top's own when none clocked → byte-identical).
             "timescale_unit": cfg.subsystem_timescale_unit,
@@ -1264,6 +1429,10 @@ class Generator:
                 # subenv tops are combinational (leaf resets are external/top-driven),
                 # so the cross-block reference model has no agent-driven reset.
                 "sb_in_reset": None,
+                "sb_in_waits": cfg.agent_reset(sagent) is not None,
+                # asked by the stub of a clocked DUT only; a top is combinational
+                "sb_in_pairs": False,
+                "sb_out_pairs": False,
                 "sb_two_stream": True,
                 "sb_match": "in_order",
                 "sb_match_key": None,
@@ -1305,6 +1474,7 @@ class Generator:
         a VIP's filelist is chained relative to that folder there too."""
         gen = Generator(cfg)
         gen._output_dir = self._output_dir
+        gen._composed = True
         return gen
 
     def _prefix_note(self, output: str) -> str:
@@ -1324,7 +1494,7 @@ class Generator:
             f"configuration the names do not have it.)"
         )
 
-    def _vip_agents(self) -> list[tuple[AgentConfig, list[str]]]:
+    def vip_agents(self) -> list[tuple[AgentConfig, list[str]]]:
         """Every agent of the bench that is consumed by reference (`from_vip`), a
         composed block's included, with the names of its files."""
         cfgs = [self.config]
@@ -1532,7 +1702,7 @@ class Generator:
         # here, so no second spec names it — but the bench's folder is first on the
         # include path (`+incdir+.`): a file of that name here is what the VIP's
         # package includes, and an interface of that name is defined twice.
-        for agent, names in self._vip_agents():
+        for agent, names in self.vip_agents():
             for name in names:
                 mine = first.get(name.casefold())
                 if mine is not None:
@@ -1597,7 +1767,7 @@ class Generator:
         """
         if not output_dir.is_dir():
             return
-        for agent, names in self._vip_agents():
+        for agent, names in self.vip_agents():
             if agent.ref_filelist and Path(agent.ref_filelist).parent.resolve() == (
                 output_dir.resolve()
             ):
@@ -1790,21 +1960,183 @@ class Generator:
         Before overwriting an existing file a rolling ``<file>.bak.<N>`` copy is
         written (unless *backup* is False), keeping every prior version so any
         regen mishap is recoverable.
+
+        A text file gets the line ends of the platform; one that only a shell or make
+        reads always gets LF (`lf_only`), also in place of a copy that has CRLF.
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        lf = lf_only(output_path.name)
         if output_path.exists() and output_path.read_text(encoding="utf-8") == merged:
-            return ("unchanged", str(output_path))
+            if not has_wrong_line_ends(output_path):
+                return ("unchanged", str(output_path))
 
         existed = output_path.exists()
         if existed and backup:
-            shutil.copy2(output_path, _next_backup_path(output_path))
-        output_path.write_text(merged, encoding="utf-8")
+            shutil.copy2(output_path, next_backup_path(output_path))
+        output_path.write_text(merged, encoding="utf-8", newline="\n" if lf else None)
         return ("updated" if existed else "created", str(output_path))
 
     # ------------------------------------------------------------------
     # Generate all files
     # ------------------------------------------------------------------
+
+    def _project_names(self) -> set[str]:
+        """The project names the headers of this bench's files carry: its own and,
+        on a subsystem, its blocks'."""
+        names: set[str] = set()
+        todo = [self.config]
+        while todo:
+            cfg = todo.pop()
+            names.add(cfg.project.name.strip())
+            todo.extend(cfg.subenv_configs.values())
+        return names
+
+    def _in_use(
+        self, output_dir: Path, here: list[Path], produced: set[str]
+    ) -> set[str]:
+        """The files of the folder that a filelist in it names, or that such a file
+        `include`s: another bench's, or a VIP's that was generated into this folder.
+
+        A file of this configuration (*produced*) is asked only what the user wrote in
+        its sections: the rest is about to be, or has just been, written anew. And the
+        filelist of a package (`_PACKAGE_LIST`) counts where another list or a manifest
+        names it. Alone, it is as much left behind as the files it names: a DUT renamed
+        leaves `<dut>_test_pkg.f`, which names all the others. That one counts too where
+        the bench still has its configuration, next to this one (`_is_configured`).
+        """
+        folder = output_dir.resolve()
+        there = {p.name: p for p in here}
+        used = {name for _, names in self.vip_agents() for name in names}
+        todo = sorted(used)
+        texts: dict[str, str] = {}
+
+        def text_of(name: str) -> str:
+            if name not in texts:
+                try:
+                    text = there[name].read_text(encoding="utf-8", errors="replace")
+                except (OSError, KeyError):
+                    text = ""
+                if name in produced:
+                    text = "\n".join(extract_user_sections(text).values())
+                texts[name] = text
+            return texts[name]
+
+        for path in here:
+            if path.suffix == ".f":
+                if (
+                    not _PACKAGE_LIST.fullmatch(path.name)
+                    or not _PACKAGE_LIST_SECTION.search(text_of(path.name))
+                    or path.name.endswith(_TEST_LIST)
+                    and path.name not in produced
+                    and self._is_configured(path.name.removesuffix(_TEST_LIST))
+                ):
+                    todo.append(path.name)
+            elif path.suffix == ".qvip" and path.name not in produced:
+                todo += re.findall(r"^ +filelist: *(\S+)", text_of(path.name), re.M)
+        while todo:
+            name = todo.pop()
+            text = re.sub(r"//.*|^[ \t]*#.*", "", text_of(name), flags=re.M)
+            if name.endswith(".f"):
+                named = []
+                for word in text.split():
+                    if word[0] in "-+":
+                        continue
+                    path = Path(os.path.normpath(folder / word.strip("\"'")))
+                    if path.parent == folder:
+                        named.append(path.name)
+            else:
+                named = re.findall(r'`include\s+"([^"/]+)"', text)
+            for one in named:
+                if one in there and one not in used:
+                    used.add(one)
+                    todo.append(one)
+        return used
+
+    def _is_configured(self, dut: str) -> bool:
+        """Whether another configuration of the project, in the folder of this one, is
+        the bench of `dut`: two benches generated into one folder, not one renamed."""
+        own = self.config.source_path
+        if own is None:
+            return False
+        projects = self._project_names()
+        for path in sorted(own.parent.glob("*.y*ml")):
+            try:
+                if path.samefile(own) or dut.encode() not in path.read_bytes():
+                    continue
+                data = read_config_file(path).data
+            except (OSError, ConfigFileError):
+                continue
+            match data:
+                case {"dut": {"name": str(name)}, "project": {"name": str(project)}}:
+                    if name == dut and project.strip() in projects:
+                        return True
+        return False
+
+    def leftover_files(
+        self,
+        output_dir: Path,
+        produced: set[str],
+        record: dict[str, dict[str, str]] | None,
+    ) -> list[tuple[str, list[str], bool]]:
+        """(file, sections, known?) of what an EARLIER configuration generated here,
+        this one does not, and holds code that is not the one QuickUVM wrote.
+
+        An agent renamed in the YAML gets new files, with the default bodies: the
+        code written in the old `<agent>_driver.svh` stayed there, in a file this bench
+        no longer compiles, and nothing said so. A file is looked at when its header
+        says its own name, and the project of this configuration or of one of its
+        blocks: another project's bench in the same folder is not spoken of, nor a
+        file that has no header (the filelists). Nor one that is in use (`_in_use`).
+
+        What is left may still be another bench's of the same project, whose filelists
+        this one has replaced: the notes must say so. A body that is still the one
+        QuickUVM wrote (*record*) is not the user's. Where the record has no entry for
+        the file (a folder generated before the record existed, a file that 1.12 or
+        older took out of it, one with nothing but empty sections) and the section is
+        one QuickUVM fills, the two cannot be told apart, and `known` is False.
+        """
+        found: list[tuple[str, list[str], bool]] = []
+        projects = self._project_names()
+        try:
+            here = sorted(Path(output_dir).iterdir())
+        except OSError:
+            return found
+        # a body QuickUVM wrote in the section of that name of any file here
+        written: dict[str, set[str]] = {}
+        for sections in (record or {}).values():
+            for section, mark in sections.items():
+                written.setdefault(section, set()).add(mark)
+        for path in here:
+            if path.name in produced or path.suffix not in _HEADER_SUFFIXES:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            header = _header(text)
+            if (
+                header is None
+                or header[1] not in projects
+                or not _is_name_of(header[0], path.name)
+            ):
+                continue
+            recorded = path.name in (record or {})
+            mine = [
+                name
+                for name, body in extract_user_sections(text).items()
+                if fingerprint(body) not in written.get(name, ())
+                and not _DEFAULT_BODY.fullmatch(body)
+                # comments alone: an example QuickUVM wrote there, most often
+                and (recorded or re.sub(r"//.*", "", body).strip())
+            ]
+            if mine:
+                known = recorded or not any(_is_filled(name) for name in mine)
+                found.append((path.name, mine, known))
+        if found:
+            used = self._in_use(Path(output_dir), here, produced)
+            found = [one for one in found if one[0] not in used]
+        return found
 
     def manifest(self, output_dir: Path | None = None) -> dict:
         """Machine-readable map of config ELEMENT → generated files, for per-item
@@ -1871,12 +2203,14 @@ class Generator:
         record: dict[str, dict[str, str]] = dict(before or {})
         self.section_notes = []
         self.untracked_sections = []
+        self.leftovers = []
         specs = self.files_to_generate()
         # Never one file for two definitions (#129, #138) — asked before the first
         # write, so a refused run leaves the folder as it was.
         clash = self.definition_clash(specs)
         if clash is not None:
             raise GenerationError(clash)
+        produced = {spec.output for spec in specs}
         # ---- plan: read, merge, check. Nothing is written in this loop, and
         # every refusal about a file is raised from it.
         planned: list[tuple[FileSpec, str, str | None]] = []
@@ -1889,14 +2223,17 @@ class Generator:
                     planned.append((spec, "", None))
                     continue
                 content = self.render(spec)
-                merged = self._plan(
-                    path,
-                    content,
-                    allow_drop=allow_drop,
-                    generated_before=(
-                        None if before is None else before.get(spec.output, {})
-                    ),
-                )
+                try:
+                    merged = self._plan(
+                        path,
+                        content,
+                        allow_drop=allow_drop,
+                        generated_before=(
+                            None if before is None else before.get(spec.output, {})
+                        ),
+                    )
+                except UnicodeDecodeError as exc:
+                    raise GenerationError(not_utf8(path, exc)) from exc
                 planned.append((spec, content, merged))
         except BaseException:
             # the notes are of merges that were planned and never made
@@ -1922,10 +2259,16 @@ class Generator:
         finally:
             # Also when a write fails half way (a full disk, a locked file): the
             # record must describe the files that WERE written. A file this
-            # configuration no longer generates leaves it (with `--only` too: the
-            # set of files is the configuration's).
+            # configuration no longer generates stays in it for as long as it is in
+            # the folder: what QuickUVM wrote there is what tells the user's code in
+            # it from ours (`leftover_files`), now and if the file comes back.
             if not dry_run and (results or before is not None):
-                produced = {spec.output for spec in specs}
-                record = {n: s for n, s in record.items() if n in produced}
+                record = {
+                    n: s
+                    for n, s in record.items()
+                    if n in produced or (Path(output_dir) / n).is_file()
+                }
                 _write_sections_record(Path(output_dir), record)
+        if only_set is None:
+            self.leftovers = self.leftover_files(Path(output_dir), produced, before)
         return results
