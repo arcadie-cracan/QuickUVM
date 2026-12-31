@@ -72,6 +72,27 @@ def test_simple_reg_agent_driven_reset_text_pinned(tmp_path):
     assert "if (!vif.rst_n) t.rst_n = '0;" in mon
     cov = (tmp_path / "reg_cov.svh").read_text()
     assert "bins dorst  = {'0};" in cov and "bins norst  = {'1};" in cov
+    assert "dorst   : coverpoint tr.rst_n {" in cov  # a plain port needs no cast
+
+
+@pytest.mark.parametrize("extra", ["enum: {HELD: 0, FREE: 1}", "type: my_pkg::rst_t"])
+def test_typed_reset_is_covered_by_its_level(tmp_path, extra):
+    """VCS refuses `'0` as a bin of an enum coverpoint (Error-[ETMFCB])."""
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "project: {name: p}\n"
+        "dut: {name: d1, clock: clk, reset: rst_n}\n"
+        "agents:\n"
+        "  - {name: a, interface: a_if, sequence_item: a_item, ports: {inputs: "
+        "[{name: x, width: 8}, {name: rst_n, width: 1, " + extra + "}], "
+        "outputs: [{name: q}]}}\n"
+        "tests: [{name: t1, num_items: 40}]\n",
+        encoding="utf-8",
+    )
+    Generator(ProjectConfig.from_yaml(cfg)).generate_all(tmp_path / "gen")
+    cov = (tmp_path / "gen" / "a_cov.svh").read_text()
+    assert "dorst   : coverpoint logic'(tr.rst_n) {bins dorst  = {'0};}" in cov
+    assert "norst   : coverpoint logic'(tr.rst_n) {bins norst  = {'1};}" in cov
 
 
 def test_mixed_polarity_multi_agent_reset(tmp_path):
