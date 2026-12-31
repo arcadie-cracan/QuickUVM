@@ -23,7 +23,7 @@ function host_seq_item rvtimer_predictor::predict(host_seq_item t);
 
   // pragma quickuvm custom prediction_logic begin
   // Golden model of rtl/rvtimer.sv's register READ path. The monitor emits one
-  // (addr, wr, wdata, rdata) tuple per cycle; the DUT reads combinationally (rdata =
+  // (addr, wr, wdata, rdata) tuple per access; the DUT reads combinationally (rdata =
   // <reg>[idx], the PRE-write value) and commits the write on the same posedge.
   // The 4 config registers (CTRL/CFG/MTIMECMP/INTR_ENABLE, idx 0..3) are a pure
   // function of the write history -> checked here against a shadow. MTIME/INTR_STATE

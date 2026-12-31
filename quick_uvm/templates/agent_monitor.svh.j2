@@ -48,6 +48,10 @@ class {{ agent.name }}_monitor{{ agent.param_decl }} extends uvm_monitor;
     wait (vif.{{ agent_reset.name }} === 1'b{% if agent_reset.active_low %}1{% else %}0{% endif %});
 {% if not (agent_clock and agent_clock.observed) %}
     @vif.cb1;
+{% elif paired_stream and not agent.emit_when and not agent.is_responder %}
+    // The DUT drives this clock. A scoreboard {% if bench_kind == "vip" %}may pair{% else %}pairs{% endif %} this stream with another agent's,
+    // whose monitor waits for a clock here too: the two start on the same item.
+    @vif.cb1;
 {% endif %}
 {% endif %}
 {# No responder primes, whatever its `respond:`: the DUT starts the first transfer, and it

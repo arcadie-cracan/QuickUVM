@@ -162,7 +162,8 @@ def test_the_wait_does_not_stand_on_a_clock_the_dut_may_have_stopped(tmp_path):
         reset=[{"name": "rst_n", "active_low": True, "clock": "clk"}],
     )
     settle = _function((tmp_path / "mem_sequencer.svh").read_text(), "task settle")
-    assert "#40;" in settle and "@(posedge" not in settle
+    loop = settle.split("end\n")[0]
+    assert "#40ns;" in loop and "@(posedge" not in loop
 
 
 def test_a_responder_that_is_not_pipelined_waits_for_nothing(tmp_path):
@@ -203,3 +204,42 @@ def test_a_vips_responder_respects_it_because_its_consumer_may_have_registers(tm
     Generator(config).generate_all(tmp_path, backup=False)
     drivers = list(tmp_path.rglob("mem_driver.svh"))
     assert drivers and all("sb_enable" in d.read_text() for d in drivers)
+
+
+def test_the_run_lasts_until_the_monitor_has_the_last_answer(tmp_path):
+    """The run phase ended on the edge where the driver took the last answer, and the
+    monitor samples that same edge: 3 responses of 4, in three simulators, and a wrong
+    last one was not checked."""
+    _gen(tmp_path / "a", agents=[_mem(**_PIPELINED)])
+    sqr = (tmp_path / "a/mem_sequencer.svh").read_text()
+    ready = _function(sqr, "function void phase_ready_to_end")
+    # also when everything has been answered: the last of it may be on this very edge
+    assert "if (m_accepted == 0) return;" in ready
+    assert "unanswered()" not in ready
+    settle = _function(sqr, "protected task settle")
+    wait = "if (left == 0) repeat (2) @(posedge cfg.vif.clk);"
+    assert settle.index("unanswered() == left") < settle.index(wait)
+    assert settle.index(wait) < settle.index("phase.drop_objection(this);")
+    # a clock that the DUT drives may stop: time, not edges
+    clocks = [{"name": "clk"}, {"name": "ck", "period": 40, "source": "dut"}]
+    mem = _mem(**_PIPELINED, clock="ck")
+    _gen(tmp_path / "b", agents=[_HOST | {"clock": "clk"}, mem], clock=clocks)
+    settle = (tmp_path / "b/mem_sequencer.svh").read_text()
+    settle = _function(settle, "protected task settle")
+    # the DUT may have stopped it, and `period:` is only a hint of it
+    last = settle.split("end\n", 1)[1]
+    assert "repeat (2) @(posedge cfg.vif.clk);" in last and "#40000ns;" in last
+    assert "join_any" in last and "disable fork;" in last
+
+
+def test_a_vip_does_not_wait_for_ever_for_a_clock(tmp_path):
+    """The bench that takes the VIP may put it on a clock the DUT drives, and stops: the
+    VIP's own file cannot know, so each wait for an edge has a time too."""
+    vip = {"project": {"name": "t"}, "kind": "vip", "layout": "packaged"}
+    vip |= {"dut": {"name": "d", "reset": ""}, "clock": {"period": 5}}
+    config = ProjectConfig.model_validate({**vip, "agents": [_mem(**_PIPELINED)]})
+    Generator(config).generate_all(tmp_path, backup=False)
+    settle = (tmp_path / "mem_sequencer.svh").read_text()
+    settle = _function(settle, "protected task settle")
+    assert settle.count("@(posedge") == 2 == settle.count("#5000ns;")
+    assert settle.count("join_any") == 2 == settle.count("disable fork;")

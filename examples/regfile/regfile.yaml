@@ -1,6 +1,6 @@
 # regfile — QuickUVM C5 example: a runnable RAL bench + the CSR test library.
 #
-# A `host` agent drives a minimal single-cycle register bus (addr/wdata/wr ->
+# A `host` agent drives a minimal single-cycle register bus (en/addr/wdata/wr ->
 # rdata). `register_model:` wires the external uvm_reg_block (ral/regfile_ral_pkg.sv)
 # through the generated adapter, and `csr_tests:` generates a runnable test per kind
 # that runs the matching UVM built-in register sequence against the model.
@@ -24,8 +24,13 @@ agents:
     sequence_item: host_seq_item
     seq_item_style: manual
     active: true
+    # One item per access. An idle cycle must not be published as a read: the predictor
+    # would copy what the DUT holds into the register model, and after a wrong write the
+    # bit_bash and rw tests would then compare the DUT with itself.
+    emit_when: en
     ports:
       inputs:
+        - {name: en,    width: 1}
         - {name: addr,  width: 4}
         - {name: wdata, width: 16}
         - {name: wr,    width: 1}
@@ -33,7 +38,7 @@ agents:
         - {name: rdata, width: 16}
 
 tests:
-  - {name: rand_test, num_items: 20}   # a basic random bus-traffic test
+  - {name: rand_test, num_items: 100}   # random bus traffic; half of the items are idle cycles
 
 register_model:
   package: regfile_ral_pkg

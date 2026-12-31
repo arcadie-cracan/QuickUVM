@@ -3241,34 +3241,115 @@ _UVM_SEQ_NAMES = "req rsp m_sequencer"
 _SEQ_NAMES = f"tr {_UVM_SEQ_NAMES}"
 
 
-# What every sequence class has from UVM (`uvm_sequence` and its bases, the names that
-# 1.2 and IEEE 1800.2 have in common) and from the language.
-_UVM_SEQ_VARIABLES = frozenset("req rsp m_sequencer".split())
+# What every sequence class has from UVM (`uvm_sequence` and its bases, the names of 1.2
+# and those of IEEE 1800.2) and from the language. Each was tried as the name of a
+# sequence that a test and a virtual sequence start: of those the library in use has,
+# VCS compiles none, Questa and Xcelium not all.
+_UVM_SEQ_VARIABLES = frozenset(
+    """
+    accept_time begin_event begin_time children_array do_not_randomize end_event
+    end_time events initiator is_rel_default issued1 issued2 m_sequencer
+    param_sequencer req response_queue response_queue_depth
+    response_queue_error_report_disabled response_queue_error_report_enabled rsp
+    seq_kind starting_phase stream_handle tr_recorder type_name use_uvm_seeding
+    wait_rel_default
+    """.split()
+)
 _UVM_SEQ_METHODS = frozenset(
     """
     accept_tr begin_child_tr begin_tr body clear_response_queue clone compare
-    constraint_mode convert2string copy create create_item disable_recording
-    do_accept_tr do_begin_tr do_compare do_copy do_end_tr do_kill do_pack do_print
-    do_record do_unpack enable_recording end_tr finish_item get_accept_time
-    get_automatic_phase_objection get_begin_time get_current_item get_depth
-    get_end_time get_event_pool get_full_name get_initiator get_inst_count get_inst_id
-    get_name get_object_type get_parent_sequence get_priority get_randstate
-    get_response get_root_sequence get_root_sequence_name get_sequence_id
-    get_sequence_path get_sequence_state get_sequencer get_starting_phase
-    get_tr_handle get_transaction_id get_type get_type_name get_use_sequence_info
-    grab has_lock is_active is_blocked
-    is_item is_recording_enabled is_relevant kill lock mid_do pack pack_bytes
-    pack_ints pack_longints post_body post_do post_randomize post_start pre_body
-    pre_do pre_randomize pre_start print put_response rand_mode randomize record
-    response_handler send_request set_automatic_phase_objection set_depth set_id_info
-    set_initiator set_item_context set_name set_parent_sequence set_priority
-    set_randstate set_sequence_id set_sequencer set_starting_phase
-    set_transaction_id set_use_sequence_info sprint srandom start start_item ungrab
-    unlock unpack
+    constraint_mode convert2string copy create create_and_start_sequence_by_name
+    create_item disable_recording do_accept_tr do_begin_tr do_compare do_copy
+    do_end_tr do_execute_op do_kill do_pack do_print do_record do_sequence_kind
+    do_unpack enable_recording end_tr finish_item get_accept_time get_active_policy
+    get_automatic_phase_objection get_base_response get_begin_time get_current_item
+    get_depth get_end_time get_event_pool get_full_name get_initiator get_inst_count
+    get_inst_id get_name get_object_type get_parent_sequence get_priority
+    get_randstate get_response get_response_queue_depth
+    get_response_queue_error_report_disabled get_response_queue_error_report_enabled
+    get_root_sequence get_root_sequence_name get_seq_kind get_sequence
+    get_sequence_by_name get_sequence_id get_sequence_path get_sequence_state
+    get_sequencer get_starting_phase get_tr_handle get_transaction_id get_type
+    get_type_name get_use_response_handler get_use_sequence_info get_uvm_seeding
+    grab has_lock is_active is_blocked is_item is_recording_enabled is_relevant kill
+    lock mid_do num_sequences pack pack_bytes pack_ints pack_longints
+    pop_active_policy post_body post_do post_randomize post_start pre_body pre_do
+    pre_randomize pre_start print print_sequence_info push_active_policy
+    put_base_response put_response rand_mode randomize record reseed
+    response_handler send_request set_automatic_phase_objection set_depth
+    set_id_info set_initiator set_int_local set_item_context set_local set_name
+    set_object_local set_parent_sequence set_priority set_randstate
+    set_response_queue_depth set_response_queue_error_report_disabled
+    set_response_queue_error_report_enabled set_sequence_id set_sequencer
+    set_starting_phase set_string_local set_transaction_id set_use_sequence_info
+    set_uvm_seeding sprint srandom start start_item ungrab unlock unpack
     unpack_bytes unpack_ints unpack_longints use_response_handler
+    uvm_get_report_object uvm_process_report_message uvm_report uvm_report_enabled
+    uvm_report_error uvm_report_fatal uvm_report_info uvm_report_warning
     wait_for_grant wait_for_item_done wait_for_relevant wait_for_sequence_state
     """.split()
 )
+# ... and what every component has, a test and a monitor among them.
+_UVM_COMPONENT_MEMBERS = frozenset(
+    """
+    accept_tr all_dropped apply_config_settings begin_child_tr begin_tr build
+    build_phase check check_config_usage check_phase clone compare configure_phase
+    connect connect_phase constraint_mode convert2string copy create
+    create_component create_object define_domain die do_accept_tr do_begin_tr
+    do_compare do_copy do_end_tr do_execute_op do_flush do_pack do_print do_record
+    do_resolve_bindings do_unpack dropped dump_report_state enable_stop_interrupt
+    end_of_elaboration end_of_elaboration_phase end_tr event_pool extract
+    extract_phase final_phase flush free_tr_stream get_active_policy get_child
+    get_children get_config_int get_config_object get_config_string get_depth
+    get_domain get_first_child get_full_name get_inst_count get_inst_id get_name
+    get_next_child get_num_children get_object_type get_parent get_randstate
+    get_recording_enabled get_report_action get_report_file_handle
+    get_report_handler get_report_max_verbosity_level get_report_server
+    get_report_verbosity_level get_tr_database get_tr_stream get_type get_type_name
+    get_uvm_seeding has_child kill lookup main_phase massage_scope pack pack_bytes
+    pack_ints pack_longints phase_ended phase_ready_to_end phase_started
+    pop_active_policy post_configure_phase post_main_phase post_randomize
+    post_reset_phase post_shutdown_phase pre_abort pre_configure_phase
+    pre_main_phase pre_randomize pre_reset_phase pre_shutdown_phase print
+    print_config print_config_matches print_config_settings print_config_with_audit
+    print_enabled print_override_info push_active_policy raised rand_mode randomize
+    record record_error_tr record_event_tr recording_detail report report_error_hook
+    report_fatal_hook report_header report_hook report_info_hook report_phase
+    report_summarize report_warning_hook reseed reset_phase reset_report_handler
+    resolve_bindings resume run run_phase set_config_int set_config_object
+    set_config_string set_domain set_inst_override set_inst_override_by_type
+    set_int_local set_local set_name set_object_local set_phase_imp set_randstate
+    set_recording_enabled set_recording_enabled_hier set_report_default_file
+    set_report_default_file_hier set_report_handler set_report_id_action
+    set_report_id_action_hier set_report_id_file set_report_id_file_hier
+    set_report_id_verbosity set_report_id_verbosity_hier set_report_max_quit_count
+    set_report_severity_action set_report_severity_action_hier
+    set_report_severity_file set_report_severity_file_hier
+    set_report_severity_id_action set_report_severity_id_action_hier
+    set_report_severity_id_file set_report_severity_id_file_hier
+    set_report_severity_id_override set_report_severity_id_verbosity
+    set_report_severity_id_verbosity_hier set_report_severity_override
+    set_report_verbosity_level set_report_verbosity_level_hier set_string_local
+    set_tr_database set_type_override set_type_override_by_type set_uvm_config
+    set_uvm_seeding shutdown_phase sprint srandom start_of_simulation
+    start_of_simulation_phase status stop stop_phase suspend tr_database type_name
+    unpack unpack_bytes unpack_ints unpack_longints use_automatic_config
+    use_uvm_seeding uvm_get_report_object uvm_process_report_message uvm_report
+    uvm_report_enabled uvm_report_error uvm_report_fatal uvm_report_info
+    uvm_report_warning
+    """.split()
+)
+# The members of an item that UVM's sequencer, driver and factory use ON the item, or
+# its macros inside the class: a port of that name hides them there.
+_UVM_ITEM_CALLS = """
+    get_end_time get_event_pool get_full_name get_initiator get_inst_count get_inst_id
+    get_parent_sequence get_root_sequence get_root_sequence_name get_sequence_id
+    get_sequence_path get_sequencer get_tr_handle get_transaction_id
+    get_use_sequence_info set_item_context set_name set_parent_sequence set_sequence_id
+    set_sequencer set_transaction_id set_use_sequence_info uvm_get_report_object
+    uvm_process_report_message uvm_report uvm_report_enabled uvm_report_error
+    uvm_report_fatal uvm_report_info uvm_report_warning
+"""
 
 
 # `<agent>_<one of these>`: the classes each agent has whatever its configuration says.
@@ -3290,7 +3371,51 @@ def _check_sequence_member(name: str, what: str, own: dict[str, str]) -> None:
         raise ValueError(
             f"{what} '{name}': `{name}` is a {kind} {whose}, so inside the class "
             f"`{name}` that name is the {kind} and not the class "
-            f"(`uvm_object_utils({name})` does not compile). Rename the sequence."
+            f"(`uvm_object_utils({name})` does not compile in every simulator). Rename "
+            f"the sequence."
+        )
+
+
+def _check_imported_factory(uses: list[tuple[str, str]], where: str) -> None:
+    """Xcelium's UVM library has a `factory` in its package; a class of that name from
+    another package is ambiguous where both are imported (`*E,NOPBIND`)."""
+    for name, who in uses:
+        if name == "factory":
+            raise ValueError(
+                f"{who}: {where} starts it from another package, where Xcelium's UVM "
+                f"library has a `factory` too and the name is ambiguous. Rename the "
+                f"sequence."
+            )
+
+
+def _check_test_member(name: str, base: str) -> None:
+    """The same for a test; `base` is what the generated base test declares."""
+    whose = ""
+    if name in _UVM_COMPONENT_MEMBERS | {"type_id"}:
+        whose = "that every test has from UVM's `uvm_component`"
+    elif name in base.split():
+        whose = "of the generated base test"
+    if whose:
+        raise ValueError(
+            f"test '{name}': `{name}` is a member {whose}, so inside the class "
+            f"`{name}` that name is the member and not the class "
+            f"(`uvm_component_utils({name})` compiles in Xcelium, and not in VCS). "
+            f"Rename the test."
+        )
+
+
+def _check_class_name(name: str, what: str, component: str, sequence: str = "") -> None:
+    """A class the user names, that the generated `component` and `sequence` create by
+    `<name>::type_id::create(...)`: under a member of that name it is not the class."""
+    members = _UVM_COMPONENT_MEMBERS | {"type_id"}
+    where = component if name in members else ""
+    if not where and name in _UVM_SEQ_METHODS | _UVM_SEQ_VARIABLES:
+        where = sequence
+    if where:
+        raise ValueError(
+            f"{what} '{name}': {where} has a member `{name}` from UVM, so where it "
+            f"creates one of these (`{name}::type_id::create(...)`) that name is the "
+            f"member and not the class. Rename it."
         )
 
 
@@ -5128,7 +5253,7 @@ class ProjectConfig(_SchemaModel):
         _refuse_meeting_names([*scopes, (self.top_name, self._top_nets(), [])])
         # a leaf block's own environment, under the names (and prefix) it has here
         blocks = {id(lv.sv.cfg): lv.sv.cfg for lv in self.leaf_views}.values()
-        own = [sc for cfg in blocks for sc in cfg._bench_scopes()]
+        own = [sc for cfg in blocks for sc in cfg._bench_scopes(composed=True)]
         base: list[tuple[str, str]] = [(n, _ENV_ITSELF) for n in ("e", "env_cfg")]
         uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
         for cfg in blocks:
@@ -5136,6 +5261,8 @@ class ProjectConfig(_SchemaModel):
         own.append((f"{self.dut.name}_base_test", base, uses))
         own += [*self._agent_scopes(), *self._vseq_scopes()]
         own += self._test_scopes("e env_cfg")
+        for t in self.tests:
+            _check_test_member(t.name, "e env_cfg")
         for lv in self.composition_levels:
             own += lv._scoreboard_scopes()
         _refuse_hidden_classes(own)
@@ -5151,6 +5278,15 @@ class ProjectConfig(_SchemaModel):
         for a in self.generated_agents:
             who, fifo = f"agent '{a.name}'", a.has_request_fifo
             its = [(a.sequence_item, f"the sequence item of {who}")]
+            made_by = f"the class {a.name}_monitor", f"the class {a.default_seq_name}"
+            _check_class_name(a.sequence_item, f"{who}: sequence_item", *made_by)
+            tasks = "write analysis_export predict sample_dut do_item drive_item"
+            if a.sequence_item in tasks.split():
+                raise ValueError(
+                    f"{who}: sequence_item '{a.sequence_item}': a generated class that "
+                    f"uses the item has a member of that name, so there it is not the "
+                    f"class. Rename it."
+                )
             answers = "req rsp p_sequencer"  # the responder sequence's own variables
             if a.is_pipelined:
                 answers += " in_req id_q outstanding ready pick"
@@ -5169,7 +5305,7 @@ class ProjectConfig(_SchemaModel):
                 local = itself(answers + " m_sequencer")
                 out.append((a.responder_seq_name, local, its))
             for q in a.sequences:
-                has = {"type_id": "type"}
+                has = {"type_id": "type", "sequencer_t": "type"}
                 if q.kind in ("random", "incrementing"):
                     has["do_item"] = "method"
                 _check_sequence_member(q.name, f"{who}: sequence", has)
@@ -5233,6 +5369,7 @@ class ProjectConfig(_SchemaModel):
                 own += " do_copy do_compare"
             if a.has_responder_seq and not a.is_prefetch:
                 own += " copy"  # called on the item: `rsp.copy(req)`
+            own += _UVM_ITEM_CALLS
             out.append((a.sequence_item, fields + itself(own), []))
             # `tr.randomize() with {tr.x == ...}`: a field `tr` is found first there
             with_tr = [q.name for q in a.sequences if q.kind == "incrementing"]
@@ -5432,6 +5569,17 @@ class ProjectConfig(_SchemaModel):
                     seq = [(t.vseq, f"virtual sequence '{t.vseq}'")]
                 elif t.sequence is not None:
                     seq = [(t.sequence.name, f"sequence '{t.sequence.name}'")]
+                for n, who in seq:
+                    if n in _UVM_COMPONENT_MEMBERS:
+                        raise ValueError(
+                            f"{who}: test '{t.name}' starts it, and `{n}` is a member "
+                            f"that every test has from UVM's `uvm_component`: there "
+                            f"that name is the member and not the class "
+                            f"(`{n}::type_id::create(...)` does not compile). Rename "
+                            f"the sequence."
+                        )
+                if self.layout == "packaged":
+                    _check_imported_factory(seq, f"test '{t.name}'")
             out.append((t.name, [*base, *local], seq))
         return out
 
@@ -5441,12 +5589,13 @@ class ProjectConfig(_SchemaModel):
         ports = ["clk", *([reset.name] if reset is not None else [])]
         return [(n, _ENV_ITSELF) for n in ports]
 
-    def _vseq_scopes(self) -> list[_Scope]:
+    def _vseq_scopes(self, composed: bool = False) -> list[_Scope]:
         """A virtual sequence has a handle `<agent>_seq<N>` per step, above the
         `<sequence>::type_id::create` of each."""
         out: list[_Scope] = []
         for v in self.effective_virtual_sequences:
-            has = {"type_id": "type", "p_sequencer": "variable"}
+            has = {"type_id": "type", "sequencer_t": "type"}
+            has["p_sequencer"] = "variable"
             _check_sequence_member(v.name, "virtual sequence", has)
             steps = [
                 (f"{s.agent}_seq{i}", _ENV_ITSELF) for i, s in enumerate(v.body, 1)
@@ -5455,12 +5604,14 @@ class ProjectConfig(_SchemaModel):
                 (s.sequence, f"sequence '{s.sequence}' of agent '{s.agent}'")
                 for s in v.body
             ]
+            if composed or self.layout == "packaged":
+                _check_imported_factory(uses, f"virtual sequence '{v.name}'")
             # `p_sequencer` and UVM's members of a sequence are in its class too
             uvm = [(n, _ENV_ITSELF) for n in "p_sequencer m_sequencer req rsp".split()]
             out.append((v.name, [*dict(steps).items(), *uvm], uses))
         return out
 
-    def _bench_scopes(self) -> list[_Scope]:
+    def _bench_scopes(self, composed: bool = False) -> list[_Scope]:
         """`_class_handles` of an ORDINARY bench, or of a composed block, whose
         environment is the same: the environment and its configuration (`env.svh.j2`,
         `env_config.svh.j2`), the monitors and the virtual sequences. A handle added
@@ -5518,7 +5669,8 @@ class ProjectConfig(_SchemaModel):
             (f"{dut}_env_cfg", cfg, cfg_types),
         ]
         out += self._scoreboard_scopes()
-        return out + self._agent_scopes() + self._vseq_scopes()
+        # (a composed block has a package per agent, whatever its `layout:`)
+        return out + self._agent_scopes() + self._vseq_scopes(composed)
 
     def _check_bench_handles(self) -> None:
         """`_check_composed_handles` for an ordinary bench: a scoreboard `ag_agnt` is a
@@ -5536,12 +5688,26 @@ class ProjectConfig(_SchemaModel):
         base = [(n, _ENV_ITSELF) for n in ("e", "env_cfg", "factory", "phase")]
         uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
         if (rm := self.register_model) is not None:
+            for key in "block", "adapter", "frontdoor":
+                if name := getattr(rm, key):
+                    # an adapter is a uvm_object, a frontdoor a uvm_sequence
+                    itself = "the class itself" if key == "frontdoor" else ""
+                    what = f"register_model.{key}"
+                    _check_class_name(name, what, "a component", itself)
+            if rm.adapter in ("reg2bus", "bus2reg"):
+                raise ValueError(
+                    f"register_model.adapter '{rm.adapter}': every register adapter "
+                    f"has a function of that name, so inside the class that name is "
+                    f"not the class. Rename it."
+                )
             uses.append((rm.block, "`register_model.block`"))
             if rm.frontdoor:
                 uses.append((rm.frontdoor, "`register_model.frontdoor`"))
         scopes.append((f"{dut}_base_test", base, uses))
         if not (self.responder_only or self.passive_only):
             scopes += self._test_scopes("e env_cfg factory")
+        for t in self.tests:
+            _check_test_member(t.name, "e env_cfg factory")
         if self.layout != "packaged":  # one package: an `enum:` label of any port
             classes = [(t.name, f"test '{t.name}'") for t in self.tests]
             classes += [
@@ -7545,16 +7711,29 @@ class ProjectConfig(_SchemaModel):
 
         The generated scripts compile with a precision of one unit, so the simulator
         rounds the delay: `#1.6` is 2, and in a period of 2 the pins change ON the next
-        edge. Such a bench may work as it is, so this is a note, the same for a VIP and
-        for an ordinary agent.
+        edge. The DUT takes them a clock late, and what the monitor reads at that edge
+        is the simulator's to say: with one right DUT, Questa and VCS passed 41 vectors
+        of 41 and Xcelium 2. Refused too, for a VIP and for an ordinary agent, on a
+        clocked DUT. (Of a `kind: vip` itself it is a note: its consumers are asked.)
+
+        A combinational block runs on the clock of the composition, and its interface is
+        generated from the clock in the block's own file. A few periods late do no harm
+        there, because inputs and outputs are sampled together; written in another unit
+        it is hundreds of them, and the test ends before the first one.
 
         Nothing is asked of an agent that does not drive through the clocking block (a
-        passive one, a `respond: combinational` one), where the DUT drives the clock
-        (its `period:` is only a hint), or of a VIP with an older manifest."""
+        passive one, a `respond: combinational` one, one with outputs only), where the
+        DUT drives the clock (its `period:` is only a hint), or of a VIP with an older
+        manifest."""
         unit = self.subsystem_timescale_unit
-        # (whose agent it is, the agent, its clock, that clock's period here)
-        asked: list[tuple[str, AgentConfig, ClockConfig, int]] = [
-            ("", a, self.agent_clock(a), self.agent_clock_period_ts(a))
+        if self.subenvs:
+            plain = not any(lv.clocked for lv in self.leaf_views)
+        else:
+            plain = self.dut.combinational
+        # (whose agent it is, the agent, its clock, that clock's period here, whether
+        # the DUT it drives is combinational)
+        asked: list[tuple[str, AgentConfig, ClockConfig, int, bool]] = [
+            ("", a, self.agent_clock(a), self.agent_clock_period_ts(a), plain)
             for a in self.agents
         ]
         for lv in self.leaf_views if self.subenvs else []:
@@ -7564,10 +7743,29 @@ class ProjectConfig(_SchemaModel):
                 # a combinational block sits on the top's clock, not on its own
                 on = block if lv.clocked else self
                 c = on.agent_clock(a) if lv.clocked else self.clock
-                asked.append((who, a, c, on.clock_period_ts(c)))
-        for who, a, c, period in asked:
+                period = on.clock_period_ts(c)
+                asked.append((who, a, c, period, not lv.clocked))
+                own = block.agent_clock(a)  # what its interface is generated from
+                late = own.drive_offset_pct * block.clock_period_ts(own) / 100
+                if a.is_reference or lv.clocked or not a.active or late < 10 * period:
+                    continue
+                if a.is_zero_slack or not (a.input_ports or a.inout_ports):
+                    continue
+                raise ValueError(
+                    f"{who}agent '{a.original_name or a.name}' drives its pins "
+                    f"{late:g} {unit} after the clock edge (`output #{late:g}` in "
+                    f"{a.interface}.sv, computed from the block's own `clock:`). The "
+                    f"block is combinational, so it runs on the composition's clock "
+                    f"'{c.name}', whose period is {period} {unit}: the stimulus would "
+                    f"reach the DUT many cycles late, or never. Give clock "
+                    f"'{own.name}' of the block's configuration the same `period: "
+                    f"{c.period}, unit: {c.unit}`."
+                )
+        for who, a, c, period, combinational in asked:
             if c.observed or not a.active or a.is_zero_slack:
                 continue
+            if not (a.input_ports or a.inout_ports):
+                continue  # nothing to drive
             name = a.original_name or a.name
             if not a.is_reference:
                 skew, vip_unit = c.drive_offset_pct * period / 100, unit
@@ -7575,7 +7773,7 @@ class ProjectConfig(_SchemaModel):
                 skew, vip_unit = a.ref_drive_skew
             else:
                 continue
-            if skew >= period:
+            if skew > period or (skew == period and not combinational):
                 raise ValueError(
                     f"{who}agent '{name}' comes from a VIP whose interface drives its "
                     f"pins {skew} {vip_unit} after the clock edge (`output #{skew}` in "
@@ -7587,7 +7785,9 @@ class ProjectConfig(_SchemaModel):
                     f"{c.unit}}}` in its `kind: vip` configuration). A VIP for several "
                     f"benches takes the fastest clock of theirs."
                 )
-            if int(skew + 0.5) < period:
+            # Pins that move ON the edge are late for a register. A combinational DUT is
+            # sampled whole, inputs and outputs, just before the edge.
+            if combinational or int(skew + 0.5) < period:
                 continue
             if a.is_reference:
                 way_out = (
@@ -7599,18 +7799,26 @@ class ProjectConfig(_SchemaModel):
                 finer = [
                     u for u in _UNIT_MAG if _UNIT_MAG[u] * 1000 == _UNIT_MAG[c.unit]
                 ]
-                if finer and not self.subenvs:  # composed blocks share one unit
+                # composed blocks share one unit, and so do a VIP and its consumer
+                if finer and not self.subenvs and not self.is_vip:
                     way_out += (
                         f", or write it in a finer unit (`period: {c.period * 1000}, "
                         f"unit: {finer[0]}`)"
                     )
-            self.load_notes.append(
+            said = (
                 f"{who}agent '{name}' drives its pins {skew:g} {unit} after the edge "
                 f"of clock '{c.name}' (`output #{skew:g}` in {a.interface}.sv). The "
                 f"bench runs in whole {unit}, so that is {period} {unit}, a full "
-                f"period: the pins change on the next edge, the DUT takes them one "
-                f"clock late, and what the monitor reads at that edge depends on the "
-                f"simulator. {way_out}."
+                f"period: the pins would change on the next edge, where the DUT takes "
+                f"them one clock late and what the monitor reads depends on the "
+                f"simulator (a right DUT fails in Xcelium). {way_out}."
+            )
+            if not self.is_vip:
+                raise ValueError(said)
+            # its own clock runs nothing: each bench that takes the VIP is asked
+            self.load_notes.append(
+                f"{said} A bench with such a clock refuses this VIP; one with a slower "
+                f"clock takes it."
             )
 
     def _check_parameter_widths(self, path: str) -> None:
@@ -8006,9 +8214,8 @@ class ProjectConfig(_SchemaModel):
                 if p.enum:
                     out.append((where, p.sv_type, p.enum, a.name))
                 out += [
-                    (where, td["name"], td["labels"], a.name)
+                    (where, td["name"], td.get("labels") or {}, a.name)
                     for td in p.struct_typedefs
-                    if td.get("kind") == "enum"
                 ]
             return out
 
@@ -8026,14 +8233,23 @@ class ProjectConfig(_SchemaModel):
                 if p.coverage and p.enum
             ]
             + [
-                (f"probe '{p.name}'", td["name"], td["labels"], "")
+                (f"probe '{p.name}'", td["name"], td.get("labels") or {}, "")
                 for p in self.probes
                 if p.coverage
                 for td in p.struct_typedefs
-                if td["kind"] == "enum"
             ]
         )
         for scope in scopes:
+            made = {td[1]: td[0] for td in scope}  # the typedefs are names there too
+            for where, td_name, labels, _ in scope:
+                for label in labels:
+                    if label in made:
+                        raise ValueError(
+                            f"enum value '{label}' of {where} (`{td_name}`) has the "
+                            f"name of the typedef that is generated for "
+                            f"{made[label]}, in the same scope: the bench would not "
+                            f"compile. Rename the value."
+                        )
             seen: dict[str, _EnumTypedef] = {}
             for td in scope:
                 where, td_name, labels, agent = td

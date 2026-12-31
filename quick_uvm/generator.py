@@ -1170,6 +1170,39 @@ class Generator:
         boards = cfg.analysis.scoreboards if cfg.analysis else []
         return any(agent.name in (sb.source, sb.monitor) for sb in boards)
 
+    def _paired_stream(self, agent: AgentConfig) -> bool:
+        """Whether a scoreboard may pair what this agent's monitor publishes with the
+        stream of an ordinary agent on a clock of the testbench: that monitor waits for
+        two edges after the reset, and both must start on the same item. So does the
+        monitor of a VIP, wherever it is used: its file is written before this one. A
+        responder's waits for one, a monitor on the DUT's clock does what this one
+        does, and with `emit_when:` the items are not counted in edges.
+
+        As in `_stream_compared`, a VIP and a composed block do not know who uses them,
+        except that a single-stream scoreboard of the block's own pairs the agent with
+        itself."""
+        cfg = self.config
+        boards = cfg.analysis.scoreboards if cfg.analysis and not cfg.subenvs else []
+        pairs = [{sb.source, sb.monitor} for sb in boards if sb.monitor]
+        if any(agent.name in p for p in pairs):
+            plain = [a for a in cfg.agents if not (a.is_responder or a.emit_when)]
+            fixed = {
+                a.name
+                for a in plain
+                if a.is_reference or not cfg.agent_clock(a).observed
+            }
+            # this monitor, and those that must start with it
+            level = {agent.name}
+            moved = {a.name for a in plain} - fixed
+            for _ in pairs:
+                level = level.union(*(p & moved for p in pairs if p & level))
+            return any(p & level and p & fixed for p in pairs)
+        if any(sb.source == agent.name for sb in boards) or cfg.instance_views:
+            return False
+        if cfg.implicit_analysis_wired and agent.name == cfg.agents[0].name:
+            return False
+        return bool(cfg.is_vip or cfg.subenvs or self._composed)
+
     @staticmethod
     def _pairs_at_cb1(cfg: ProjectConfig, agent: AgentConfig) -> bool:
         """Whether the monitor of a PASSIVE agent reads the inputs through `cb1`, so
@@ -1209,6 +1242,7 @@ class Generator:
             "agent_clock": cfg.agent_clock(agent),
             "agent_reset": cfg.agent_reset(agent),
             "stream_compared": self._stream_compared(agent),
+            "paired_stream": self._paired_stream(agent),
             "pairs_at_cb1": self._pairs_at_cb1(cfg, agent),
             "agent_clock_period_ts": cfg.agent_clock_period_ts(agent),
             # a VIP is generated before the bench that uses it, which may have a

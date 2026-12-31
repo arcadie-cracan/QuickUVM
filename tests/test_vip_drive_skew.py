@@ -120,10 +120,17 @@ def test_a_delay_inside_the_period_is_not(tmp_path, vip, bench):
     assert cfg.load_notes == []
 
 
-# The bench runs in whole units: `#1.6` in a period of 2 is `#2`, the next edge. A note,
-# not a refusal, and the same for an agent of a VIP and for one of the bench.
+# The bench runs in whole units: `#1.6` in a period of 2 is `#2`, the next edge, where a
+# right DUT passed in two simulators and failed in the third. Refused, for an agent of a
+# VIP and for one of the bench.
 
 LATE = {"period": 2, "drive_offset_pct": 80}
+
+
+def _refused(folder, cfg):
+    with pytest.raises(ValueError) as said:
+        _load(folder, cfg)
+    return str(said.value)
 
 
 @pytest.mark.parametrize(
@@ -131,18 +138,62 @@ LATE = {"period": 2, "drive_offset_pct": 80}
     [
         ({"period": 8}, {"period": 2}, "1.6 ns"),
         ({"period": 13}, {"period": 3}, "2.6 ns"),
-        (LATE, LATE, "1.6 ns"),  # one clock: "generate it with yours" was no help
     ],
 )
-def test_a_vips_delay_rounded_to_the_period_is_said(tmp_path, vip, bench, said):
-    (note,) = _load(tmp_path, _with_vip(tmp_path, vip, clock=bench)).load_notes
-    assert note.startswith(f"agent 'io' drives its pins {said} after the edge of clock")
+def test_a_vips_delay_rounded_to_the_period_is_refused(tmp_path, vip, bench, said):
+    note = _refused(tmp_path, _with_vip(tmp_path, vip, clock=bench))
+    assert f"agent 'io' drives its pins {said} after the edge of clock" in note
     assert "VIP's own configuration a smaller `drive_offset_pct`" in note
 
 
+def test_the_vip_itself_is_told(tmp_path):
+    """Its own clock runs nothing: 2.7 ns is a full period of it, and a good delay in a
+    bench of 10 ns. The bench that has such a clock refuses it."""
+    vip = _bench(kind="vip", layout="packaged", agents=[_agent("io")])
+    vip["clock"] = {"period": 3, "drive_offset_pct": 90}
+    (note,) = _load(tmp_path, vip).load_notes
+    assert "agent 'io' drives its pins 2.7 ns after" in note
+    # the finer unit would only move the refusal to the consumer
+    assert "finer unit" not in note and "A bench with such a clock refuses" in note
+    _load(tmp_path, _with_vip(tmp_path, vip["clock"], clock={"period": 10}))
+
+
+def test_a_combinational_dut_takes_a_pin_that_moves_on_the_edge(tmp_path):
+    """Its inputs and outputs are read together, just before the next edge."""
+    dut = {"name": "d", "reset": "", "combinational": True}
+    assert _load(tmp_path, _bench(clock=LATE, dut=dut)).load_notes == []
+
+
+def test_an_agent_that_drives_nothing_is_not_asked(tmp_path):
+    out = _agent() | {"ports": {"inputs": [], "outputs": [{"name": "q"}]}}
+    assert _load(tmp_path, _bench(clock=LATE, agents=[out])).load_notes == []
+
+
+def test_the_clock_of_a_combinational_block_and_the_one_it_runs_on(tmp_path):
+    """Its interface has the delay of the clock in its own file: `#2000`, in ns."""
+    ps = {"period": 10000, "unit": "ps"}
+    top = _soc(tmp_path, first=ps, second=ps, comb=("one", "two"))
+    said = _refused(tmp_path, top | {"clock": {"period": 10}})
+    assert "block 'one': agent 'one_a' drives its pins 2000 ns after" in said
+    assert "clock 'clk' of the block's configuration the same `period: 10, uni" in said
+    # two cycles late do no harm: inputs and outputs are sampled together
+    slow = {"period": 100}
+    _load(tmp_path, _soc(tmp_path, first=slow, second=slow, comb=("one", "two")))
+
+
+def test_a_boundary_agent_over_combinational_blocks_is_not_asked(tmp_path):
+    for comb in (("one", "two"), ("one",)):
+        top = _soc(tmp_path, first=LATE, second={"period": 2}, comb=comb)
+        top |= {"clock": LATE, "agents": [_agent("bd")]}
+        if comb == ("one", "two"):
+            _load(tmp_path, top)
+        else:
+            assert "agent 'bd' drives its pins 1.6 ns after" in _refused(tmp_path, top)
+
+
 def test_an_ordinary_agents_too(tmp_path):
-    (note,) = _load(tmp_path, _bench(clock=LATE)).load_notes
-    assert note.startswith("agent 'a' drives its pins 1.6 ns after the edge of clock")
+    note = _refused(tmp_path, _bench(clock=LATE))
+    assert "agent 'a' drives its pins 1.6 ns after the edge of clock" in note
     assert "(`output #1.6` in a_if.sv)" in note
     assert "smaller `drive_offset_pct`, or write it in a finer unit (`period: " in note
     for clock in (
@@ -156,9 +207,9 @@ def test_an_ordinary_agents_too(tmp_path):
 
 
 def test_the_agent_of_a_block_too(tmp_path):
-    (note,) = _load(tmp_path, _soc(tmp_path, first=LATE)).load_notes
-    assert note.startswith("block 'one': agent 'one_a' drives its pins 1.6 ns after")
-    assert note.endswith("Give the clock a smaller `drive_offset_pct`.")
+    note = _refused(tmp_path, _soc(tmp_path, first=LATE))
+    assert "block 'one': agent 'one_a' drives its pins 1.6 ns after" in note
+    assert "Give the clock a smaller `drive_offset_pct`." in note
 
 
 def test_what_is_not_judged(tmp_path):

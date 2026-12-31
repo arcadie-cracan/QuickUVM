@@ -3,9 +3,9 @@
 // (QuickUVM C5 / RAL example DUT).
 //
 // Four 16-bit R/W registers at byte offsets 0/2/4/6 with distinct reset values
-// (so the hw_reset CSR test has something to check). One access per cycle: when
-// `wr`, write `wdata` to the addressed register; `rdata` is the addressed
-// register (combinational read).
+// (so the hw_reset CSR test has something to check). One access per cycle, when
+// `en`: with `wr`, write `wdata` to the addressed register; `rdata` is the
+// addressed register (combinational read).
 //
 // SPDX-License-Identifier: MIT
 //----------------------------------------------------------------------
@@ -15,6 +15,7 @@ module regfile #(
 ) (
     input  logic          clk,
     input  logic          rst_n,
+    input  logic          en,
     input  logic [AW-1:0] addr,
     input  logic [DW-1:0] wdata,
     input  logic          wr,
@@ -30,7 +31,7 @@ module regfile #(
       regs[1] <= 16'h00FF;  // cfg
       regs[2] <= 16'hDEAD;  // scratch
       regs[3] <= 16'hBEEF;  // status
-    end else if (wr) begin
+    end else if (en && wr) begin
       regs[idx] <= wdata;
     end
   end

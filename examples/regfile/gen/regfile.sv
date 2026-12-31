@@ -10,6 +10,7 @@
 
 module regfile (
   output logic [15:0] rdata,
+  input  en,
   input  [3:0] addr,
   input  [15:0] wdata,
   input  wr,

@@ -9,7 +9,7 @@
 # specific and outside QuickUVM's generic-generator scope, so holding it generic
 # isolates the DV-*generation* capability from the bus protocol (see the report).
 #
-# Two agents: `host` drives the register bus (addr/wdata/wr -> rdata); `irq`
+# Two agents: `host` drives the register bus (en/addr/wdata/wr -> rdata); `irq`
 # passively monitors the timer interrupt output. The RAL exposes 4 clean R/W config
 # registers (CTRL/CFG/MTIMECMP/INTR_ENABLE, backdoor-readable) + a RO INTR_STATE.
 project:
@@ -33,8 +33,12 @@ agents:
     sequence_item: host_seq_item
     seq_item_style: manual
     active: true
+    # One item per access: an idle cycle published as a read would correct the register
+    # model from the DUT, and the bit_bash and rw tests could not fail.
+    emit_when: en
     ports:
       inputs:
+        - {name: en,    width: 1}
         - {name: addr,  width: 5}
         - {name: wdata, width: 16}
         - {name: wr,    width: 1}
@@ -54,7 +58,7 @@ agents:
         - {name: intr, width: 1, randomize: false}
 
 tests:
-  - {name: rand_test, num_items: 60, seeds: 5}   # random register traffic (data-path scoreboard)
+  - {name: rand_test, num_items: 120, seeds: 5}   # random register traffic (data-path scoreboard)
 
 register_model:
   package: rvtimer_ral_pkg

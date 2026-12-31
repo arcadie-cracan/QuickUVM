@@ -11,6 +11,7 @@
 module rvtimer (
   output logic [15:0] rdata,
   output logic intr,
+  input  en,
   input  [4:0] addr,
   input  [15:0] wdata,
   input  wr,

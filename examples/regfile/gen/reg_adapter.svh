@@ -32,6 +32,7 @@ class reg_adapter extends uvm_reg_adapter;
   virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
     host_seq_item tr = host_seq_item::type_id::create("reg2bus_tr");
     // pragma quickuvm custom reg2bus begin
+    tr.en    = 1'b1;
     tr.addr  = rw.addr[3:0];
     tr.wr    = (rw.kind == UVM_WRITE);
     tr.wdata = rw.data[15:0];

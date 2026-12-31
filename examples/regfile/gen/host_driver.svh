@@ -33,6 +33,7 @@ class host_driver extends uvm_driver #(host_seq_item);
 
   virtual task initialize (); // @0 - Does not use clocking block
     `uvm_info("INIT", "host_driver: Initialize (time @0)", UVM_HIGH)
+    vif.en <= '0;
     vif.addr <= '1;
     vif.wdata <= '1;
     vif.wr <= '0;
@@ -48,13 +49,14 @@ class host_driver extends uvm_driver #(host_seq_item);
 
   virtual task drive_item (host_seq_item tr);
     `uvm_info("drive_item", tr.input2string(), UVM_FULL)
+    vif.cb1.en <= tr.en;
     vif.cb1.addr <= tr.addr;
     vif.cb1.wdata <= tr.wdata;
     vif.cb1.wr <= tr.wr;
     @vif.cb1;
     // pragma quickuvm custom drive_item_additional begin
-    // single write only, then sample the (combinational) read data for this addr.
-    vif.cb1.wr <= 1'b0;
+    // one access only, then sample the (combinational) read data for this addr.
+    vif.cb1.en <= 1'b0;
     @vif.cb1;
     tr.rdata = vif.cb1.rdata;
     // pragma quickuvm custom drive_item_additional end

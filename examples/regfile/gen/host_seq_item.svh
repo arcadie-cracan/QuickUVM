@@ -13,6 +13,7 @@ class host_seq_item extends uvm_sequence_item;
        logic [15:0] rdata;
 
   // Input fields (driven to DUT)
+  rand bit en;
   rand bit [3:0] addr;
   rand bit [15:0] wdata;
   rand bit wr;
@@ -29,6 +30,7 @@ class host_seq_item extends uvm_sequence_item;
     if(!$cast(tr, rhs)) `uvm_fatal("host_seq_item", "ILLEGAL do_copy() cast")
     super.do_copy(rhs);
     rdata = tr.rdata;
+    en = tr.en;
     addr = tr.addr;
     wdata = tr.wdata;
     wr = tr.wr;
@@ -56,6 +58,7 @@ class host_seq_item extends uvm_sequence_item;
 
   virtual function string input2string();
     string s = "";
+    s = {s, $sformatf("en=%b  ", en)};
     s = {s, $sformatf("addr=%b  ", addr)};
     s = {s, $sformatf("wdata=%0h  ", wdata)};
     s = {s, $sformatf("wr=%b  ", wr)};
