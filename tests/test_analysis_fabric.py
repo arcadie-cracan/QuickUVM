@@ -374,6 +374,23 @@ def test_out_of_order_comparator_pools_by_key(tmp_path):
     assert "fork" in c  # concurrent pool / match processes
 
 
+def test_an_answer_in_the_cycle_of_its_request_waits_for_it(tmp_path):
+    """The two monitors publish at one time, in an order that is the simulator's: with
+    Xcelium and VCS the answer came first, and a right DUT failed (54 of 60)."""
+    Generator(_two_stream(match="out_of_order", match_key="rsp_dout")).generate_all(
+        tmp_path
+    )
+    c = (tmp_path / "d_comparator.svh").read_text()
+    match = c[c.index("outfifo.get(out_tr);") :]
+    wait = match.index("#1step;")
+    assert match.index("if (!exp_pool.exists(k)") < wait < match.index("pop_front()")
+    assert wait < match.index("SB_NOEXP")
+    # a test that ends in that step does not lose the answer
+    assert "+ pending_out;" in c[c.index("function void report_phase") :]
+    Generator(_two_stream()).generate_all(tmp_path / "in_order")
+    assert "1step" not in (tmp_path / "in_order/d_comparator.svh").read_text()
+
+
 def test_in_order_comparator_has_no_pool(tmp_path):
     Generator(_two_stream(match="in_order")).generate_all(tmp_path)
     c = (tmp_path / "d_comparator.svh").read_text()

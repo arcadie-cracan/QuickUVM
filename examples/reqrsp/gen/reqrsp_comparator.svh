@@ -29,6 +29,9 @@ class reqrsp_comparator extends uvm_component;
   // Out-of-order matching: expected responses pending a match, queued per
   // rsp_id (request order within a key). Each actual pops its key's front.
   rsp_seq_item exp_pool [longint][$];
+  // Set while an actual that came before its expected waits for the end of the time step
+  // (a test that ends just then is told by report_phase / SB_LEFTOVER).
+  bit pending_out = 0;
   // Latency window: the $realtime each pooled expected was enqueued, parallel to
   // exp_pool, so a too-late response is flagged. 8 cycles, emitted
   // as a time literal so the threshold is independent of the sim timescale:
@@ -80,6 +83,14 @@ class reqrsp_comparator extends uvm_component;
         longint k;
         outfifo.get(out_tr);
         k = longint'(out_tr.rsp_id);
+        // A DUT may answer in the cycle of the request. The two monitors then publish at
+        // one time, in an order that is the simulator's: before this one is called an
+        // answer to nothing, the request gets the rest of the time step to arrive.
+        if (!exp_pool.exists(k) || exp_pool[k].size() == 0) begin
+          pending_out = 1;
+          #1step;
+          pending_out = 0;
+        end
         if (exp_pool.exists(k) && exp_pool[k].size() != 0) begin
           exp_tr = exp_pool[k].pop_front();
           // Latency window: a too-late response fails even if its data matches, and a
@@ -136,7 +147,7 @@ class reqrsp_comparator extends uvm_component;
     // Pooled expected (and undrained actuals) never matched by tag — surface them
     // rather than letting an undersized drain silently pass with fewer vectors.
     if (enabled) begin
-      int unmatched = outfifo.used() + expfifo.used();  // not yet drained either way
+      int unmatched = outfifo.used() + expfifo.used() + pending_out;  // not yet drained
       foreach (exp_pool[k]) unmatched += exp_pool[k].size();  // pooled expected
       if (unmatched != 0)
         `uvm_warning("SB_LEFTOVER", $sformatf(
