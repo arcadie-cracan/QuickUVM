@@ -237,6 +237,10 @@
   reads and writes them by path, failed on a right DUT with `Unable to read value from
   'tb_top.dut_inst...'` (8 errors on `examples/regfile`). The scripts for Xcelium and VCS
   had it already.
+- **`sim_questa.sh` compiles all files as one unit** (`-mfcu`), as Xcelium and VCS do.
+  Questa compiled each file on its own, so an RTL file that uses a macro defined in an
+  earlier file failed there with `Macro ... is undefined` (OpenTitan's `spi_host_fsm.sv` in
+  `examples/spi_host`).
 - **The register adapter compiles when the bus agent's item is called `bus_item` or
   `rw`.**
 - **`generate` says when the Makefile's filelist does not exist** (`regress.filelist`,

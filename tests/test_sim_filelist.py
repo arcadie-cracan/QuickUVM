@@ -139,6 +139,15 @@ def test_questa_wrapper_uses_qrun(tmp_path):
     assert "-f compile.f" in w
 
 
+def test_questa_wrapper_compiles_all_files_as_one_unit(tmp_path):
+    """Questa compiles each file on its own unless told otherwise, so an RTL file that uses
+    a macro of an earlier file did not compile there (OpenTitan's `spi_host_fsm.sv` in
+    examples/spi_host), while Xcelium and VCS take it."""
+    _gen(tmp_path, sim={"tools": ["questa"]})
+    lines = [x.strip(" \\") for x in _read(tmp_path, "sim_questa.sh").splitlines()]
+    assert "-mfcu" in lines  # an argument of the command, not a word of a comment
+
+
 @pytest.mark.parametrize(
     ("tool", "switch"),
     [("xcelium", "-access +rwc"), ("vcs", "-debug_access+all"), ("questa", "+acc")],
