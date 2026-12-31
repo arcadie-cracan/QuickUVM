@@ -381,6 +381,65 @@ def test_a_value_named_like_a_class_of_the_one_package(tmp_path, name):
         _load(tmp_path, HEAD + _valued(name))
 
 
+REGISTERS = """register_model: {package: r_pkg, block: r_block, map: m, bus_agent: ag,
+  adapter: r_ad, reg_test: true, coverage: true, csr_tests: [rw]}
+"""
+PROBE = "probes: [{name: st, path: u.st, width: 2, coverage: true}]\n"
+
+
+@pytest.mark.parametrize(
+    "name, more",
+    [(n, REGISTERS) for n in "r_ad b_reg_cov b_reg_cg b_reg_cb b_csr_rw_test".split()]
+    + [("reg_test", REGISTERS), ("b_probe_monitor", PROBE)],
+)
+def test_a_value_named_like_a_class_the_bench_has_for_that(tmp_path, name, more):
+    with pytest.raises(ValueError, match=f"value '{name}' of port 'd' of agent 'ag'"):
+        _load(tmp_path, HEAD + _valued(name) + more)
+    _load(tmp_path, HEAD + _valued(name))  # no such class there
+
+
+def test_a_value_named_like_a_responders_sequence(tmp_path):
+    slave = ", mode: responder, request_valid: bq"
+    ports = BURST.replace("burst", "bg_responder_seq")
+    first = "agents:\n" + _agent("ag", "a", ports=ports)
+    pins = "{inputs: [{name: bd, width: 8}], outputs: [{name: bq}]}"
+    text = first + _agent("bg", "b", slave, ports=pins) + NO_AUTO
+    with pytest.raises(ValueError, match="value 'bg_responder_seq' of port 'd'"):
+        _load(tmp_path, HEAD + text)
+
+
+ENUM = "{name: op, width: 2, enum: {ADD: 0, SUB: 1}}"
+TYPED = "{name: op, width: 2, type: op_e}"
+
+
+@pytest.mark.parametrize("port", [ENUM, TYPED])
+@pytest.mark.parametrize(
+    "ports, bad",
+    [
+        ("inputs: [{name: op_e}, %s], outputs: [{name: q}]", True),
+        ("inputs: [%s], outputs: [{name: op_e}]", True),  # the outputs come first
+        ("inputs: [{name: d}], outputs: [{name: op_e}, %s]", True),
+        ("inputs: [%s, {name: op_e}], outputs: [{name: q}]", False),
+        ("inputs: [{name: op_e}], outputs: [%s]", False),
+    ],
+)
+def test_a_port_named_like_the_type_of_another(tmp_path, port, ports, bad):
+    text = HEAD + _one(ports="{" + ports % port + "}") + TESTS
+    if not bad:
+        _load(tmp_path, text)
+        if port == TYPED:
+            return
+        text = HEAD + _one(MACROS, ports="{" + ports % port + "}") + TESTS
+    with pytest.raises(ValueError, match="port 'op_e' has the name of the type of"):
+        _load(tmp_path, text)
+
+
+@pytest.mark.parametrize("name", ["get_randstate", "set_randstate"])
+def test_a_port_named_like_a_function_of_the_language(tmp_path, name):
+    with pytest.raises(ValueError, match=f"'{name}'"):
+        _load(tmp_path, HEAD + _port(name))
+
+
 @pytest.mark.parametrize("layout", ["", "layout: packaged\n"])
 @pytest.mark.parametrize("name", LEGAL)
 def test_legal(tmp_path, name, layout):

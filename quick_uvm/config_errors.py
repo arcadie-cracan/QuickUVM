@@ -280,6 +280,8 @@ def _message(err: Any, place: _Place, model: type[BaseModel]) -> str:
             )
         if not place.key:
             return "this entry is empty (a dash with nothing after it)."
+        if place.key == "name" and _written(node, given).lower() == "`null`":
+            return f"{key} must be text: {_unquoted(node, given)}."
         return f"{key} has no value. Give it one, or leave the key out."
     if kind == "string_type":
         if isinstance(given, (bool, int, float, datetime.date)):

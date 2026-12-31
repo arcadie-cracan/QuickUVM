@@ -285,6 +285,16 @@ def test_a_label_that_is_no_text_to_yaml(tmp_path, label, read):
     ]
 
 
+def test_a_name_that_is_nothing_to_yaml(tmp_path):
+    # it was: `name:` has no value. Give it one, or leave the key out.
+    assert _said(tmp_path, BENCH.replace("name: x", "name: NULL")) == [
+        "line 11, agent 'cmd', input 'NULL': `name:` must be text: YAML reads NULL "
+        'without quotes as nothing — write "NULL", in quotes.'
+    ]
+    (said,) = _said(tmp_path, BENCH.replace("name: x", "name:"))
+    assert said.endswith("`name:` has no value. Give it one, or leave the key out.")
+
+
 @pytest.mark.parametrize(
     "written, said",
     [
