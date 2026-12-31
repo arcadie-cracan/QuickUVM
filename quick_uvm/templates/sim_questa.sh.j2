@@ -2,8 +2,10 @@
 # Siemens Questa runner (qrun, single call) -- {{ project.name }}. Run:
 #   sh sim_questa.sh +UVM_TESTNAME=<test>
 # qrun auto-creates the work library, so no separate `vlib work` is needed.
+# `+acc` keeps the DUT's signals visible: a register test reads and writes them by path.
 exec qrun \
   -uvm \
+  +acc \
   -timescale 1{{ timescale_unit }}/1{{ timescale_unit }} \
   -top {{ top_name }} \
 {% for c in c_models %}
