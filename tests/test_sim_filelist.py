@@ -150,11 +150,15 @@ def test_questa_wrapper_compiles_all_files_as_one_unit(tmp_path):
 
 @pytest.mark.parametrize(
     ("tool", "switch"),
-    [("xcelium", "-access +rwc"), ("vcs", "-debug_access+all"), ("questa", "+acc")],
+    [
+        ("xcelium", "-access +rwc"),
+        ("vcs", "-debug_access+all"),
+        ("questa", "-access=rw+/."),
+    ],
 )
 def test_every_wrapper_gives_access_to_the_dut_signals(tmp_path, tool, switch):
     """The register access test (`csr_tests: [rw]`) reads and writes the DUT's signals
-    by path. Questa optimizes them away without `+acc`: 8 UVM_ERRORs in examples/regfile,
+    by path. Questa optimizes them away without `-access`: 8 UVM_ERRORs in examples/regfile,
     where Xcelium and VCS had none."""
     _gen(tmp_path, sim={"tools": [tool]})
     lines = [x.strip(" \\") for x in _read(tmp_path, f"sim_{tool}.sh").splitlines()]
