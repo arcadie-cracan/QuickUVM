@@ -23,7 +23,7 @@ function host_seq_item regfile_predictor::predict(host_seq_item t);
 
   // pragma quickuvm custom prediction_logic begin
   // Golden model of rtl/regfile.sv: four 16-bit regs at addr[2:1], one access per
-  // cycle. The monitor re-samples its inputs at the same edge as the combinational
+  // item (`emit_when: en`). The monitor re-samples its inputs at the same edge as the combinational
   // rdata (see host_monitor sample_dut_additional), so each transaction is a clean
   // (addr, wr, wdata, rdata) tuple for one cycle. The DUT reads combinationally and
   // writes on the same posedge (NBA) -> rdata is the PRE-write value, then the

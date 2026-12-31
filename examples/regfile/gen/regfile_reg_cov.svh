@@ -16,12 +16,7 @@
 //
 // WHAT COUNTS as an access: every item the monitor of agent `host` publishes at a
 // register's address, whoever started it: the register predictor takes them all.
-// The monitor publishes one on EVERY clock (the agent has no `emit_when:`), so an idle
-// cycle is an access too, to the register whose address is still on the bus: a write is
-// followed by a "read" of the same register, and a test that never uses the register
-// model reports accesses. For figures that mean something, give the agent `emit_when:
-// <its valid>`, or let the adapter's bus2reg give an idle item an address that is no
-// register's.
+// The monitor publishes only the items with `en` set.
 //----------------------------------------------------------------------
 
 // Per-register access covergroup, wrapped so it can be instantiated once per register.

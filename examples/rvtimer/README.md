@@ -70,6 +70,11 @@ scoreboard), then arms the timer through the RAL and verifies the interrupt asse
 and clears. The `rw` CSR test needs the backdoor (`register_model.backdoor_root`);
 `INTR_STATE` is opted out of it (`NO_REG_ACCESS_TEST`) as a hardware-set RO register.
 
+The bus has an enable, and the agent has `emit_when: en`, so an idle cycle is not
+published. Published as a read, it would correct the register model from the DUT after
+every write, and `bit_bash` and `rw` could not fail (see
+[`examples/regfile`](../regfile/README.md)).
+
 ## Regenerate
 
 ```

@@ -25,6 +25,7 @@ module rvtimer #(
 ) (
     input  logic          clk,
     input  logic          rst_n,
+    input  logic          en,      // an access in this cycle
     input  logic [AW-1:0] addr,
     input  logic [DW-1:0] wdata,
     input  logic          wr,
@@ -50,7 +51,7 @@ module rvtimer #(
       cfg      <= 16'h0001;  // step = 1
       mtimecmp <= 16'hFFFF;  // large: no interrupt during the CSR tests
       inten    <= 16'h0000;
-    end else if (wr) begin
+    end else if (en && wr) begin
       case (idx)
         3'd0: ctrl     <= wdata;
         3'd1: cfg      <= wdata;

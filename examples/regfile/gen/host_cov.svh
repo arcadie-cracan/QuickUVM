@@ -20,6 +20,7 @@ class host_cov extends uvm_subscriber #(host_seq_item);
     option.per_instance = 1;
     option.at_least     = 10;
     rdata_cp : coverpoint tr.rdata {bins rdata_bins[8] = {[0:$]};}
+    en_cp : coverpoint tr.en {bins en_bins[8] = {[0:$]};}
     addr_cp : coverpoint tr.addr {bins addr_bins[8] = {[0:$]};}
     wdata_cp : coverpoint tr.wdata {bins wdata_bins[8] = {[0:$]};}
     wr_cp : coverpoint tr.wr {bins wr_bins[8] = {[0:$]};}

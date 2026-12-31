@@ -36,6 +36,7 @@ module tb_top;
   // Instantiate DUT — connect to interface signals hierarchically
   rvtimer dut_inst (
     .rdata(host_if_inst.rdata),
+    .en(host_if_inst.en),
     .addr(host_if_inst.addr),
     .wdata(host_if_inst.wdata),
     .wr(host_if_inst.wr),

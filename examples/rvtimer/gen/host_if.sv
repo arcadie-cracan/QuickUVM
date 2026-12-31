@@ -14,6 +14,7 @@
 interface host_if (input clk, input rst_n);
   // Generated signals from config
   logic [15:0] rdata;
+  logic en;
   logic [4:0] addr;
   logic [15:0] wdata;
   logic wr;
@@ -24,6 +25,7 @@ interface host_if (input clk, input rst_n);
   clocking cb1 @(posedge clk);
     default input #1step output #2;
     input  rdata;
+    output en;
     output addr;
     output wdata;
     output wr;

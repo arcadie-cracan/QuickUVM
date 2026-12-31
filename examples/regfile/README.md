@@ -9,8 +9,8 @@ backdoor).
 ## The DUT and the bus
 `rtl/regfile.sv` is four 16-bit R/W registers at byte offsets 0/2/4/6 with distinct
 reset values (`0x0000`, `0x00FF`, `0xDEAD`, `0xBEEF`, so the `hw_reset` test has
-something to check). One access per cycle on a minimal bus: `addr`/`wdata`/`wr` →
-`rdata` (combinational read). The `host` agent in `regfile.yaml` drives it.
+something to check). One access per cycle, when `en` is set, on a minimal bus:
+`en`/`addr`/`wdata`/`wr` → `rdata` (combinational read). The `host` agent in `regfile.yaml` drives it.
 
 ## The register model (external, reggen-style)
 `ral/regfile_ral_pkg.sv` is a hand-written `uvm_reg_block` — in a real flow this is
@@ -33,6 +33,14 @@ with the data-path scoreboard disabled (the RAL is the checker). Run via
 | `regfile_csr_bit_bash_test` | `uvm_reg_bit_bash_seq`   | each R/W bit is independently writable/readable (frontdoor) |
 | `regfile_csr_rw_test`       | `uvm_reg_access_seq`     | frontdoor writes agree with **backdoor** reads, and vice-versa |
 
+**An idle cycle must not look like a read.** The bus has an enable, and the agent has
+`emit_when: en`, so the monitor publishes one item per access. Without it the item of an
+idle cycle has `wr` low and the last address, which the adapter turns into a read of the
+register that was just written. The predictor then copies what the DUT holds into the
+register model, before `bit_bash` and `rw` compare the two, and a DUT that stores the
+wrong value passes both. (This example was so until QuickUVM 1.12.0.) To see the tests
+fail, write `regs[idx] <= wdata ^ 16'h1;` in the RTL.
+
 `rw` (`uvm_reg_access_seq`) is the reason the backdoor matters: without an HDL path
 it would warn "no backdoor mechanism" and silently skip every register. With
 `backdoor_root` set, it peeks/pokes `regs[]` directly and compares against the
@@ -40,7 +48,7 @@ frontdoor.
 
 ## A real data-path scoreboard too (`rand_test`)
 The default `rand_test` is *not* vacuous: `gen/regfile_reference_model.svh` carries a
-golden model of the regfile (four registers, read-then-write per cycle), so the
+golden model of the regfile (four registers, read-then-write per access), so the
 data-path scoreboard genuinely compares every sampled `rdata`. Because the DUT read
 is **combinational** (the generic monitor's split-edge sampling assumes a registered
 output), the monitor's `sample_dut_additional` pragma re-samples the inputs at the
@@ -56,7 +64,7 @@ monitor/predictor pragmas for a 0-latency DUT.
   `backdoor_root`), and `csr_tests`.
 - `gen/` — generated TB; the user-filled pragmas are:
   - `reg_adapter.svh` `reg2bus`/`bus2reg` — map `uvm_reg_bus_op` ↔ `host_seq_item`.
-  - `host_driver.svh` `drive_item_additional` — single write, then sample the read data.
+  - `host_driver.svh` `drive_item_additional` — one access, then sample the read data.
   - `host_monitor.svh` `sample_dut_additional` — re-sample inputs for the combinational read.
   - `regfile_reference_model.svh` `prediction_logic` — the golden regfile model.
 - `sim/xrun.f` — Xcelium filelist (`ral/regfile_ral_pkg.sv` compiled before the tb
@@ -65,7 +73,7 @@ monitor/predictor pragmas for a 0-latency DUT.
 ## Run it
 ```sh
 cd sim
-xrun -f xrun.f +UVM_TESTNAME=rand_test                    # data-path scoreboard (42/42)
+xrun -f xrun.f +UVM_TESTNAME=rand_test                    # data-path scoreboard (about 50 accesses)
 xrun -f xrun.f +UVM_TESTNAME=regfile_csr_hw_reset_test
 xrun -f xrun.f +UVM_TESTNAME=regfile_csr_bit_bash_test
 xrun -f xrun.f +UVM_TESTNAME=regfile_csr_rw_test
@@ -79,8 +87,8 @@ All four are GREEN on Xcelium (0 UVM_WARNING / 0 UVM_ERROR / 0 UVM_FATAL).
 It tracks per-register read/write access — from the RAL's own register list at run time, so it needs
 no covergroups in the RAL — plus a per-register covergroup, and reports at end of test, naming any
 un-exercised register. It is **access-aware** (a read-only register is never expected to be written,
-so it is not reported as a gap), counts what the predictor sees — with `emit_when:` on the bus agent
-that is one item per access, without it (as here) one per clock, idle cycles included — and measures access, not
+so it is not reported as a gap), counts what the predictor sees — with `emit_when:` on the bus agent (as here)
+that is one item per access, without it one per clock, idle cycles included — and measures access, not
 field values. It differentiates the CSR tests, which is how you know it has teeth:
 
 ```

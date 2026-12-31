@@ -21,7 +21,7 @@ class host_seq extends uvm_sequence #(host_seq_item);
   task body;
     host_seq_item tr = host_seq_item::type_id::create("tr");
     `uvm_info("body", "host_seq: about to start do_item loop", UVM_FULL)
-    repeat(60) do_item(tr);
+    repeat(120) do_item(tr);
   endtask
 
   task do_item (host_seq_item tr);

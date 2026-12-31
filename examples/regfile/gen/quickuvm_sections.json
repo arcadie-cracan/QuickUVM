@@ -21,10 +21,10 @@
       "dut_logic": "cce11b10a9dcde83"
     },
     "regfile_reference_model.svh": {
-      "prediction_logic": "c4f56c9f3f7adcdb"
+      "prediction_logic": "ebe9ffdae0b3b817"
     },
     "tb_top.sv": {
-      "dut_connections": "c2e50d64229fe1fa",
+      "dut_connections": "1f6345983c8b0d12",
       "reset_generator": "5b9eb60c4bf58a0e"
     }
   },

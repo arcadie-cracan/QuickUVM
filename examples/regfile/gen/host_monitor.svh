@@ -41,7 +41,8 @@ class host_monitor extends uvm_monitor;
     @vif.cb1;
     forever begin
       sample_dut(tr);
-      ap.write(tr);
+      // Publish only valid/qualified transactions (emit_when: en).
+      if (tr.en) ap.write(tr);
     end
   endtask
 
@@ -52,6 +53,7 @@ class host_monitor extends uvm_monitor;
     // Assumption: sample_dut() is already sync-ed to posedge clk
     // Sample DUT inputs now (on posedge clk)
     //---------------------------------------------
+    t.en = vif.en;
     t.addr = vif.addr;
     t.wdata = vif.wdata;
     t.wr = vif.wr;
@@ -72,6 +74,7 @@ class host_monitor extends uvm_monitor;
     // edge sampling above (inputs at posedge T, rdata at T+1) assumes a registered
     // 1-cycle-latency output and would mis-pair them by one cycle. Re-sample the
     // inputs at this same edge so (addr, wr, wdata) line up with the rdata just read.
+    t.en    = vif.en;     // `emit_when: en` asks this one
     t.addr  = vif.addr;
     t.wdata = vif.wdata;
     t.wr    = vif.wr;

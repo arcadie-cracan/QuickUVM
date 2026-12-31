@@ -21,7 +21,7 @@ class irq_seq extends uvm_sequence #(irq_seq_item);
   task body;
     irq_seq_item tr = irq_seq_item::type_id::create("tr");
     `uvm_info("body", "irq_seq: about to start do_item loop", UVM_FULL)
-    repeat(60) do_item(tr);
+    repeat(120) do_item(tr);
   endtask
 
   task do_item (irq_seq_item tr);
