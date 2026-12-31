@@ -12,6 +12,8 @@ raw read has the inputs of the edge where that happens.
 
 import re
 
+import yaml
+
 from quick_uvm.generator import Generator
 from quick_uvm.models import ProjectConfig
 
@@ -249,6 +251,125 @@ def test_a_stream_someone_else_may_compare_keeps_its_first_item(tmp_path):
     }
     Generator(ProjectConfig.model_validate(vip)).generate_all(tmp_path, backup=False)
     assert _primes(tmp_path)
+
+
+def _waits(folder) -> int:
+    return _before_the_loop((folder / "spi_monitor.svh").read_text()).count("@vif.cb1;")
+
+
+def test_two_monitors_that_a_scoreboard_pairs_start_on_the_same_item(tmp_path):
+    """The DUT forwards the testbench's clock and has a reset: the monitor of the
+    ordinary agent waits for two edges after it, and the one on the DUT's clock waited
+    for one, so a right DUT failed for the whole run (39 of 41)."""
+    cfg = _spi(reset="rst_n")
+    _gen(tmp_path / "two", **cfg, analysis=_BOARD)
+    assert _waits(tmp_path / "two") == 2
+    host = _before_the_loop((tmp_path / "two/h_monitor.svh").read_text())
+    assert host.count("@vif.cb1;") == 2
+    board = {"scoreboards": [{"name": "sb", "source": "spi", "monitor": "h"}]}
+    _gen(tmp_path / "source", **cfg, analysis=board)
+    assert _waits(tmp_path / "source") == 2
+    # paired with itself: no other stream to be level with, and no item is given up
+    alone = {"scoreboards": [{"name": "sb", "source": "spi"}]}
+    _gen(tmp_path / "alone", **cfg, analysis=alone)
+    assert _waits(tmp_path / "alone") == 1
+    # a responder's monitor waits for one edge, and so does this one then
+    cfg = _spi(reset="rst_n")
+    ins, outs = [{"name": "rd"}], [{"name": "rq"}]
+    cfg["agents"][0] |= {"mode": "responder", "request_valid": "rq"}
+    cfg["agents"][0]["ports"] = {"inputs": ins, "outputs": outs}
+    _gen(tmp_path / "mem", **cfg, analysis=_BOARD)
+    assert _waits(tmp_path / "mem") == 1
+    host = _before_the_loop((tmp_path / "mem/h_monitor.svh").read_text())
+    assert host.count("@vif.cb1;") == 1
+    # also when that responder is compared with an ordinary agent too
+    log = {"name": "lt", "interface": "lt_if", "sequence_item": "lt_item"}
+    log |= {"active": False, "ports": {"outputs": [{"name": "late"}]}}
+    cfg["agents"].append(log)
+    boards = _BOARD["scoreboards"] + [{"name": "y", "source": "h", "monitor": "lt"}]
+    _gen(tmp_path / "log", **cfg, analysis={"scoreboards": boards})
+    assert _waits(tmp_path / "log") == 1
+    # a partner with `emit_when:` does not publish an item per clock
+    cfg = _spi(reset="rst_n")
+    cfg["agents"][0]["ports"]["outputs"] = [{"name": "ok"}]
+    cfg["agents"][0]["emit_when"] = "ok"
+    _gen(tmp_path / "ew", **cfg, analysis=_BOARD)
+    assert _waits(tmp_path / "ew") == 1
+    # a responder on the DUT's clock: the first edge may be its first request
+    cfg = _spi(reset="rst_n")
+    cfg["agents"][1] |= {"active": True, "mode": "responder", "request_valid": "mosi"}
+    cfg["agents"][1]["ports"] |= {"inputs": [{"name": "miso"}]}
+    _gen(tmp_path / "slave", **cfg, analysis=_BOARD)
+    assert _waits(tmp_path / "slave") == 0
+    # `emit_when:` says which items count
+    ports = {"outputs": [{"name": "mosi"}, {"name": "ok"}]}
+    cfg = _spi(reset="rst_n", ports=ports, emit_when="ok")
+    _gen(tmp_path / "ew", **cfg, analysis=_BOARD)
+    assert _waits(tmp_path / "ew") == 0
+
+
+def test_a_stream_someone_else_may_pair_starts_there_too(tmp_path):
+    for boards, paired in (([], True), ([{"name": "sb", "source": "spi"}], False)):
+        cfg = ProjectConfig.model_validate(
+            {**_BASE, **_spi(), "analysis": {"scoreboards": boards}}
+        )
+        gen, spi = Generator(cfg), cfg.agents[1]
+        assert not gen._paired_stream(spi)
+        assert gen._of_block(cfg)._paired_stream(spi) == paired
+    # the scoreboard that a file without `analysis:` gets is on its first agent alone
+    cfg = _spi()
+    cfg["agents"].reverse()
+    cfg = ProjectConfig.model_validate({**_BASE, **cfg})
+    block = Generator(cfg)._of_block(cfg)
+    assert [block._paired_stream(a) for a in cfg.agents] == [False, True]
+
+
+def test_a_vip_starts_level_with_an_ordinary_monitor(tmp_path):
+    cfg = _spi(reset="rst_n") | {"kind": "vip", "layout": "packaged"}
+    cfg |= {"project": {"name": "t"}, "dut": {"name": "d"}, "agents": cfg["agents"][1:]}
+    Generator(ProjectConfig.model_validate(cfg)).generate_all(tmp_path, backup=False)
+    assert _waits(tmp_path) == 2
+
+
+def test_the_monitor_of_a_vip_and_the_benchs_own_on_the_duts_clock(tmp_path):
+    """The VIP's file waits for two edges, on whatever clock the bench puts it."""
+    cfg = _spi(reset="rst_n") | {"project": {"name": "v"}, "layout": "packaged"}
+    own = {"name": "o", "interface": "o_if", "sequence_item": "o_item"}
+    own |= {"ports": {"outputs": [{"name": "miso"}]}}
+    host, spi = cfg["agents"]
+    vip = cfg | {"kind": "vip", "dut": {"name": "d"}, "agents": [spi]}
+    ref = {"name": "spi", "from_vip": "vip/v.qvip"}
+    boards = {"scoreboards": [{"name": "x", "source": "spi", "monitor": "o"}]}
+    top = cfg | {"agents": [host, ref, spi | own], "analysis": boards}
+    top["dut"] = {"name": "d", "reset": "rst_n"}
+    top["tests"] = [{"name": "t1"}]
+    for name, text, out in (("v", vip, "vip"), ("top", top, "gen")):
+        path = tmp_path / f"{name}.yaml"
+        path.write_text(yaml.safe_dump(text))
+        config = ProjectConfig.from_yaml(path)
+        Generator(config).generate_all(tmp_path / out, backup=False)
+    assert _waits(tmp_path / "vip") == 2
+    run = _before_the_loop((tmp_path / "gen/o_monitor.svh").read_text())
+    assert run.count("@vif.cb1;") == 2
+
+
+def test_two_monitors_on_the_duts_clocks_wait_alike(tmp_path):
+    """Also when a third agent, on the testbench's clock, is compared with one of them."""
+    for third, waits in ((None, 1), ("h", 2)):
+        cfg = _spi(reset="rst_n")
+        cfg["agents"].append(
+            cfg["agents"][1]
+            | {"name": "sp2", "interface": "sp2_if", "sequence_item": "sp2_item"}
+            | {"ports": {"outputs": [{"name": "miso"}]}}
+        )
+        boards = [{"name": "x", "source": "spi", "monitor": "sp2"}]
+        if third:
+            boards.append({"name": "y", "source": third, "monitor": "spi"})
+        out = tmp_path / str(third)
+        _gen(out, **cfg, analysis={"scoreboards": boards})
+        for n in ("spi", "sp2"):
+            run = _before_the_loop((out / f"{n}_monitor.svh").read_text())
+            assert run.count("@vif.cb1;") == waits, (third, n)
 
 
 def test_a_passive_agent_with_inputs_only_is_sampled_as_before(tmp_path):
