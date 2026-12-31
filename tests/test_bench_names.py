@@ -155,11 +155,24 @@ REFUSED = {
     + "tests: [{name: t1}, {name: t2, num_items: 7}]",
     **{
         f"name '{n}'": _responder(mode, item=n) + TESTS
-        for n, mode in (
-            ("req", "combinational"),
-            ("rsp", "prefetch"),
-            ("request_ap", "on_request"),
-        )
+        for n, mode in (("request_ap", "on_request"),)
+    },
+    # `req`, `rsp`: UVM's members of the default sequence, which creates the item
+    **{
+        f"sequence_item '{n}'": _responder(mode, item=n) + TESTS
+        for n, mode in (("req", "combinational"), ("rsp", "prefetch"))
+    },
+    **{
+        f"sequence_item '{n}' ": _two(item=n) + TESTS
+        for n in "print status type_id".split()
+    },
+    **{
+        f"sequence_item '{n}':": _two(item=n) + TESTS
+        for n in ("write", "predict", "sample_dut")
+    },
+    **{  # members of every item that UVM calls on it
+        f"port '{n}'  ": _port(n)
+        for n in "set_name get_full_name uvm_report_info get_sequence_id".split()
     },
     **{f"port '{n}'": _port(n) for n in "copy compare randomize create".split()},
     **{f"port '{n}' ": _port(n) for n in ("type_id", "srandom", "convert2string")},
@@ -209,9 +222,10 @@ REFUSED = {
     },
 }
 MEMBERS = {  # of every sequence, from UVM or its own: what `<name>` is
-    "variable": "req rsp m_sequencer",
-    "method": "body start pre_body start_item do_item print copy get_name randomize",
-    "type": "type_id",
+    "variable": "req rsp m_sequencer starting_phase response_queue events",
+    "method": "body start pre_body start_item do_item print copy get_name randomize "
+    "uvm_report_info get_sequence set_local num_sequences",
+    "type": "type_id sequencer_t",
 }
 for kind, names in MEMBERS.items():
     for n in names.split():
@@ -228,6 +242,31 @@ def _valued(name):
     return _two(ports=BURST.replace("burst", name)) + _scoreboard("sbd") + TESTS
 
 
+# a member of every test: the test that has the name, or starts what has it
+for n in "e env_cfg factory print run copy build_phase status lookup type_id".split():
+    REFUSED[f"test '{n}': `{n}` is a member "] = _two() + f"tests: [{{name: {n}}}]\n"
+for n in "build_phase run status lookup report set_config_int".split():
+    REFUSED[f"sequence '{n}': test 't1' starts it"] = _two(_library(n)) + _runs(n)
+    text = _two() + _virtual("ag_seq").replace("v1", n)
+    text += f"tests: [{{name: t1, vseq: {n}}}]\n"
+    REFUSED[f"virtual sequence '{n}': test 't1' starts it"] = text
+RAL = "register_model: {block: blk, package: p_pkg, bus_agent: ag, coverage: false}\n"
+for key, n in (
+    ("block", "lookup"),
+    ("adapter", "print"),
+    ("adapter", "reg2bus"),
+    ("frontdoor", "status"),
+    ("frontdoor", "body"),
+):
+    text = RAL.replace("block: blk", f"block: {n}")
+    if key != "block":
+        text = RAL.replace("bus_agent", f"{key}: {n}, bus_agent")
+    REFUSED[f"register_model.{key} '{n}'"] = _two() + text + TESTS
+TWO = "{inputs: [{name: d, width: 1, enum: {idle: 0, burst: 1}}, "
+TWO += "{name: q, width: 1, enum: {lo: 0, hi: 1}}], outputs: [{name: o}]}"
+for n in ("d_e", "q_e"):
+    text = _one(ports=TWO.replace("burst", n)) + TESTS
+    REFUSED[f"value '{n}' of agent 'ag', port 'd' (`d_e`) has the name of"] = text
 REFUSED |= {f"value 'ag_{s}'": _valued(f"ag_{s}") for s in "driver cov cfg".split()}
 LEGAL = {
     "control": _two() + _scoreboard("sbd") + TESTS,
@@ -295,10 +334,13 @@ LEGAL = {
     + TESTS,
     "a library sequence p_sequencer": _two(_library("p_sequencer")) + TESTS,
     "a library sequence count": _two(_library("count")) + _runs("count"),
-    **{  # members of a test's class, that a test may have the name of
-        f"a test {n}": _two() + f"tests: [{{name: {n}}}]\n"
-        for n in "e env_cfg factory print run copy build_phase".split()
-    },
+    "a test phase": _two() + "tests: [{name: phase}]\n",
+    # hidden in a component only, and no component creates it
+    "a sequence status that a virtual sequence starts": _two(_library("status"))
+    + _virtual("status")
+    + TESTS,
+    "a sequence factory that nothing starts": _two(_library("factory")) + TESTS,
+    **{f"a port {n}": _port(n) for n in "clone get_name record pack initiator".split()},
     "a value drv": _valued("drv"),
 }
 
@@ -383,7 +425,45 @@ def test_the_blocks_of_a_composition(tmp_path):
             _load(tmp_path, boundary(name))
     with pytest.raises(ValueError, match="'tr'"):
         _load(tmp_path, boundary("s1", item="tr"))
-    _load(tmp_path, boundary("factory"))  # the base test there has no such member
+    with pytest.raises(ValueError, match="'factory': test 't1' starts it from another"):
+        _load(tmp_path, boundary("factory"))
+    with pytest.raises(ValueError, match="test 'print': `print` is a member"):
+        _load(tmp_path, top("one").replace(TESTS, "tests: [{name: print}]\n"))
+    with pytest.raises(ValueError, match="'lookup': test 't1' starts it"):
+        _load(tmp_path, boundary("lookup"))
+    # the base test of a composition has no variable of that name
+    _load(tmp_path, top("one").replace(TESTS, "tests: [{name: factory}]\n"))
+
+
+def test_a_value_named_like_the_typedef_of_a_struct(tmp_path):
+    ports = STRUCT.replace("idle: 0", "s_t: 0")
+    with pytest.raises(ValueError, match="'s_t' of agent 'ag', port 's' .*typedef"):
+        _load(tmp_path, HEAD + _one(ports=ports) + TESTS)
+
+
+def test_a_sequence_called_factory(tmp_path):
+    """Xcelium's uvm_pkg has a `factory`: ambiguous where another package's is used."""
+    text = _two(_library("factory")) + _virtual("factory") + TESTS
+    _load(tmp_path, HEAD + text)
+    with pytest.raises(ValueError, match="'factory' of agent 'ag': virtual sequence"):
+        _load(tmp_path, HEAD + "layout: packaged\n" + text)
+    text = _two(_library("factory")) + _runs("factory")
+    with pytest.raises(ValueError, match="'factory'"):
+        _load(tmp_path, HEAD + "layout: packaged\n" + text)
+
+
+@pytest.mark.parametrize("layout", ["flat", "packaged"])
+def test_a_block_has_a_package_per_agent_whatever_its_layout(tmp_path, layout):
+    comb = "dut: {name: %s, combinational: true, reset: ''}\n"
+    one = _agent("ag", "a", _library("factory"))
+    one += "virtual_sequences: [{name: v1, body: [{agent: ag, sequence: factory}]}]\n"
+    for n, agents in (("one", one), ("two", _agent("zg", "z"))):
+        text = f"project: {{name: p}}\nlayout: {layout}\n" + comb % n
+        (tmp_path / f"{n}.yaml").write_text(text + "agents:\n" + agents)
+    subs = "subenvs: [{name: u0, config: one.yaml}, {name: u1, config: two.yaml}]\n"
+    top = "project: {name: p}\nlayout: packaged\n" + comb % "soc" + subs + TESTS
+    with pytest.raises(ValueError, match="'factory' of agent 'ag': virtual sequence"):
+        _load(tmp_path, top)
 
 
 def test_what_a_cross_block_scoreboard_compares(tmp_path):
