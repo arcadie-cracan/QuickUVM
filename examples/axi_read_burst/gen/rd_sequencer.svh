@@ -29,7 +29,8 @@ class rd_sequencer extends uvm_sequencer #(rd_item);
   // A DUT that is still asking when the test ends always has a request in flight. So the
   // requests accepted by then are what is owed, and they are given the time to be
   // answered: until none of THEM has been for this many clocks. An answer to a later
-  // request is not one of theirs. (A test may change it.)
+  // request is not one of theirs. (A test may change it.) The run phase then lasts two
+  // clocks more, for the monitor to see the last answer.
   int unsigned m_patience = 1000;
   protected rd_item m_open[$];   // accepted and not answered yet, oldest first
   protected rd_item m_taken;     // the one the sequence took up last
@@ -104,7 +105,7 @@ class rd_sequencer extends uvm_sequencer #(rd_item);
     if (m_ending || !phase.is(uvm_run_phase::get())) return;
     m_ending = 1;
     fix_what_is_owed();
-    if (unanswered() == 0) return;
+    if (m_accepted == 0) return;
     phase.raise_objection(this, "answering the requests accepted before the end");
     fork
       settle(phase);
@@ -119,6 +120,9 @@ class rd_sequencer extends uvm_sequencer #(rd_item);
       waited = (unanswered() == left) ? waited + 1 : 0;
       left   = unanswered();
     end
+    // The driver has taken the last answer, and the monitor publishes it a clock later,
+    // with what the DUT made of it: ended here, the test would not check it.
+    if (left == 0) repeat (2) @(posedge cfg.vif.clk);
     phase.drop_objection(this);
   endtask
 
