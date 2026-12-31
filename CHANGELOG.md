@@ -232,6 +232,11 @@
   Generated on Windows and copied to Linux, `sh sim_xcelium.sh +UVM_TESTNAME=t` started
   xrun without any option. The next `generate` replaces a CRLF copy and keeps your
   sections; `status` names such a file.
+- **`sim_questa.sh` gives access to the DUT's signals** (`+acc`). Without it Questa
+  optimizes them away, and the generated register access test (`csr_tests: [rw]`), which
+  reads and writes them by path, failed on a right DUT with `Unable to read value from
+  'tb_top.dut_inst...'` (8 errors on `examples/regfile`). The scripts for Xcelium and VCS
+  had it already.
 - **The register adapter compiles when the bus agent's item is called `bus_item` or
   `rw`.**
 - **`generate` says when the Makefile's filelist does not exist** (`regress.filelist`,
