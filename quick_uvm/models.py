@@ -728,13 +728,16 @@ class PortConfig(_SchemaModel):
         field as `new()` made it (X), and the model would predict from that. A static
         cast assigns the bits whatever they are; `name()` of such a value is empty.
         A `type:` that is no type name (`logic signed [7:0]`, whose `$cast` cannot
-        fail), or a bare name that is a variable where this is written (`hidden`),
-        keeps the `$cast`.
+        fail), or a bare name that is something else where this is written, keeps the
+        `$cast`: a variable there (`hidden`), or a member every component has (an
+        imported type `status`: `status'(x)` casts to the function's value).
         """
+        bare = (self.type or "").strip()
         if self.enum or (
             self.type
-            and _is_type_name(self.type.strip())
-            and self.type.strip() not in hidden
+            and _is_type_name(bare)
+            and bare not in hidden
+            and bare not in _UVM_COMPONENT_MEMBERS
         ):
             return f"{field} = {self.sv_type}'({raw});"
         if self.type:
@@ -3439,6 +3442,35 @@ def _item_declarations(agent: AgentConfig) -> list[tuple[str, str]]:
     return out
 
 
+def _check_item_types(agent: AgentConfig) -> None:
+    """In the item's class a field hides a type of its name from there on: with a port
+    `op_e` above it, `op_e op;` declares nothing. After it, the name is only used by
+    the field macros. The class lists the outputs, the inputs, then the inouts."""
+    who, above = f"agent '{agent.name}'", dict[str, str]()
+    for ports in agent.output_ports, agent.input_ports:
+        for p in ports:
+            kind = p.sv_type if p.is_typed else ""
+            if kind in above:
+                raise ValueError(
+                    f"{who}: port '{above[kind]}' has the name of the type of port "
+                    f"'{p.name}', and the generated item declares it first (the "
+                    f"outputs, then the inputs, each in your order): there `{kind}` is "
+                    f"the port, not the type. Rename the port."
+                )
+            above[p.name] = p.name
+    if agent.seq_item_style != "field_macros":
+        return
+    for p in agent.inout_ports:
+        above |= dict.fromkeys((p.name, f"{p.name}_o", f"{p.name}_oe"), p.name)
+    for p in [*agent.output_ports, *agent.input_ports]:
+        if p.enum and p.sv_type in above:
+            raise ValueError(
+                f"{who}: port '{above[p.sv_type]}' has the name of the type of the "
+                f"`enum:` port '{p.name}', which `seq_item_style: field_macros` "
+                f"writes below it in the item. Rename the port."
+            )
+
+
 def _reset_as_output(port: str, agent: str, remove: str, top: str) -> str:
     """The refusal of a `dut.reset` that the file writes and an agent lists as a port
     the DUT drives."""
@@ -5280,6 +5312,7 @@ class ProjectConfig(_SchemaModel):
             its = [(a.sequence_item, f"the sequence item of {who}")]
             made_by = f"the class {a.name}_monitor", f"the class {a.default_seq_name}"
             _check_class_name(a.sequence_item, f"{who}: sequence_item", *made_by)
+            _check_item_types(a)
             tasks = "write analysis_export predict sample_dut do_item drive_item"
             if a.sequence_item in tasks.split():
                 raise ValueError(
@@ -5362,6 +5395,7 @@ class ProjectConfig(_SchemaModel):
             # the item: its macro and the template declare these beside its fields
             own = "create type_id get_type get_object_type convert2string do_print"
             own += " input2string output2string randomize srandom rand_mode"
+            own += " get_randstate set_randstate"
             own += " constraint_mode pre_randomize post_randomize"
             if not a.parameters:  # `uvm_object_param_utils` writes neither
                 own += " type_name get_type_name"
@@ -5721,6 +5755,8 @@ class ProjectConfig(_SchemaModel):
                 classes.append((ag.default_seq_name, default))
                 own = f"a class of agent '{ag.name}'"
                 classes += [(f"{ag.name}_{s}", own) for s in _AGENT_CLASSES]
+                if ag.has_responder_seq:
+                    classes.append((ag.responder_seq_name, own))
             boards = self.analysis.scoreboards if self.analysis is not None else []
             sets = [f"{dut}_{iv.name}" for iv in views]
             if len(boards) > 1:
@@ -5731,6 +5767,15 @@ class ProjectConfig(_SchemaModel):
             for one in sets or [dut]:
                 parts = ("predictor", "comparator", "scoreboard")
                 made += [f"{one}_{s}" for s in parts]
+            if any(p.coverage for p in self.probes):
+                made.append(f"{dut}_probe_monitor")
+            if rm is not None:
+                classes.append((rm.adapter, "`register_model.adapter`"))
+                kinds = [spec["kind"] for spec in rm.csr_test_specs]
+                made += [f"{dut}_csr_{kind}_test" for kind in kinds]
+                made += ["reg_test"] if rm.reg_test else []
+                if rm.coverage:
+                    made += [f"{dut}_reg_{s}" for s in ("cov", "cg", "cb")]
             classes += [(n, f"the class '{n}' of the environment") for n in made]
             by_name = dict(classes)
             for ag in self.generated_agents:
@@ -7729,7 +7774,8 @@ class ProjectConfig(_SchemaModel):
         if self.subenvs:
             plain = not any(lv.clocked for lv in self.leaf_views)
         else:
-            plain = self.dut.combinational
+            # a VIP has no DUT: the note is for the benches that take it
+            plain = self.dut.combinational and not self.is_vip
         # (whose agent it is, the agent, its clock, that clock's period here, whether
         # the DUT it drives is combinational)
         asked: list[tuple[str, AgentConfig, ClockConfig, int, bool]] = [
@@ -7817,8 +7863,8 @@ class ProjectConfig(_SchemaModel):
                 raise ValueError(said)
             # its own clock runs nothing: each bench that takes the VIP is asked
             self.load_notes.append(
-                f"{said} A bench with such a clock refuses this VIP; one with a slower "
-                f"clock takes it."
+                f"{said} A bench with such a clock and a clocked DUT refuses this VIP; "
+                f"one with a slower clock takes it."
             )
 
     def _check_parameter_widths(self, path: str) -> None:

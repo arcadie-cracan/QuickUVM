@@ -154,7 +154,12 @@ def test_the_vip_itself_is_told(tmp_path):
     (note,) = _load(tmp_path, vip).load_notes
     assert "agent 'io' drives its pins 2.7 ns after" in note
     # the finer unit would only move the refusal to the consumer
-    assert "finer unit" not in note and "A bench with such a clock refuses" in note
+    assert "finer unit" not in note
+    assert "A bench with such a clock and a clocked DUT refuses this VIP" in note
+    # a VIP usually has no `dut:`, and says it all the same
+    assert _load(tmp_path, {k: v for k, v in vip.items() if k != "dut"}).load_notes == [
+        note
+    ]
     _load(tmp_path, _with_vip(tmp_path, vip["clock"], clock={"period": 10}))
 
 

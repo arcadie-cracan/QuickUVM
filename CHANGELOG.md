@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.13.0 — 2026-12-31
+
+What a bench checks is now what you would expect it to check: the last answer of a
+pipelined responder, a response that never came, an X on a packed output, the item that
+belongs to an answer. An error in the configuration is said with its line and with what
+to write. And many shapes that `generate` accepted, and that then did not compile or did
+not run, are refused or generated right.
 
 **Look at these before you generate an existing bench again** (each has its entry below):
 
@@ -10,16 +16,43 @@
   `t.valid && t.ready` of one such item, has to change (see the entry);
 - a response that never came is an error with `max_latency`, no longer a warning;
 - an X on a `packed_dims` or `struct` output is a mismatch, it used to read as 0;
+- with a `respond: pipelined` responder the last answer is checked too, so a DUT that
+  gets only that one wrong fails now. The run phase waits for the open requests and lasts
+  two clocks longer;
+- with `seq_item_style: field_macros` the DUT's outputs are compared now, and the inputs
+  are not: a mismatch reported now was there before;
 - a port with a built-in `type:` and no `width:` has the width of its type now: `{type:
-  int}` was one wire and is 32. Write `width: 1` to keep one wire;
+  int}` was one wire and is 32. Write `width: 1` to keep one wire, or remove the `type:`
+  if it has a range (`logic [7:0]`);
 - the monitor of an agent on a clock the DUT drives, with a reset, starts one item later
-  where a scoreboard pairs it with another agent;
+  where a two-stream scoreboard pairs it with an ordinary agent on a clock of the
+  testbench, or with a VIP (not next to a responder, nor where one of the two has
+  `emit_when:`);
+- a passive agent with only outputs, on a clock the DUT drives, takes the first edge too
+  when it has `emit_when:` or when no scoreboard compares it;
+- a clock with an odd period runs at the period you wrote: 5 ns ran at 4 ns. Look at the
+  delays and timeouts in your own code;
 - a drive delay that rounds to a full clock period of a clocked DUT is refused
   (`period: 2, drive_offset_pct: 80`);
 - a test or a sequence named like a member of its UVM class (a test `run` or `e`, a
-  sequence `events`) is refused, also where your simulator compiled it: rename it;
+  sequence `events`), and a scoreboard `<agent>_cfg`, are refused, also where your
+  simulator compiled them: rename them;
 - a key written twice, a `width:` that contradicts a built-in `type:`, a passive bus
   agent and a few other shapes that did not work are refused.
+
+The first `generate` over an existing bench says, once for each predictor you wrote, that
+the section `prediction_logic` is kept and that what QuickUVM generates there has changed.
+Your model is kept, and only the example comments and the stub's message are different:
+**do not empty the section, or you lose the model.** A model has to change only where an
+entry here says so. Some files are listed as updated for a changed comment only, every
+`<agent>_cov.svh` among them.
+
+Before the release this was simulated in Xcelium, Questa and VCS: the examples with a
+simulation recipe (69 tests), 26 small benches, 85 compositions and QuickUVM Architect's
+"Candy Lovers" benches (12 runs), with the same verdicts in the three; and about 960
+runs of small benches made for the entries below, many of them also with a DUT that is
+wrong on purpose, where the bench has to fail. What they found in the generator was
+repaired, and those benches ran again.
 
 - **A bench with `seq_item_style: field_macros` compiles with Xcelium, and compares what
   the DUT answered.** The macros stood above the fields they name, which Xcelium refuses
@@ -32,27 +65,30 @@
 - **An `enum:` or `type:` field holds the bits that were on the line, also when they are
   no value of the type.** The driver holds its lines at all ones until its first item;
   with `enum: {A: 0, B: 1}` on two bits that is no named value, the monitor's `$cast`
-  failed without a word, and the field stayed X. The model predicted from X while the DUT
-  had seen 3: a false mismatch on the first vector, in any bench whose monitor samples
-  before the first item (no `emit_when:`). The monitor uses a static cast now, and a value
-  without a name is printed as bits. (One exception: a `type:` without its package that is
-  called like a variable of the monitor: `t`, `tr`, `vif`, `cfg`, `ap`.) A covered `enum`
-  probe counted the state BEFORE an unnamed one again; it counts nothing there now. An
-  `enum:` or `type:` port as a responder's `request_ready` or as an agent-driven reset is
-  assigned with a cast (Xcelium took it without one, slang did not). With
-  `reference_model: {language: c}`, an output whose `type:` is more than a name (`logic
-  signed [1:0]`) did not compile. An output named `t` or `extr` compiles with a C model
-  too.
+  failed without a word, and the field stayed X. The model predicted from X while the
+  DUT had seen 3: a false mismatch on the first vector, in any bench whose monitor
+  samples before the first item (no `emit_when:`). The monitor uses a static cast now,
+  and a value without a name is printed as bits. (One exception: a `type:` without its
+  package that is called like a variable of the monitor, `t`, `tr`, `vif`, `cfg`, `ap`,
+  or like a function that every UVM component has, `status`, `report`, `check`, `run`:
+  it is copied as in 1.12.0. Written with its package, `my_pkg::status`, it is cast.) A
+  covered `enum` probe counted the state BEFORE an unnamed one again; it counts nothing
+  there now. An `enum:` or `type:` port as a responder's `request_ready` or as an
+  agent-driven reset is assigned with a cast (Xcelium took it without one, slang did
+  not). With `reference_model: {language: c}`, an output whose `type:` is more than a
+  name (`logic signed [1:0]`) did not compile. An output named `t` or `extr` compiles
+  with a C model too.
 - **A probe with `struct:` and `coverage: true` is generated.** It ended in a Python
   traceback. The probe monitor declares the struct (nested structs and enums included)
   and has a coverpoint per member, `cp_<probe>_<member>`; an enum member has a bin per
   value. Two paths that give one typedef or coverpoint name, and enum value names that
   two members or probes share, are refused.
-- **Other probes that did not compile.** A `type:` without its package, from
-  `project.imports`, was unknown in the probe interface, which imports it now. Refused:
-  a probe named `mon_cb` (the interface's clocking block; `real` probes alone have
-  none), an enum value or a typedef named like a member of the probe monitor, and a
-  covered probe in a `kind: selftest`, whose top has no probe interface to give it.
+- **Other probes that did not compile, or stopped the run at its start.** A `type:`
+  without its package, from `project.imports`, was unknown in the probe interface, which
+  imports it now. Refused: a probe named `mon_cb` (the interface's clocking block;
+  `real` probes alone have none), an enum value or a typedef named like a member of the
+  probe monitor, and a covered probe in a `kind: selftest`: it compiled, but that top
+  has no probe interface to give it, and the run stopped at once.
 - **An output named `eq` is compared.** `do_compare()` has a local variable of that name,
   and compared the local: a right value of the DUT was reported as a mismatch (all 42
   vectors of a bench with 8 bits), and with one bit a wrong value could pass. A port
@@ -61,9 +97,9 @@
 - **A coverage bin or a transition state from 2^31 up is sized** (`32'd2147483648`). Such
   a number does not fit the 32 signed bits tools give an unsized one, and the bin of an
   address range like `[2147483648, 4294967295]` held negative values.
-- **More shapes that generated and did not compile.** `register_model.coverage: true` with
-  `layout: packaged` (no package had the class; `<dut>_reg_cg` and `<dut>_reg_cb` are
-  names of the environment's package there now); a responder with `respond:
+- **More shapes that generated and did not compile.** `register_model.coverage: true`
+  with `layout: packaged` (no package had the class; `<dut>_reg_cg` and `<dut>_reg_cb`
+  are names of the environment's package there now); a responder with `respond:
   combinational` and no `idle:` (a counter was not declared); `instances` with a reset
   among the agent's ports (connected twice); an output `r_<x>` next to an output `<x>`,
   in the DUT's stub; a line break in `project.name` or `project.author`. A register
@@ -71,13 +107,21 @@
 - **Two names that become one in an ordinary bench are refused, with both owners named**,
   as 1.12.0 does for a composition. Each generated and did not compile (one does with
   Xcelium and not with slang: a scoreboard `<agent>_cfg` with `layout: packaged`):
-  - a scoreboard `<agent>_agnt`, `env_cfg` or `vsqr`, an agent `env`, an interface `dut`;
+  - a scoreboard `<agent>_agnt`, `<agent>_agent`, `<agent>_cfg` (in both layouts),
+    `env_cfg`, `phase` or `type_name`; `vsqr` where the bench has a virtual sequencer,
+    `<agent>_cov_h` where the agent has coverage, `probe_mon` where a probe has; an agent
+    `env`, an interface `dut`;
   - a library or virtual sequence named like a member of the test that starts it (`seq`,
     `e`, `env_cfg`, `phase`; in a composition too), or a library sequence named like a
     handle of a virtual or nested sequence (`<agent>_seq1`, `step_0`);
   - an item `tr`, `t`, `cfg`, `vif`, `ap`, `req`, `rsp` or `extr`;
-  - a port `randomize`, `create`, `convert2string` or another function of the item, and
-    `compare` or `copy` where a scoreboard or a responder calls that function on the item;
+  - a port named like a function that the item declares or has from the language, or that
+    UVM or the bench calls on it (`randomize`, `create`, `convert2string`, `do_copy`,
+    `get_full_name`...), and `compare` or `copy` where a scoreboard or a responder calls
+    that function on the item. A port `print`, `clone` or `pack` stays legal;
+  - a port named like the type of another port that the item declares after it (`op_e`
+    above `op` with an `enum:`; the item lists the outputs, then the inputs, each in your
+    order), and with `seq_item_style: field_macros` in any order;
   - a port `tr` when the agent has an `incrementing` sequence or drives the reset;
   - a parameter named like a port, a class or one of the variables (`tr`, `cfg`, `vif`,
     `drv`...) of its agent;
@@ -121,8 +165,9 @@
   `emit_when:`. A VIP does not know its partner and waits for two: compared with a
   responder it needs `emit_when:`. **Generate such a VIP again together with the bench
   that uses it**, or the two are one item apart. **If a bench was adjusted to this** (an
-  `sb_flush`, a model that skips one item), take the adjustment out. An agent with
-  `emit_when:`, and one that is only compared with itself, start where they did.
+  `sb_flush`, a model that skips one item), take the adjustment out. An agent that
+  is only compared with itself starts where it did, and so does one with `emit_when:`,
+  unless it is a passive agent with only outputs (see the entry above).
 - **An out-of-order scoreboard takes an answer that comes in the cycle of its request.**
   The two monitors then publish at the same time, in an order that is the simulator's:
   with Xcelium and VCS the answer came first, was an `SB_NOEXP` error, and a right DUT
@@ -158,13 +203,14 @@
   responder for nothing while its registers are read. This holds for a bench with a
   register model and for responders that come from a VIP.
 - **An X or Z on a `packed_dims` or `struct` output is seen.** Such outputs were 2-state
-  in the sequence item, so an X read as 0 and a model that expects 0 passed. A model
-  that never assigns such an output now fails, as it already did for a plain output.
+  in the sequence item, so an X read as 0 and a model that expects 0 passed. In a
+  two-stream scoreboard a model that never assigns such an output now fails, as it
+  already did for a plain output. The model of a single-stream scoreboard starts from a
+  copy of what was observed, so an output it does not assign still passes there.
 - **An enum input that is not randomized starts at a legal value**: the label that is 0,
   or else the first one. It used to drive X. The same holds for an enum inside a struct.
   The generated code writes the value and names the label in a comment, so a label may
-  have the name of a port or of a UVM method, and a port may be called like the enum's
-  typedef (`op_e` next to `op`).
+  have the name of a port or of a UVM method.
 - **The text of the stubs is true of the bench it is in.** The predictor's example tests
   a reset only if the item has one. If the reset is a port of another agent, the stub
   says that items are sampled during reset too, and how to keep them away from the
@@ -173,7 +219,9 @@
   `type:` has no X (`int`, `byte`). Both predictors say how far apart the inputs and the
   outputs of one item are (one clock, so `valid && ready` of an item is not the
   handshake; for a passive agent that is read as in 1.12.0, it can be the same edge),
-  and what to write to have both at one edge.
+  and what to write to have both at one edge. (Only the stub of a single-stream
+  scoreboard on a passive agent of a VIP does not say what to write: the monitor is the
+  VIP's.)
 - **A DUT reset that an agent declares and none drives is refused.** `dut.reset` as an
   input of a passive agent next to an active one, or written in the file and listed
   under `outputs`, was generated with exit 0: the top took the reset from that agent's
@@ -189,14 +237,17 @@
   false` or `rand_mode: false` on a reset an agent drives, and `rand_mode: false` on the
   field of an `incrementing` sequence, keep the field at 0, so randomization failed at
   the first or the second item. An active-high reset may still be written that way.
-- **An agent port that is also `dut.clock` is refused on every bench with its own DUT.**
-  The top connected that DUT port twice. The rule was asked only of benches with a
-  `clock:` or `reset:` list.
+- **An agent port that is also `dut.clock` is refused on every bench with a clocked DUT
+  of its own.** The top connected that DUT port twice. The rule was asked only of benches
+  with a `clock:` or `reset:` list. A combinational DUT gets no clock from the top, and
+  nothing changes there.
 - **A built-in `type:` on a port says the port's width.** `type: byte` or `type: logic
   [7:0]` without `width:` gave the item its full type and the interface and the DUT stub
   one wire. The width is the type's now. **If the DUT's port is one wire, write `width:
-  1`**: `{type: int, width: 1}` generates the one wire it did. A written `width:` that
-  contradicts the type is refused; a wider type by name (`int` on 8 wires) stays legal.
+  1`** next to a type that is a name: `{type: int, width: 1}` generates the one wire it
+  did. Next to a type with a range (`logic [7:0]`) that is refused, because the two
+  contradict each other: remove the `type:` there. A wider type by name (`int` on 8
+  wires) stays legal.
   A VIP's manifest says the width of every port with a `type:`, so a bench that uses the
   VIP has the VIP's wires. In a manifest of an older version such a port without a
   `width:` is one wire, as in the interface that version generated; a note names the
@@ -215,8 +266,8 @@
 - **A passive `register_model.bus_agent` is refused.** It has no sequencer, and register
   reads and writes are sent through it.
 - **A sequence or a test named like a member of its own class is refused**: `body`,
-  `start`, `print`, `events`, `starting_phase` and the other names a sequence has from UVM
-  (1.2 or IEEE 1800.2), library and virtual sequences alike; and for a test `run`,
+  `start`, `print`, `events`, `starting_phase` and the other names a sequence has from
+  UVM (1.2 or IEEE 1800.2), library and virtual sequences alike; and for a test `run`,
   `print`, `build_phase`, `status` and the other names of a `uvm_component`, and the
   generated `e`, `env_cfg` and `factory`. Inside such a class the name is the member and
   not the class. VCS compiled none of those that its own UVM library has; Xcelium and
@@ -230,15 +281,17 @@
   `factory` too.
 - **More names that did not compile are refused**: an item, or a class of
   `register_model`, named like a member of the generated or UVM classes that create it
-  (`write`, `print`, `lookup`), a register adapter `reg2bus`; a port named like a function
-  that UVM calls on an item (`set_name`, `get_full_name`, `get_sequence_id`,
+  (`write`, `print`, `lookup`), a register adapter `reg2bus`; a port named like a
+  function that UVM calls on an item (`set_name`, `get_full_name`, `get_sequence_id`,
   `uvm_report_info`...); a value of a port's `enum:` that is the name of a typedef made
   for a port of the same package (`op_e`).
 - **An enum value or typedef named like a generated class is refused where the two
   meet.** In a flat bench that is any class of the one package. With `layout: packaged`,
-  and in a composition, it is a class of another agent or of the environment that the
+  and in a composition, it is a class or a sequence of the port's own agent, which is in
+  the same package, or a class of another agent or of the environment that the
   environment's or the tests' package names (`b_agent`, `b_cfg`, a sequence a test
-  starts), which was ambiguous there. A name those packages do not use stays legal.
+  starts), which was ambiguous there. Another agent's class that those packages do not
+  name (`b_driver`) stays legal.
 - **An odd clock period is the period you wrote.** `clkgen` halved it in whole numbers:
   5 ns ran at 4 ns and 3 ns at 2 ns, exit 0. The two halves are written apart now (the
   high one is one time unit longer), with one clock or several. Even periods generate
@@ -257,24 +310,27 @@
   is not longer than that delay is refused: generate the VIP again with a clock like the
   bench's (a VIP used on several clocks: with the fastest). Manifests of older versions
   are not judged.
-- **A drive delay that rounds to a full clock period is refused on a clocked DUT**, for a
-  VIP and for an ordinary agent. With `period: 2, drive_offset_pct: 80` the delay is 1.6
-  ns, and a bench that runs in whole ns makes it 2: the pins change on the next edge,
-  where the DUT takes them one clock late and what the monitor reads depends on the
-  simulator. One right DUT passed with Questa and VCS and failed with Xcelium (39 vectors
-  of 41). Use a smaller `drive_offset_pct`, or write the clock in a finer unit (`period:
-  2000, unit: ps`). A `kind: vip` configuration gets a note: a bench with a slower clock
-  takes that VIP. A combinational DUT is not asked, because its inputs and outputs are
-  sampled together.
-- **A combinational block whose own clock is in another unit than the composition's is
-  refused.** It runs on the clock of the top, and its interface has the drive delay of the
-  clock in the block's own file. Written in ps (`period: 10000, unit: ps`) under a top in
-  ns, the pins moved 2000 ns after the edge: the DUT saw no stimulus and the test could
-  pass. A delay of ten periods of the top's clock or more is refused.
-- **`make regress` elaborates again after an edit of any generated file**, whatever
-  `regress.filelist` is. With a list that says `-f run.f`, or with `run.f` / `compile.f`
-  themselves, an edited driver gave PASS for the code before the edit. RTL named only by
-  a nested `-f` list is still not watched.
+- **A drive delay that rounds to a full clock period is refused on a clocked DUT**, for
+  a VIP and for an ordinary agent. With `period: 2, drive_offset_pct: 80` the delay is
+  1.6 ns, and a bench that runs in whole ns makes it 2: the pins change on the next
+  edge, where the DUT takes them one clock late and what the monitor reads depends on
+  the simulator. One right DUT passed with Questa and VCS and failed with Xcelium (39
+  vectors of 41). Use a smaller `drive_offset_pct` (for a VIP, in the VIP's own
+  configuration, and generate the VIP again). In a bench that is no composition and
+  takes no VIP you can also write the clock in a finer unit (`period: 2000, unit: ps`).
+  A `kind: vip` configuration gets a note: a bench with a slower clock takes that VIP. A
+  combinational DUT is not asked, because its inputs and outputs are sampled together.
+- **A combinational block that would drive its pins ten or more periods of the
+  composition's clock late is refused.** It runs on the clock of the top, and its
+  interface has the drive delay of the clock in the block's own file. The usual cause is
+  another unit: written in ps (`period: 10000, unit: ps`) under a top in ns, the pins
+  moved 2000 ns after the edge, the DUT saw no stimulus and the test could pass. Give the
+  block's clock the period and the unit of the top's.
+- **`make regress` elaborates again after an edit of any file in the bench's folder**,
+  whatever `regress.filelist` is. With a list that says `-f run.f`, or with `run.f` /
+  `compile.f` themselves, an edited driver gave PASS for the code before the edit. The
+  files of a VIP that the bench uses, and RTL named only by a nested `-f` list, are
+  still not watched: run `make clean` after you edit them.
 - **`make regress COV=0` followed by `make regress`** no longer stops with "no coverage
   runs": the pass without coverage has a snapshot of its own (`out/xcelium.d.nocov`).
   The results are printed even when the coverage step fails, and the exit code still
@@ -284,14 +340,14 @@
   xrun without any option. The next `generate` replaces a CRLF copy and keeps your
   sections; `status` names such a file.
 - **`sim_questa.sh` gives access to the DUT's signals** (`-access=rw+/.`). Without it
-  Questa optimizes them away, and the generated register access test (`csr_tests: [rw]`), which
-  reads and writes them by path, failed on a right DUT with `Unable to read value from
-  'tb_top.dut_inst...'` (8 errors on `examples/regfile`). The scripts for Xcelium and VCS
-  had it already.
+  Questa optimizes them away, and the generated register access test (`csr_tests:
+  [rw]`), which reads and writes them by path, failed on a right DUT with `Unable to
+  read value from 'tb_top.dut_inst...'` (8 errors on `examples/regfile`). The scripts
+  for Xcelium and VCS had it already.
 - **`sim_questa.sh` compiles all files as one unit** (`-mfcu`), as Xcelium and VCS do.
   Questa compiled each file on its own, so an RTL file that uses a macro defined in an
-  earlier file failed there with `Macro ... is undefined` (OpenTitan's `spi_host_fsm.sv` in
-  `examples/spi_host`).
+  earlier file failed there with `Macro ... is undefined` (OpenTitan's `spi_host_fsm.sv`
+  in `examples/spi_host`).
 - **The coverage of a reset an agent drives compiles in VCS when that port has an `enum:`
   or a `type:`.** The bins ask for the reset's level (`'0`, `'1`), and VCS takes only the
   enum's values in a bin of an enum coverpoint. Xcelium and Questa accepted it.
@@ -322,13 +378,16 @@
   UnicodeEncodeError: a character the stream cannot take is written in ASCII (`->`). A
   generated file that an editor saved in another encoding is named with its line, and
   nothing is written.
-- **An error in the configuration says the line, the entry and what to write**: `line
+- **An unknown key or a wrong value says the line, the entry and what to write**: `line
   12, agent 'cmd', input 'x': unknown key 'widht'. Did you mean 'width'?`, in place of
   pydantic's location, tag and link. There are hints for `on` / `off` / `yes` / `no` /
   `NULL`, numbers and dates used as names, for `uvm_version: 1.2` without quotes, for
   `width: [7:0]`, for a `range:` that is not two numbers, and for `reset: rst_n` at the
-  top level. A date that does not exist (`2020-13-45`) says its line, and a damaged VIP
-  manifest is named with what it lacks.
+  top level. A date that does not exist (`2020-13-45`) says its line. A rule about the
+  file as a whole (a test that names an unknown virtual sequence, a clock that is too
+  short, a missing `dut:`) has no line. A VIP manifest that has lost its `agents:`, or an
+  agent's `config:` or `filelist:`, is named with what it lacks; one that has lost only
+  some of an agent's ports is still taken.
 - **An error in a composed block names the block and its file**, a missing block file
   too; nested blocks chain. A bench that composes itself is refused.
 - **`add-test` keeps the comments and the layout of the configuration**, its line ends
@@ -340,14 +399,15 @@
   `generate` and by `status`: rename an agent and its old `<agent>_driver.svh` stays in
   the folder, with your code in it; rename the DUT and every `<dut>_...` file does. The
   note says that the file may also belong to another bench of the same project in that
-  folder. Not mentioned: another project's bench, the files of an agent taken from a
-  VIP, files that a filelist of yours or a VIP's manifest names, and another packaged
-  bench whose configuration stands next to this one.
-- **The `bit_bash` and `rw` tests of `examples/regfile` and `examples/rvtimer` can fail.**
-  Their bus had no enable, so every idle cycle was published as a read of the register
-  just written: the predictor copied what the DUT held into the register model, and a DUT
-  that stored a wrong bit passed both tests. The bus has an `en` now and the agent
-  `emit_when: en`. **Look at your own register bench**: a bus agent whose monitor
+  folder. Not mentioned: the filelists (move the sources you added in their sections, as
+  in `<dut>_env_pkg.f`, yourself), another project's bench, the files of an agent taken
+  from a VIP, files that a filelist of yours or a VIP's manifest names, and another
+  packaged bench whose configuration stands next to this one.
+- **The `bit_bash` and `rw` tests of `examples/regfile` and `examples/rvtimer` can
+  fail.** Their bus had no enable, so every idle cycle was published as a read of the
+  register just written: the predictor copied what the DUT held into the register model,
+  and a DUT that stored a wrong bit passed both tests. The bus has an `en` now and the
+  agent `emit_when: en`. **Look at your own register bench**: a bus agent whose monitor
   publishes idle cycles as reads has the same blind spot. Give it `emit_when: <its
   valid>`, or let the adapter's `bus2reg` give an idle item an address that is no
   register's.

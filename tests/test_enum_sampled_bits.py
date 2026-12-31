@@ -79,6 +79,10 @@ def test_the_driver_still_parks_at_all_ones(tmp_path):
         ("t", "void'($cast(t.d, vif.d));"),
         ("cfg", "void'($cast(t.d, vif.d));"),
         ("p::t", "t.d = p::t'(vif.d);"),
+        # nor with a function that every component has: `status'(...)` is its value
+        ("status", "void'($cast(t.d, vif.d));"),
+        ("run", "void'($cast(t.d, vif.d));"),
+        ("p::status", "t.d = p::status'(vif.d);"),
     ],
 )
 def test_external_type(tmp_path, type_, stmt):
