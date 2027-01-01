@@ -38,6 +38,10 @@ If either consumer still built, it had a private copy and the reuse would be an 
 nothing, and its tests give values (`io.gap: random` in [`../f2_con`](../f2_con/)), or its
 command line (`+knob.io.gap=fixed`).
 
+Change one here and generate this VIP, and a consumer generated before follows it: the
+range of a number and every default are read from the compiled class. A test whose value no longer fits
+stops at time 0; generate the consumer again and it says which.
+
 ## The manifest
 
 `f2_iovip.qvip` records the VIP's identity so a consumer can wire the agent without seeing its

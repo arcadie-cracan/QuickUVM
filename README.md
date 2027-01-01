@@ -196,7 +196,7 @@ tests:
 
 # Optional — fields that belong to no agent: of the environment (`env.<knob>`), and of
 # the tests (`test.<knob>`: one declaration, each test has its value).
-# A run changes any of them: PLUSARGS="+knob.reg.idle_cycles=9 +knob.test.bursts=2".
+# A run changes any of them: the simulator's +knob.reg.idle_cycles=9 +knob.test.bursts=2.
 knobs:
   env:
     - {name: expect_error, width: 1, default: 0}

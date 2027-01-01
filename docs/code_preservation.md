@@ -210,16 +210,18 @@ too:
 
 ```systemverilog
 // cmd_cfg.svh, config_var_additional: declare it, with its default
-int unsigned max_hold = 0;
+string trace_file = "";
 
 // slow_test.svh, config_additional: change it, for this test only
-env_cfg.cmd_cfg.max_hold = 20;
+env_cfg.cmd_cfg.trace_file = "slow_test.txt";
 ```
 
 One name goes in one of the two places: a field declared in the YAML that the section
-already declares is refused by `generate`, which names the file and writes nothing.
+already declares is refused by `generate`, which names the file and writes nothing. A
+declaration under an `` `ifdef `` counts too; a variable inside a function, a covergroup or
+a nested class does not.
 
-These have a way to the field already:
+These have a way to the field already, whichever way it was declared:
 
 | Where | How it reads the field |
 |---|---|
@@ -285,7 +287,10 @@ and the environment is not built yet.
 | `knobs: {test: [...]}` | `<dut>_test_cfg` | `test.max_hold` | `env_cfg.test_cfg.max_hold` |
 
 A field is `width: 1` to `64` (bits, unsigned), `type: int` (32 bits, signed) or `enum:`
-(a map, as on a port; a value is given by its name), and always has a `default:`. On a
+(a map, as on a port; a value is given by its name), and always has a `default:`. A value of
+an enumeration is a name of the class: outside it, write `cmd_cfg::slow`. Inside the class a
+plain `slow` is the field's, and in a driver or a model it is a port's, if a port has a value
+of that name; so the two must have the same number, or the YAML is refused. On a
 subsystem the address starts with the names of the blocks, as in `connections:`:
 `left.cmd.max_hold` for an agent of block `left`, `left.max_hold` for the environment of
 that block (not `left.env.max_hold`), `left.src.cmd.max_hold` one level further down.
@@ -300,6 +305,15 @@ In a file that has such fields no agent and no block may be called `env` or `tes
 **The command line.** `+knob.<address>=<value>`, the number decimal or after `0x`:
 
 ```
+xrun -uvm -access +rwc -f run.f +UVM_TESTNAME=slow_test +knob.cmd.max_hold=5
+```
+
+It is an argument of the simulator, so it works in every bench that has such fields, however
+you start it. With the generated Makefile (a bench with `regress:`) it goes INSIDE
+`PLUSARGS`, in quotes; `make run +knob.cmd.max_hold=5` would be a variable of make's, and
+the Makefile stops there and says so:
+
+```
 make run TEST=slow_test PLUSARGS="+knob.cmd.max_hold=5"
 ```
 
@@ -307,7 +321,9 @@ The environment reads it once, in its `build_phase`, and prints what the bench i
 with: `[KNOB] cmd.max_hold = 5 (default 0, from the command line)`. A value that does not
 fit, and a `+knob.` address the bench does not have, stop the run at time 0 with the legal
 values or the addresses. (The simulators exit with 0 after that, as after any
-`UVM_FATAL`: read the log, as `make run` does.) Three things to know:
+`UVM_FATAL`: read the log, as `make run` does.) Given twice, an address takes its first
+value, the log says how many there were (`from the command line: the first of 2`), and the
+others must fit too. Things to know:
 
 - A test that DECIDES something by a field in its own `build_phase` (a factory override,
   a second value computed from the first) is there before the environment has read the
@@ -320,7 +336,14 @@ values or the addresses. (The simulators exit with 0 after that, as after any
   ```
 
   Calling it twice is harmless. In `build_phase_additional`, above `super.build_phase`,
-  there is no `env_cfg` yet, and the call says so.
+  there is no `env_cfg` yet, and the call says so. The class is generated with the fields:
+  when you take the last one out of the YAML, take this line out too.
+- A field that your code changes AFTER the environment has read the command line has your
+  value, and the log does not show it: the environment's own `build_phase_additional` is
+  already after. A value that the command line should be able to change belongs in the
+  test's `config_additional`.
+- With UVM compiled without its C part (`UVM_NO_DPI`), UVM does not see the command line.
+  A `+knob.` then stops the run instead of being ignored.
 - A bench with NO field has no reader: there `+knob.x.y=1` is ignored without a word,
   like any other plusarg that nobody reads. So are `+knobs.cmd.max_hold=5` and `+KNOB.`
   everywhere. The printed values show what was taken.
