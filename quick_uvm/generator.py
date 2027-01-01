@@ -2219,17 +2219,20 @@ class Generator:
             if not dest.exists():
                 yield StatusEntry(spec.output, "missing")
                 continue
-            if spec.template == "dut.sv.j2" and is_users_design(dest):
-                yield StatusEntry(spec.output, "design")
-                continue
+            new = self.render(spec)
             try:
+                if spec.template == "dut.sv.j2" and is_users_design(dest):
+                    yield StatusEntry(spec.output, "design")
+                    continue
                 found = analyze(
-                    dest,
-                    self.render(spec),
-                    None if record is None else record.get(spec.output, {}),
+                    dest, new, None if record is None else record.get(spec.output, {})
                 )
             except UnicodeDecodeError as exc:
                 yield StatusEntry(spec.output, "unreadable", error=not_utf8(dest, exc))
+                continue
+            except OSError as exc:  # no permission, or held by another program
+                error = f"{dest} cannot be read: {exc.strerror or exc}"
+                yield StatusEntry(spec.output, "unreadable", error=error)
                 continue
             if found is not None and not found.clean:
                 yield StatusEntry(spec.output, "differs", found=found)

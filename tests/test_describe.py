@@ -126,12 +126,29 @@ def test_a_refused_configuration_is_refused_as_by_the_others(tmp_path):
     assert r.stderr == m.stderr
 
 
-def test_a_folder_that_cannot_be_read_keeps_the_other_two_parts(tmp_path):
+def test_a_file_that_cannot_be_opened_hides_no_other(tmp_path):
+    """One closed file (no permission, or held by an editor) left the whole list empty,
+    which reads as "nothing to change"."""
     tb = tmp_path / "tb"
     cfg = _bench(tmp_path, "a")
     assert _run("generate", "-c", cfg, "-o", tb).exit_code == 0
-    (tb / "a_driver.svh").unlink()
-    (tb / "a_driver.svh").mkdir()
+    for name in ("d.sv", "a_driver.svh"):  # a folder there: as unreadable, for root too
+        (tb / name).unlink()
+        (tb / name).mkdir()
+    (tb / "a_monitor.svh").unlink()
+    item = tb / "a_item.svh"
+    item.write_text(item.read_text(encoding="utf-8") + "// by hand\n", "utf-8")
     answer = _describe(cfg, tb)
-    assert answer["status"]["files"] == [] and answer["status"]["error"]
+    files = _files(answer)
+    assert {name: f["state"] for name, f in files.items()} == {
+        "d.sv": "unreadable",
+        "a_driver.svh": "unreadable",
+        "a_monitor.svh": "missing",
+        "a_item.svh": "differs",
+    }
+    assert str(tb / "a_driver.svh") in files["a_driver.svh"]["error"]
     assert answer["manifest"]["elements"] and answer["resolved"]["agents"]
+    # `status` says the same and stops there: it ended in a traceback
+    r = _run("status", "-c", cfg, "-o", tb)
+    assert r.exit_code == 1 and "cannot be read: " in r.output
+    assert isinstance(r.exception, SystemExit)

@@ -654,7 +654,6 @@ def describe_cmd(config: str, output: str | None) -> None:
         found     user_modified, orphaned, refreshable, stale, emptied: names of
                   sections; marker_errors: messages; structure_changed,
                   wrong_line_ends: true or false
-      error       only when the folder could not be read: `files` is empty
 
     Read-only. A file that cannot be read is one entry of the answer, where `status`
     stops at it.
@@ -663,12 +662,9 @@ def describe_cmd(config: str, output: str | None) -> None:
     gen = Generator(cfg)
     out_dir = Path(output) if output else Path("tb")
     manifest = gen.manifest(output_dir=out_dir)
-    status: dict[str, Any] = {"generated": gen.anything_generated(out_dir), "files": []}
-    try:
-        if status["generated"]:
-            status["files"] = [entry.as_data() for entry in gen.status(out_dir)]
-    except OSError as exc:  # the folder: no reason to keep back the other two parts
-        status["error"] = str(exc)
+    generated = gen.anything_generated(out_dir)
+    entries = gen.status(out_dir) if generated else ()
+    status = {"generated": generated, "files": [entry.as_data() for entry in entries]}
     answer = {
         "version": __version__,
         "manifest": manifest,
