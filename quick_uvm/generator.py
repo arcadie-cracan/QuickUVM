@@ -9,7 +9,8 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterable
+import textwrap
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ from .models import (
     ScoreboardSpec,
     TestConfig,
 )
+from .svcheck import declared_members
 from .template_cache import template_cache
 
 # ---------------------------------------------------------------------------
@@ -63,7 +65,24 @@ def _make_jinja_env() -> Environment:
         **_JINJA_SYNTAX,
     )
     env.filters["constraint_statement"] = constraint_statement
+    env.filters["sv_string"] = sv_string
+    env.globals["sv_line"] = sv_line
     return env
+
+
+def sv_line(pad: str, head: str, tail: str) -> str:
+    """`head` and `tail`, indented by `pad`: on two lines where one is too long."""
+    one = f"{pad}{head} {tail}"
+    return one if len(one) <= 100 else f"{pad}{head}\n{pad}    {tail}"
+
+
+def sv_string(text: str, pad: str) -> str:
+    """`text` as a SystemVerilog string: in pieces, one on a line, where it is long."""
+    pieces = textwrap.wrap(text, 76, drop_whitespace=False) or [""]
+    if len(pieces) == 1:
+        return f'"{text}"'
+    between = f'",\n{pad} "'
+    return f'{{"{between.join(pieces)}"}}'
 
 
 # What stands before the `{` of a constraint SET: `if (…)`, `foreach (…)`, an
@@ -627,6 +646,29 @@ class Generator:
                 dom["registers"].append((port, self._stub_source(port, inputs)))
         return [d for d in domains.values() if d["registers"]]
 
+    def _knob_ctx(self) -> dict:
+        """What the environment and the tests need of the declared fields (`knobs:`).
+        A composed block has the fields of its environment and its agents, and no more:
+        the top bench reads the command line for all, and the block's tests, whose
+        fields the others are, do not run."""
+        cfg, alone = self.config, not self._composed
+        return {
+            "env_knobs": cfg.knobs.env,
+            "test_knobs": cfg.knobs.test if alone else [],
+            "knob_views": cfg.knob_views if alone else [],
+            "knob_settings": cfg.knob_settings,
+        }
+
+    def _knob_specs(self, ctx: dict) -> list[FileSpec]:
+        """The files of the bench that has declared fields, next to `<dut>_env_cfg`."""
+        dut = self.config.dut.name
+        specs = []
+        if ctx["test_knobs"]:
+            specs.append(FileSpec("test_cfg.svh.j2", f"{dut}_test_cfg.svh", ctx))
+        if ctx["knob_views"]:
+            specs.append(FileSpec("plusargs.svh.j2", f"{dut}_plusargs.svh", ctx))
+        return specs
+
     def _flat_base_ctx(self) -> dict:
         """The flat-bench render context. Extracted so the subsystem path can
         reuse it for BOUNDARY agents: their packages are generated exactly like
@@ -714,6 +756,7 @@ class Generator:
             # scoreboard checks (empty with an `analysis:` block, and with one
             # agent — byte-identical for every committed example).
             "unchecked_agents": cfg.unchecked_stimulus_agents,
+            **self._knob_ctx(),
             # compile.f.j2 is shared with the subsystem top, which has no DUT stub
             "is_subsystem": False,
             # the C reference models the run commands compile (the sim wrappers)
@@ -942,6 +985,7 @@ class Generator:
 
         # ---- environment -------------------------------------------------
         specs.append(FileSpec("env_config.svh.j2", f"{dut}_env_cfg.svh", base_ctx))
+        specs.extend(self._knob_specs(base_ctx))
         specs.append(FileSpec("env.svh.j2", f"{dut}_env.svh", base_ctx))
 
         # ---- per-agent sequences -----------------------------------------
@@ -1449,6 +1493,9 @@ class Generator:
         AND every nested cluster (a cluster's are included by the top test_pkg)."""
         ctx, _ = self._subenv_level_ctx(cfg)
         name = cfg.dut.name
+        # a nested level is a composed block, as a leaf is
+        gen = self if cfg is self.config else self._of_block(cfg)
+        ctx |= gen._knob_ctx()
         specs: list[FileSpec] = []
         for sb in cfg.subenv_scoreboards:
             sblk, sagent, mblk, magent = cfg.cross_block_sb_endpoints(sb)
@@ -1482,6 +1529,7 @@ class Generator:
                 FileSpec("sb_reference_model.svh.j2", f"{p}_reference_model.svh", sbx)
             )
         specs.append(FileSpec("subenv_top_env_cfg.svh.j2", f"{name}_env_cfg.svh", ctx))
+        specs.extend(gen._knob_specs(ctx))
         specs.append(FileSpec("subenv_top_env.svh.j2", f"{name}_env.svh", ctx))
         specs.append(
             FileSpec("subenv_top_vsqr.svh.j2", f"{name}_virtual_sequencer.svh", ctx)
@@ -1589,6 +1637,7 @@ class Generator:
         ctx, _ = self._subenv_level_ctx(cfg)
         ctx = {
             **ctx,
+            **self._knob_ctx(),
             # tb_top emits EVERY level's wires (cross-cluster wires are declared at the
             # top; a nested cluster's own wires resolve with its path prefix). Flat
             # single-level → identical to the top's own resolved_connections.
@@ -1850,6 +1899,35 @@ class Generator:
                 f"remove it from the region and generate again."
             )
 
+    @staticmethod
+    def _declared_in(spec: FileSpec) -> set[str]:
+        """What `knobs:` declares in the configuration class this file holds:
+        the fields, their types and the values of these."""
+        c, knobs, names = spec.context, [], set()
+        if spec.template == "agent_config.svh.j2":
+            knobs = c["agent"].knobs
+        elif spec.template in ("env_config.svh.j2", "subenv_top_env_cfg.svh.j2"):
+            knobs = c["env_knobs"]
+            names = {"test_cfg"} if c["test_knobs"] else set()
+        elif spec.template == "test_cfg.svh.j2":
+            knobs = c["test_knobs"]
+        for k in knobs:
+            names |= {k.name, f"{k.name}_e", *k.enum} if k.enum else {k.name}
+        return names
+
+    @staticmethod
+    def _check_no_field_twice(path: Path, text: str, names: Collection[str]) -> None:
+        """A field declared in the YAML that the class already has, typed by hand in
+        its marked section: two declarations of one name do not compile. The user's
+        code is never touched, so the generation is refused."""
+        for section, body in extract_user_sections(text).items() if names else ():
+            for name in declared_members(body):
+                if name in names:
+                    raise GenerationError(
+                        f"{path.name}, section '{section}', already declares '{name}'. "
+                        f"Remove it there, or take the knob out of the YAML."
+                    )
+
     def _check_no_old_clock_net(self, path: Path, text: str) -> None:
         """A top whose clock is NAMED has no net `clk` — but a preserved section may
         still use it: written while the clock had its default name, or while the
@@ -1946,6 +2024,7 @@ class Generator:
         content: str,
         allow_drop: bool = False,
         generated_before: dict[str, str] | None = None,
+        declared: Collection[str] = (),
     ) -> str:
         """What *output_path* would hold after this generation: *content* with the
         user's sections of the file on disk merged in. Reads, checks, writes
@@ -1956,7 +2035,8 @@ class Generator:
         sections last time (see :func:`~quick_uvm.merger.merge`); what the merge
         did with it is appended to ``self.section_notes``. Raises
         :class:`~quick_uvm.merger.MergeError` if the merge would be unsafe and
-        *allow_drop* is False.
+        *allow_drop* is False. *declared*: the names `knobs:` gives to the class of
+        this file.
         """
         result = merge(
             output_path,
@@ -1980,6 +2060,7 @@ class Generator:
                 (str(output_path), n) for n in result.preserved if fresh.get(n)
             )
 
+        self._check_no_field_twice(output_path, merged, declared)
         self._check_no_old_clock_net(output_path, merged)
         self._check_clocks_are_connected(output_path, merged)
         self._check_shared_clock_once(output_path, merged)
@@ -2265,6 +2346,7 @@ class Generator:
                         generated_before=(
                             None if before is None else before.get(spec.output, {})
                         ),
+                        declared=self._declared_in(spec),
                     )
                 except UnicodeDecodeError as exc:
                     raise GenerationError(not_utf8(path, exc)) from exc

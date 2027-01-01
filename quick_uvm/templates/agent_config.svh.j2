@@ -20,6 +20,13 @@ class {{ agent.name }}_cfg{{ agent.param_decl }} extends uvm_object;
 
   // Virtual interface handle (set by {{ dut.name }}_base_test from the config DB)
   virtual {{ agent.interface }}{{ agent.param_args }} vif;
+{% if agent.knobs %}
+
+  // Declared in the YAML (`knobs:` of this agent)
+{% for line in agent.knobs | map(attribute='sv_lines') | sum(start=[]) %}
+  {{ line }}
+{% endfor %}
+{% endif %}
 
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end

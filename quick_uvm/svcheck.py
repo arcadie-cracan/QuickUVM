@@ -56,6 +56,79 @@ def _strip_noise(text: str) -> str:
     return "\n".join(out)
 
 
+# A function, a task or a constraint of a class: the name, and where its body ends.
+_MEMBER_WITH_BODY = re.compile(
+    r"""\b(?:(?P<sub>function|task)\b(?P<head>[^;]*);(?P<body>.*?)\bend(?P=sub)\b
+        (?:\s*:\s*\w+)?
+      | constraint\s+(?P<constraint>\w+)\s*(?P<open>\{))""",
+    re.S | re.X,
+)
+_PROTOTYPE = re.compile(
+    r"\b(?:extern|import)\b[^;]*?\b(?:function|task)\b(?P<head>[^;]*);", re.S
+)
+_TYPEDEF_ENUM = re.compile(r"\benum\b[^{;]*\{([^}]*)\}")
+_LAST_WORD = re.compile(r"(\w+)\s*$")
+
+
+def _without(text: str, opens: str, closes: str) -> str:
+    """`text` without what its brackets of one kind hold, and without them."""
+    out, depth = [], 0
+    for c in text:
+        depth += c == opens
+        if not depth:
+            out.append(c)
+        if c == closes and depth:
+            depth -= 1
+            out.append(" ")
+    return "".join(out)
+
+
+def declared_members(text: str) -> list[str]:
+    """The names a piece of a class body declares, as written: variables, the types and
+    the values of enumerations, functions, tasks and constraints. Not the names it only
+    uses, nor a function's own variables. Read without a parser: a declaration made by
+    a macro, or cut by an `ifdef`, is not seen."""
+    names: list[str] = []
+    text = re.sub(
+        r"`\w+(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))?", " ", _strip_noise(text)
+    )
+
+    def last_word(part: str) -> None:
+        m = _LAST_WORD.search(part)
+        if m:
+            names.append(m.group(1))
+
+    def prototype(m: re.Match[str]) -> str:
+        last_word(m.group("head").partition("(")[0])
+        return " "
+
+    text = _PROTOTYPE.sub(prototype, text)
+    while m := _MEMBER_WITH_BODY.search(text):
+        end = m.end()
+        if m.group("sub"):
+            last_word(m.group("head").partition("(")[0])
+        else:
+            names.append(m.group("constraint"))
+            depth = 1
+            while end < len(text) and depth:
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+        text = f"{text[: m.start()]} ; {text[end:]}"
+    for m in _TYPEDEF_ENUM.finditer(text):
+        for label in m.group(1).split(","):
+            names += re.findall(r"^\s*(\w+)", label)
+    for opens, closes in ("{}", "[]", "()"):
+        text = _without(text, opens, closes)
+    for statement in text.split(";"):
+        # `bit a = 1, b;`: a name stands before each `=` and `,` and at the end. The
+        # words of a value (`a = X`) stand after the `=`
+        for i, part in enumerate(statement.split(",")):
+            left = part.partition("=")[0]
+            if i or len(left.split()) > 1:
+                last_word(left)
+    return names
+
+
 def find_type_shadowing(text: str, path: str = "<sv>") -> list[str]:
     """Find members that shadow their own type AND are then used as a type scope.
 
