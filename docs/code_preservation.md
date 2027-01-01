@@ -152,7 +152,7 @@ Empty fences (write custom code here):
 | File | Sections |
 |---|---|
 | `<trans>.svh` | `class_item_additional`, `do_copy_additional`, `do_compare_additional`, `convert2string_additional` |
-| `<agent>_cfg.svh` / `<dut>_env_cfg.svh` | `config_var_additional` |
+| `<agent>_cfg.svh` / `<dut>_env_cfg.svh` / `<dut>_test_cfg.svh` (`knobs: test:`) | `config_var_additional` |
 | `<adapter>.svh` (register_model) | `class_item_additional`, `new_additional`, `reg2bus`, `bus2reg` |
 | `<dut>_reg_test.svh`, `<dut>_csr_<kind>_test.svh` (register_model) | `config_additional`, `reg_test_pre` / `csr_test_pre`, `reg_test_post` / `csr_test_post` |
 | `<if>.sv` | `signals_additional`, `clocking_block_additional` |
@@ -186,18 +186,38 @@ its generated body back; to keep it without one, leave a comment in it.
 
 ### A parameter of your own, from the test to the driver and the model
 
-Three sections are enough:
+Declare it in the YAML, give it a value there for the tests that need another one, and
+write the line that uses it:
+
+```yaml
+agents:
+  - name: cmd
+    knobs:
+      - {name: max_hold, width: 8, default: 0, description: "longest time an item stays"}
+tests:
+  - {name: slow_test, knobs: {cmd.max_hold: 20}}
+```
+
+```systemverilog
+// cmd_driver.svh, drive_item_additional: use it (the item stays on the pins longer)
+repeat ($urandom_range(cfg.max_hold)) @vif.cb1;
+```
+
+The field is in `cmd_cfg`, `slow_test` sets it, and `+knob.cmd.max_hold=5` changes it for
+one run (see "Fields declared in the YAML" below). What the YAML has no type for (a
+string, a queue, a random field) you declare by hand, and then the test sets it by hand
+too:
 
 ```systemverilog
 // cmd_cfg.svh, config_var_additional: declare it, with its default
 int unsigned max_hold = 0;
 
-// cmd_driver.svh, drive_item_additional: use it (the item stays on the pins longer)
-repeat ($urandom_range(cfg.max_hold)) @vif.cb1;
-
 // slow_test.svh, config_additional: change it, for this test only
 env_cfg.cmd_cfg.max_hold = 20;
 ```
+
+One name goes in one of the two places: a field declared in the YAML that the section
+already declares is refused by `generate`, which names the file and writes nothing.
 
 These have a way to the field already:
 
@@ -256,16 +276,87 @@ before it, `env_cfg` is still null: that is the place of a factory override or a
 `uvm_config_db::set`. In `config_additional`, after it, the configuration is complete
 and the environment is not built yet.
 
+### Fields declared in the YAML (`knobs:`)
+
+| Declared in | Field of | Its address | In a test |
+|---|---|---|---|
+| `agents[].knobs` | `<agent>_cfg` | `cmd.max_hold` | `env_cfg.cmd_cfg.max_hold` |
+| `knobs: {env: [...]}` | `<dut>_env_cfg` | `env.max_hold` | `env_cfg.max_hold` |
+| `knobs: {test: [...]}` | `<dut>_test_cfg` | `test.max_hold` | `env_cfg.test_cfg.max_hold` |
+
+A field is `width: 1` to `64` (bits, unsigned), `type: int` (32 bits, signed) or `enum:`
+(a map, as on a port; a value is given by its name), and always has a `default:`. On a
+subsystem the address starts with the names of the blocks, as in `connections:`:
+`left.cmd.max_hold` for an agent of block `left`, `left.max_hold` for the environment of
+that block (not `left.env.max_hold`), `left.src.cmd.max_hold` one level further down.
+With `replicas` or `instances` the one address sets every copy. The fields of an agent
+that comes from a VIP are declared in the VIP; its consumer only gives values.
+
+In a file that has such fields no agent and no block may be called `env` or `test`.
+
+**Who wins**, from the weakest: the default, the base test's section, the test's
+`knobs:`, the test's own `config_additional`, a test derived from it, the command line.
+
+**The command line.** `+knob.<address>=<value>`, the number decimal or after `0x`:
+
+```
+make run TEST=slow_test PLUSARGS="+knob.cmd.max_hold=5"
+```
+
+The environment reads it once, in its `build_phase`, and prints what the bench is built
+with: `[KNOB] cmd.max_hold = 5 (default 0, from the command line)`. A value that does not
+fit, and a `+knob.` address the bench does not have, stop the run at time 0 with the legal
+values or the addresses. (The simulators exit with 0 after that, as after any
+`UVM_FATAL`: read the log, as `make run` does.) Three things to know:
+
+- A test that DECIDES something by a field in its own `build_phase` (a factory override,
+  a second value computed from the first) is there before the environment has read the
+  command line. It calls the reader itself, first thing in `config_additional`:
+
+  ```systemverilog
+  duo_plusargs::read(env_cfg);
+  if (env_cfg.test_cfg.bursts > 10)
+    set_type_override_by_type(cmd_seq::get_type(), short_seq::get_type());
+  ```
+
+  Calling it twice is harmless. In `build_phase_additional`, above `super.build_phase`,
+  there is no `env_cfg` yet, and the call says so.
+- A bench with NO field has no reader: there `+knob.x.y=1` is ignored without a word,
+  like any other plusarg that nobody reads. So are `+knobs.cmd.max_hold=5` and `+KNOB.`
+  everywhere. The printed values show what was taken.
+- `test` fields are for the tests, and for the sequences a test hands them to. When this
+  bench becomes a block of another one, its tests do not run and the object is not there.
+  What a component reads belongs to its agent or to the environment.
+
+Use a `test` field for what only the tests decide, such as how many times each of two
+sequences runs:
+
+```systemverilog
+// mix_test.svh, run_phase_additional
+repeat (env_cfg.test_cfg.bursts) seq.start(e.cmd_agnt.sqr);
+```
+
 ### The same test with other values
 
-A value can also come from the command line. Read it once, in `config_additional`:
+`regress.runs` puts a test in the regression again with plusargs of its own, without a
+test class for each. The address of a declared field is checked there, and so is its
+value, when the YAML is read:
+
+```yaml
+regress:
+  runs:
+    - {name: hold20, test: slow_test, plusargs: {knob.cmd.max_hold: 20}, seeds: 2}
+```
+
+For a field you declared by hand, read a plusarg of your own, once, in
+`config_additional`:
 
 ```systemverilog
 void'($value$plusargs("MAX_HOLD=%d", env_cfg.cmd_cfg.max_hold));
 ```
 
-`make run TEST=slow_test PLUSARGS="+MAX_HOLD=20"` then runs it with that value, and
-`regress.runs` puts such runs in the regression, without a test class for each:
+`make run TEST=slow_test PLUSARGS="+MAX_HOLD=20"` then runs it with that value, and a
+run may give it:
 
 ```yaml
 regress:

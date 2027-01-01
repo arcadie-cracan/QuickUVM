@@ -167,6 +167,11 @@ agents:
     sequence_item: reg_seq_item
     seq_item_style: manual   # or field_macros
     active: true
+    knobs:            # opt-in: fields of reg_cfg, which the driver, the monitor, the
+                      # sequences and the model can read. Exactly one of `width:` (1 to
+                      # 64 bits, unsigned), `type: int` and `enum:`
+      - {name: idle_cycles, width: 8, default: 0, description: "clocks after an item"}
+      - {name: mode, enum: {fast: 0, slow: 1}, default: fast}
     ports:
       inputs:
         - name: din
@@ -186,6 +191,17 @@ tests:
   - name: test_rand
     num_items: 100   # items of the default sequences. A test that selects a library
                      # sequence says `sequence: {agent:, name:, count:}` instead
+  - name: slow_test
+    knobs: {reg.idle_cycles: 3, reg.mode: slow, test.bursts: 20}   # <container>.<knob>
+
+# Optional — fields that belong to no agent: of the environment (`env.<knob>`), and of
+# the tests (`test.<knob>`: one declaration, each test has its value).
+# A run changes any of them: PLUSARGS="+knob.reg.idle_cycles=9 +knob.test.bursts=2".
+knobs:
+  env:
+    - {name: expect_error, width: 1, default: 0}
+  test:
+    - {name: bursts, width: 8, default: 1, description: "how often a test repeats its sequence"}
 
 # Optional — declarative analysis routing (multi-agent). When omitted, a single
 # scoreboard + coverage collector are wired to the first agent (legacy behaviour).
@@ -227,7 +243,9 @@ probes:
 ```
 
 See [`examples/regfile/`](examples/regfile/) (RAL) and [`examples/wbx/`](examples/wbx/)
-(whitebox probes) for working examples.
+(whitebox probes) for working examples; the first one has `knobs:` too. How such a field
+gets its value, and where it is read:
+[`docs/code_preservation.md`](docs/code_preservation.md#a-parameter-of-your-own-from-the-test-to-the-driver-and-the-model).
 
 ---
 
@@ -246,6 +264,7 @@ clkgen.sv             <dut>.sv (stub)       <ag>_if.sv
 <dut>_env_cfg.svh     <dut>_env.svh         <dut>_base_test.svh
 <t>.svh               tb_top.sv             <dut>_tb_pkg.sv
 pkg.f                 run.f                 (+ Makefile with `regress:`)
+(+ <dut>_plusargs.svh with `knobs:`, and <dut>_test_cfg.svh with `knobs: test:`)
 ```
 
 ---
