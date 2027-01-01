@@ -42,6 +42,12 @@
   with `replicas` or `instances`), `env.` and `test.` for the two others, and in a
   subsystem the names of the blocks first (`left.jb.mode`, `left.expect_error`). A VIP
   declares the fields of its agent; its consumers only give values.
+- `quick-uvm resolve` (and so `describe`) says what there is to set, under a new key,
+  `configuration`: each field with its address, type, default and description, the class
+  and the objects that hold it (`env_cfg.left_cfg.left_jb_cfg`), whether this file, a
+  block's or a VIP declares it, and the values that each test gives, for the generated
+  tests too. Values are texts, because JavaScript does not hold a number of 64 bits. The
+  key is absent on a bench without fields, and the others are what they were.
 - Refused when the YAML is read, with what to write instead: an address that does not
   exist, a value that does not fit, a field named like something its class already has, an
   agent or a block called `env` or `test` in a file that has such fields, a value of an

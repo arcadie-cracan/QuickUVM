@@ -303,6 +303,9 @@ In a file that has such fields no agent and no block may be called `env` or `tes
 **Who wins**, from the weakest: the default, the base test's section, the test's
 `knobs:`, the test's own `config_additional`, a test derived from it, the command line.
 
+`quick-uvm resolve` prints every address of the bench (`configuration`), with its type, its
+default, the object that holds it and the value that each test gives it.
+
 **The command line.** `+knob.<address>=<value>`, the number decimal or after `0x`:
 
 ```

@@ -96,7 +96,7 @@ quick-uvm generate --config my_dut.yaml --output tb/
 | `quick-uvm generate` | Generate (or regenerate) all files. Fail-closed; `--allow-drop` / `--no-backup` to override |
 | `quick-uvm init` | Scaffold a starter YAML config |
 | `quick-uvm list` | List files that would be generated (dry-run table) |
-| `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`) |
+| `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`); with `knobs:`, every field, its address and what each test gives it |
 | `quick-uvm manifest` | Print a JSON map of each configuration element to the files it generates |
 | `quick-uvm describe` | `manifest`, `resolve` and `status` in one JSON answer, for a tool that asks all three after every change: one start instead of three |
 | `quick-uvm add-test` | Write a new test at the end of `tests:` (comments and layout stay) and regenerate the files that list the tests |

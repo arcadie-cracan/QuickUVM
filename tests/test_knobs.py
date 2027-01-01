@@ -1207,3 +1207,356 @@ def test_the_commands_know_the_new_files(tmp_path):
     assert run("status", "-o", str(out)).exit_code == 0
     (out / "duo_plusargs.svh").unlink()
     assert "duo_plusargs.svh" in run("status", "-o", str(out)).output
+
+
+# ---- what `resolve` answers ---------------------------------------------------
+
+
+def _classes(*folders: Path) -> dict[str, str]:
+    """{class: its text}, of what was generated."""
+    return {
+        m[1]: m[0]
+        for folder in folders
+        for path in folder.glob("*.svh")
+        for m in re.finditer(r"(?ms)^class (\w+).*?^endclass", path.read_text())
+    }
+
+
+def _agrees(cfg: ProjectConfig, *folders: Path) -> dict:
+    """`configuration` of the bench in the first of `folders`, asked of the files: its
+    addresses are the reader's, each object is where it says and has each field with that
+    type and default, and its tests give what the generated ones assign."""
+    said = cfg.resolved()["configuration"]
+    dut, classes = cfg.dut.name, _classes(*folders)
+    fields = {f["address"]: (c, f) for c in said["containers"] for f in c["fields"]}
+    assert list(fields) == [f"{c['name']}.{f['name']}" for c, f in fields.values()]
+    reader = classes[f"{dut}_plusargs"]
+    for asked in (r'\bgiven\("([^"]+)", text', r'\bline\("([^"]+)",'):
+        assert re.findall(asked, reader) == list(fields)
+
+    def literal(field: dict, value: str, scope: str = "") -> str:
+        if "enum" in field:
+            assert value in field["enum"]
+            return f"{scope}{value}"
+        return f"{field['width']}'d{value}" if "width" in field else value
+
+    for container in said["containers"]:
+        for thing in container["objects"]:
+            start, *steps = thing["path"].split(".")
+            assert start == "env_cfg"
+            at = f"{dut}_env_cfg"
+            for step in steps:
+                at = re.search(rf"(?m)^  (\w+(?:#\(.*?\))?) {step};", classes[at])[1]
+            # the handle of a parameterized agent may have the defaults: the name alone
+            assert at.partition("#")[0] == thing["class"].partition("#")[0]
+            body = classes[thing["class"].partition("#")[0]]
+            for f in container["fields"]:
+                kind = f"{f['name']}_e" if "enum" in f else f.get("type")
+                if "width" in f:
+                    kind = f"bit [{f['width'] - 1}:0]" if f["width"] > 1 else "bit"
+                default = literal(f, f["default"]).replace(
+                    "-2147483648", "32'sh80000000"
+                )
+                assert f"\n  {kind} {f['name']} = {default};" in body
+                for label, number in f.get("enum", {}).items():
+                    assert re.search(rf"\b{label} = {number}\b", body)
+
+    for test, given in said["tests"].items():
+        lines = []
+        for address, value in given.items():
+            container, f = fields[address]
+            lines += [
+                f"env_cfg{o['path'][7:]}.{f['name']} = "
+                f"{literal(f, value, o['class'] + '::')};"
+                for o in container["objects"]
+            ]
+        body = " ".join(classes[test].split())
+        set_there = re.findall(
+            r"env_cfg\.[\w.]+ = [^;]+;", body.split("// `env_cfg` is")[0]
+        )
+        assert set_there == lines, test
+    return said
+
+
+def _answer(tmp_path, text: str, *more: Path) -> dict:
+    cfg = _load(tmp_path, text)
+    Generator(cfg).generate_all(tmp_path / "gen", backup=False)
+    return _agrees(cfg, tmp_path / "gen", *more)
+
+
+def test_resolve_has_the_fields_and_what_each_test_gives(tmp_path):
+    test = (
+        "{jb.mode: slow, jb.idle_cycles: 0x0A, env.expect_error: yes, test.bursts: 1}"
+    )
+    answer = _answer(
+        tmp_path, _text(test=test).replace("{name: t1,", "{name: t0}, {name: t1,")
+    )
+    assert answer == {
+        "settable": True,
+        "containers": [
+            {
+                "name": "env",
+                "kind": "env",
+                "declared_in": "here",
+                "objects": [{"class": "duo_env_cfg", "path": "env_cfg"}],
+                "fields": [
+                    {
+                        "address": "env.expect_error",
+                        "name": "expect_error",
+                        "width": 1,
+                        "default": "0",
+                    }
+                ],
+            },
+            {
+                "name": "jb",
+                "kind": "agent",
+                "declared_in": "here",
+                "objects": [{"class": "jb_cfg", "path": "env_cfg.jb_cfg"}],
+                "fields": [
+                    {
+                        "address": "jb.idle_cycles",
+                        "name": "idle_cycles",
+                        "width": 8,
+                        "default": "0",
+                        "description": "clocks after a bean",
+                    },
+                    {
+                        "address": "jb.mode",
+                        "name": "mode",
+                        "enum": {"fast": 0, "slow": 1},
+                        "default": "fast",
+                    },
+                    {
+                        "address": "jb.offset",
+                        "name": "offset",
+                        "type": "int",
+                        "default": "-2",
+                    },
+                ],
+            },
+            {
+                "name": "test",
+                "kind": "test",
+                "declared_in": "here",
+                "objects": [{"class": "duo_test_cfg", "path": "env_cfg.test_cfg"}],
+                "fields": [
+                    {
+                        "address": "test.bursts",
+                        "name": "bursts",
+                        "width": 8,
+                        "default": "1",
+                    },
+                    {
+                        "address": "test.mode",
+                        "name": "mode",
+                        "enum": {"a": 0, "b": 1},
+                        "default": "a",
+                    },
+                ],
+            },
+        ],
+        "tests": {
+            "t0": {},
+            # one spelling for each value, and the default when it is written
+            "t1": {
+                "jb.mode": "slow",
+                "jb.idle_cycles": "10",
+                "env.expect_error": "1",
+                "test.bursts": "1",
+            },
+        },
+    }
+
+
+def test_resolve_of_a_bench_without_fields_has_no_configuration(tmp_path):
+    for n, bench in enumerate(("", "knobs: {env: [], test: []}\n")):
+        text = _text(_agent(knobs=""), bench=bench)
+        assert "configuration" not in _load(tmp_path / str(n), text).resolved()
+    # the other keys are those of the same bench without the key
+    with_fields = _load(tmp_path / "a", _text()).resolved()
+    del with_fields["configuration"]
+    assert with_fields == _load(tmp_path / "b", text).resolved()
+
+
+def test_resolve_writes_a_value_that_javascript_reads_as_it_is(tmp_path):
+    """A number over 2**53 changes there, so every value is a text."""
+    knobs = (
+        "    knobs:\n"
+        "      - {name: most, width: 64, default: 18446744073709551615}\n"
+        "      - {name: seed, width: 64, default: 0}\n"
+        "      - {name: least, type: int, default: 0}\n"
+    )
+    test = "{jb.most: 0xFFFFFFFFFFFFFFFE, jb.seed: 9007199254740993, jb.least: -2147483647}"
+    text = _text(_agent(knobs=knobs), bench="", test=test)
+    answer = _answer(tmp_path, text)
+    assert [f["default"] for f in answer["containers"][0]["fields"]] == [
+        "18446744073709551615",
+        "0",
+        "0",
+    ]
+    assert answer["tests"] == {
+        "t1": {
+            "jb.most": "18446744073709551614",
+            "jb.seed": "9007199254740993",
+            "jb.least": "-2147483647",
+        }
+    }
+    path = _write(tmp_path, "top", text)
+    out = CliRunner().invoke(main, ["resolve", "-c", str(path)]).output
+    as_javascript = json.loads(out, parse_int=float)
+    assert as_javascript["configuration"] == answer
+
+
+def test_resolve_names_every_test_a_run_can_name(tmp_path):
+    model = (
+        "register_model: {package: ral_pkg, block: my_block, bus_agent: jb, "
+        "csr_tests: [rw]}\n"
+    )
+    resolved = _load(tmp_path, _text(test="{test.bursts: 2}", rest=model)).resolved()
+    assert resolved["configuration"]["tests"] == {
+        "t1": {"test.bursts": "2"},
+        "reg_test": {},
+        "duo_csr_rw_test": {},
+    }
+    assert list(resolved["configuration"]["tests"]) == [
+        t["name"] for t in resolved["tests"]
+    ]
+    # ... the one that is there when none is written too
+    text = _text().replace("tests: [{name: t1}]\n", "")
+    assert _load(tmp_path, text).resolved()["configuration"]["tests"] == {"test1": {}}
+
+
+def _containers(answer: dict) -> dict[str, tuple]:
+    return {
+        c["name"]: (
+            c["kind"],
+            c["declared_in"],
+            c.get("file"),
+            [(o["class"], o.get("path")) for o in c["objects"]],
+        )
+        for c in answer["containers"]
+    }
+
+
+def test_resolve_of_a_composition(tmp_path):
+    (tmp_path / "blocks").mkdir()
+    _write(tmp_path / "blocks", "jar", _text(name="jar", test="{test.bursts: 3}"))
+    _write(
+        tmp_path / "blocks",
+        "jar2",
+        _text(_agent("ka", ""), bench="", name="jar2"),
+    )
+    blocks = "[{name: src, config: jar.yaml}, {name: snk, config: jar2.yaml}]"
+    lane = _composition(tmp_path, blocks=blocks).replace("name: duo", "name: lane")
+    _write(tmp_path / "blocks", "lane", lane)
+    top = _composition(
+        tmp_path,
+        "{left.src.jb.mode: slow, right.expect_error: 1, host.idle_cycles: 4}",
+        "[{name: left, config: blocks/lane.yaml}, {name: right, config: blocks/lane.yaml}]",
+        head_agents=f"agents:\n{_agent('host')}",
+    )
+    answer = _answer(tmp_path, top)
+    here, lane, jar = (
+        ("here", None),
+        ("block", "blocks/lane.yaml"),
+        ("block", "blocks/jar.yaml"),
+    )
+    expected = {
+        "env": ("env", *here, [("duo_env_cfg", "env_cfg")]),
+        "host": ("agent", *here, [("host_cfg", "env_cfg.host_cfg_h")]),
+    }
+    for side in ("left", "right"):
+        path = f"env_cfg.{side}_cfg"
+        expected |= {
+            side: ("env", *lane, [(f"{side}_lane_env_cfg", path)]),
+            f"{side}.src": ("env", *jar, [(f"{side}_jar_env_cfg", f"{path}.src_cfg")]),
+            f"{side}.src.jb": (
+                "agent",
+                *jar,
+                [(f"{side}_jb_cfg", f"{path}.src_cfg.{side}_jb_cfg")],
+            ),
+        }
+    expected["test"] = ("test", *here, [("duo_test_cfg", "env_cfg.test_cfg")])
+    # not here: `snk`, which has no field, and the blocks' `test`
+    assert _containers(answer) == expected
+    assert answer["tests"] == {
+        "t1": {
+            "left.src.jb.mode": "slow",
+            "right.expect_error": "1",
+            "host.idle_cycles": "4",
+        }
+    }
+    # the block asked by itself has its tests' fields
+    alone = _load(tmp_path, (tmp_path / "blocks" / "jar.yaml").read_text()).resolved()
+    assert alone["configuration"]["tests"] == {"t1": {"test.bursts": "3"}}
+
+
+def test_resolve_has_one_object_for_each_copy(tmp_path):
+    replicas = _agent().replace("    ports:", "    replicas: 3\n    ports:")
+    text = _text(replicas, test="{jb.mode: slow}").replace(
+        "reset: '', combinational: true}", "reset: rst_n}\nreset: {external: true}"
+    )
+    assert _containers(_answer(tmp_path / "a", text))["jb"][3] == [
+        ("jb_cfg", f"env_cfg.jb_{i}_cfg") for i in range(3)
+    ]
+    sizes = "    parameters: [{name: W, default: 8}]\n    instances:\n"
+    sizes += "      - {name: io8}\n      - {name: io16, values: {W: 16}}\n"
+    sizes = _agent().replace("    ports:", f"{sizes}    ports:")
+    sizes = sizes.replace("width: 8}]\n", "width_param: W}]\n")
+    answer = _answer(tmp_path / "b", _text(sizes, test="{jb.mode: slow}"))
+    assert _containers(answer)["jb"][3] == [
+        ("jb_cfg#(8)", "env_cfg.io8_cfg"),
+        ("jb_cfg#(16)", "env_cfg.io16_cfg"),
+    ]
+
+
+def test_resolve_of_a_vip_and_of_its_consumers(tmp_path):
+    agent = _agent().replace(
+        "    ports:", "    parameters: [{name: W, default: 8}]\n    ports:"
+    )
+    vip = f"project: {{name: v, version: 1.0.0}}\nkind: vip\nlayout: packaged\nagents:\n{agent}"
+    cfg = _load(tmp_path, vip)
+    Generator(cfg).generate_all(tmp_path / "vip", backup=False)
+    ships = cfg.resolved()["configuration"]
+    assert (ships["settable"], ships["tests"]) == (False, {})
+    # nothing is made of the class there
+    assert _containers(ships) == {"jb": ("agent", "here", None, [("jb_cfg", None)])}
+
+    use = "  - {name: jb, from_vip: vip/v.qvip}\n"
+    text = _text(use, test="{jb.mode: slow}", head="layout: packaged\n")
+    answer = _answer(tmp_path, text, tmp_path / "vip")
+    assert _containers(answer)["jb"] == (
+        "agent",
+        "vip",
+        None,
+        [("jb_cfg#(8)", "env_cfg.jb_cfg")],
+    )
+    assert answer["containers"][1]["fields"] == ships["containers"][0]["fields"]
+    # a block that takes it from the VIP does not declare it either
+    _write(tmp_path, "one", text.replace("name: duo", "name: one"))
+    _write(tmp_path, "jar2", _text(_agent("ka", ""), bench="", name="jar2"))
+    blocks = "[{name: left, config: one.yaml}, {name: right, config: jar2.yaml}]"
+    top = _composition(tmp_path, "{left.jb.mode: slow}", blocks)
+    shutil.rmtree(tmp_path / "gen")
+    answer = _answer(tmp_path, top, tmp_path / "vip")
+    assert _containers(answer)["left.jb"][1:3] == ("vip", None)
+    assert _containers(answer)["left"][1:3] == ("block", "one.yaml")
+
+
+_EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+@pytest.mark.parametrize(
+    "name, vip",
+    [
+        ("regfile", ""),
+        ("dsoc", ""),
+        ("f2_con", "f2_iovip"),
+        ("f2_selftest", "f2_iovip"),
+    ],
+)
+def test_resolve_agrees_with_the_examples(name, vip):
+    cfg = ProjectConfig.from_yaml(_EXAMPLES / name / f"{name}.yaml")
+    folders = [_EXAMPLES / n / "gen" for n in (name, vip) if n]
+    assert _agrees(cfg, *folders)["settable"]

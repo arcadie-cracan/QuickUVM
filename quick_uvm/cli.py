@@ -592,6 +592,23 @@ def resolve_cmd(config: str, output: str | None) -> None:
     `wired: false`: a scoreboard declared next to `replicas`, a coverage entry on a
     VIP.
 
+    A bench with declared fields (`knobs:`, its own or a block's) has the key
+    `configuration` too; without one the key is absent:
+
+    \b
+      settable    false for `kind: vip`: its consumers give the values
+      containers  the agents and environments that have fields, and `test`:
+        name, kind   the address without the field; env, agent or test
+        declared_in  here, block (`file` is its configuration) or vip
+        objects      `class`, and the `path` that a test reads, one for each copy
+        fields       address, name, `width`, `type` or `enum`, default, description
+      tests       for each test of a run, the values its `knobs:` gives, by address;
+                  any other field has its default
+
+    Every value is a text ("18446744073709551615", "slow"), because a reader of JSON
+    may not hold 64 bits. It is the value configured here: the test's own code and the
+    command line can still change it.
+
     Distinct from `manifest`, which maps files to owning elements: that answers "which
     files", this answers "what topology". Notably `manifest` is byte-identical with and
     without an `analysis:` block, while the wiring it produces is not.

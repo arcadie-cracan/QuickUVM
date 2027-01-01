@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import textwrap
 from collections.abc import Collection
@@ -4275,11 +4276,18 @@ class KnobView:
     def __init__(
         self,
         container: str,
+        kind: Literal["env", "agent", "test"],
         knob: KnobConfig,
         places: list[tuple[str, str]],
+        block: ProjectConfig | None = None,
         from_vip: bool = False,
     ):
         self.knob = knob
+        self.container = container
+        # what the container is: `left.src` may be a block of `left` or an agent of it
+        self.kind = kind
+        # the composed block whose file has the container; None for the bench's own
+        self.block = block
         # its class is compiled from the VIP's folder, and may be newer than this bench
         self.from_vip = from_vip
         # what a test and the command line call it: each file's own names
@@ -5463,14 +5471,18 @@ class ProjectConfig(_SchemaModel):
         def walk(cfg: ProjectConfig, block: str, at: str) -> None:
             def add(
                 who: str,
+                kind: Literal["env", "agent", "test"],
                 knobs: list[KnobConfig],
                 places: list[tuple[str, str]],
                 from_vip: bool = False,
             ) -> None:
-                out.extend(KnobView(who, k, places, from_vip) for k in knobs)
+                whose = cfg if block else None
+                out.extend(
+                    KnobView(who, kind, k, places, whose, from_vip) for k in knobs
+                )
 
             own = (at.rstrip("."), f"{cfg.dut.name}_env_cfg")
-            add(block.rstrip(".") or "env", cfg.knobs.env, [own])
+            add(block.rstrip(".") or "env", "env", cfg.knobs.env, [own])
             for a in cfg.agents:
                 field, cls = f"{at}{a.name}_cfg", f"{a.name}_cfg"
                 places = [(field + "_h" * bool(cfg.subenvs), cls + a.param_args_values)]
@@ -5481,12 +5493,12 @@ class ProjectConfig(_SchemaModel):
                         if v.agent is a
                     ]
                 who = f"{block}{a.original_name or a.name}"
-                add(who, a.knobs, places, a.is_reference)
+                add(who, "agent", a.knobs, places, a.is_reference)
             for sv in cfg.subenv_views:
                 walk(sv.cfg, f"{block}{sv.name}.", f"{at}{sv.cfg_field}.")
             if not block:
                 own = ("test_cfg", f"{cfg.dut.name}_test_cfg")
-                add("test", cfg.knobs.test, [own])
+                add("test", "test", cfg.knobs.test, [own])
 
         walk(self, "", "")
         made: dict[str, str] = {}
@@ -9639,6 +9651,10 @@ class ProjectConfig(_SchemaModel):
         (supplied here). That is the half that makes it reviewable — a resolved config
         without provenance answers "what will I get" but not "what did I write".
 
+        `configuration` has the declared fields (`knobs:`) and what each test gives
+        them. ABSENT when the bench has no field, its own or a block's. Its shape:
+        `_resolved_knobs`.
+
         `guards` lists the runtime warnings this config will arm, so the answer to "will
         it complain, and why" needs no simulation.
 
@@ -9811,8 +9827,105 @@ class ProjectConfig(_SchemaModel):
             # present only on a bench that has instances: every other config's
             # answer stays byte-identical
             **({"instances": instances} if instances else {}),
+            # ... and only on a bench that has declared fields
+            **self._resolved_knobs([str(t["name"]) for t in tests]),
             "guards": guards,
         }
+
+    def _resolved_knobs(self, tests: list[str]) -> dict[str, object]:
+        """`configuration` of `resolved()`: the declared fields of this bench and what
+        `tests`, every one that a run can name, give them. Empty without a field.
+
+        {"configuration": {
+          "settable": true,
+          "containers": [
+            {"name": "left.jb", "kind": "agent", "declared_in": "block",
+             "file": "jar.yaml",
+             "objects": [{"class": "left_jb_cfg",
+                          "path": "env_cfg.left_cfg.left_jb_cfg"}],
+             "fields": [
+               {"address": "left.jb.mode", "name": "mode",
+                "enum": {"fast": 0, "slow": 1}, "default": "fast"}]}],
+          "tests": {"slow_test": {"left.jb.mode": "slow"}, "reg_test": {}}}}
+
+        - `settable`: whether `tests[].knobs` of this file and `+knob.<address>=` of its
+          runs take these addresses. One answer for all. False for `kind: vip`, whose
+          consumers give the values: `tests` is empty there, and no object has a `path`.
+        - `containers`: each has fields; one without is not listed. `name` is the
+          address without the field. `kind` is `env`, `agent` or `test`.
+        - `declared_in`: `here` (this file), `block` (a composed block's, which `file`
+          names, relative to this one) or `vip` (an agent taken from a VIP, also when
+          it is a block that takes it).
+        - `objects`: who has the fields, as a test of this bench writes it
+          (`<path>.<name>`), one for each copy of an agent. An enumeration's value is
+          `<class>::<value>`. (An agent's own driver reads `cfg.<name>`.)
+        - a field's type is the key that the YAML has for it: `width`, `type` or `enum`.
+          `description` is there when it is given.
+        - `tests`: for each, ONLY what its `knobs:` gives; any other address has its
+          default. So the configured value is `tests[t][a] ?? field.default`, and it is
+          the default when the two texts are equal. Not what a run ends with: the
+          test's own section and the command line come after it.
+
+        A value is always a TEXT, the number decimal or the enumeration's name:
+        JavaScript reads the number 18446744073709551615 as another one. Each kind of
+        value has one spelling (`0x0A` and `yes` in the YAML are "10" and "1"), and
+        `+knob.<address>=` takes it."""
+        containers: dict[str, dict[str, object]] = {}
+        fields: dict[str, list[dict[str, object]]] = {}
+        views = {v.address: v for v in self.knob_views}
+        for v in views.values():
+            if v.container not in containers:
+                whose = "vip" if v.from_vip else "block" if v.block else "here"
+                entry: dict[str, object] = {
+                    "name": v.container,
+                    "kind": v.kind,
+                    "declared_in": whose,
+                }
+                if whose == "block" and v.block and v.block.source_path:
+                    entry["file"] = self._beside(v.block.source_path)
+                entry["objects"] = [
+                    {"class": cls, "path": f"env_cfg.{at}".rstrip(".")}
+                    for at, cls in v.places
+                ]
+                if self.is_vip:  # nothing is made of the class here
+                    entry["objects"] = [{"class": v.places[0][1].partition("#")[0]}]
+                entry["fields"] = fields[v.container] = []
+                containers[v.container] = entry
+            k = v.knob
+            field: dict[str, object] = {"address": v.address, "name": k.name}
+            field |= {
+                key: value
+                for key in ("width", "type", "enum")
+                if (value := getattr(k, key)) is not None
+            }
+            field["default"] = str(k.default)
+            if k.description:
+                field["description"] = k.description
+            fields[v.container].append(field)
+        if not containers:
+            return {}
+        given = {t.name: t.knobs for t in self.tests}
+        return {
+            "configuration": {
+                "settable": not self.is_vip,
+                "containers": list(containers.values()),
+                "tests": {
+                    name: {
+                        address: str(views[address].knob.read(value))
+                        for address, value in given.get(name, {}).items()
+                    }
+                    for name in tests
+                },
+            }
+        }
+
+    def _beside(self, file: Path) -> str:
+        """`file` relative to the folder of this configuration, with `/`."""
+        folder = (self.source_path or Path()).resolve().parent
+        try:
+            return Path(os.path.relpath(file.resolve(), folder)).as_posix()
+        except ValueError:  # Windows: on another drive
+            return file.resolve().as_posix()
 
     def _resolved_reset(self) -> dict[str, object] | None:
         """Who drives the DUT's reset — `resolved()`'s answer to the one default
