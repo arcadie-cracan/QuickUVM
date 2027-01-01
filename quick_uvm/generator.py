@@ -9,8 +9,8 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,9 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from . import __version__
 from .config_file import ConfigFileError, read_config_file
 from .merger import (
+    FileStatus,
     MergeError,
+    analyze,
     extract_user_sections,
     fingerprint,
     has_marker_lines,
@@ -488,6 +490,29 @@ _BENDER_FLAT_ONLY = (
     "sim.bender currently supports only `layout: flat` — the "
     "packaged layout's multi-package source graph is a follow-up."
 )
+
+
+@dataclass
+class StatusEntry:
+    """What a regeneration would meet in one file of the output folder: what
+    `quick-uvm status` prints, and `quick-uvm describe` gives as data."""
+
+    file: str
+    state: str  # missing | differs | design | leftover | unreadable
+    found: FileStatus | None = None  # differs: in what
+    sections: list[str] = field(default_factory=list)  # leftover: with the user's code
+    yours: bool = True  # leftover: False where it may be a body QuickUVM wrote
+    error: str = ""  # unreadable: why
+
+    def as_data(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"file": self.file, "state": self.state}
+        if self.found is not None:
+            out["found"] = asdict(self.found)
+        if self.state == "leftover":
+            out |= {"sections": self.sections, "yours": self.yours}
+        if self.error:
+            out["error"] = self.error
+        return out
 
 
 class Generator:
@@ -2171,6 +2196,46 @@ class Generator:
             used = self._in_use(Path(output_dir), here, produced)
             found = [one for one in found if one[0] not in used]
         return found
+
+    def anything_generated(self, output_dir: Path) -> bool:
+        """Is any file of this configuration in `output_dir`?"""
+        out_dir = Path(output_dir)
+        self._output_dir = out_dir  # F2': relative -F path for VIP filelists
+        return any(
+            (out_dir / spec.output).exists() for spec in self.files_to_generate()
+        )
+
+    def status(self, output_dir: Path) -> Iterator[StatusEntry]:
+        """The files of `output_dir` a regeneration would not find as it writes them,
+        in the order it writes them, then the ones an earlier configuration left. A
+        file that needs no word has no entry. Lazy: a caller may stop at the first
+        one it cannot accept."""
+        out_dir = Path(output_dir)
+        self._output_dir = out_dir
+        record = read_sections_record(out_dir)
+        specs = self.files_to_generate()
+        for spec in specs:
+            dest = out_dir / spec.output
+            if not dest.exists():
+                yield StatusEntry(spec.output, "missing")
+                continue
+            if spec.template == "dut.sv.j2" and is_users_design(dest):
+                yield StatusEntry(spec.output, "design")
+                continue
+            try:
+                found = analyze(
+                    dest,
+                    self.render(spec),
+                    None if record is None else record.get(spec.output, {}),
+                )
+            except UnicodeDecodeError as exc:
+                yield StatusEntry(spec.output, "unreadable", error=not_utf8(dest, exc))
+                continue
+            if found is not None and not found.clean:
+                yield StatusEntry(spec.output, "differs", found=found)
+        produced = {spec.output for spec in specs}
+        for name, sections, yours in self.leftover_files(out_dir, produced, record):
+            yield StatusEntry(name, "leftover", sections=sections, yours=yours)
 
     def manifest(self, output_dir: Path | None = None) -> dict:
         """Machine-readable map of config ELEMENT → generated files, for per-item

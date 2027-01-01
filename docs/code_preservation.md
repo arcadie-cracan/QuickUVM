@@ -125,6 +125,7 @@ quick-uvm generate -c cfg.yaml -o tb/            # fail-closed, writes .bak back
 quick-uvm generate -c cfg.yaml -o tb/ --allow-drop   # proceed past orphaned sections
 quick-uvm generate -c cfg.yaml -o tb/ --no-backup    # skip .bak files
 quick-uvm status   -c cfg.yaml -o tb/            # classify every file (see below)
+quick-uvm describe -c cfg.yaml -o tb/            # the same as JSON, for a tool
 ```
 
 `status` reports, per file:
