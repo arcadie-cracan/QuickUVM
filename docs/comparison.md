@@ -153,8 +153,8 @@ consume it yet: a by-reference consumer is packaged, and `replicas` is flat-only
 - **instances**: single-agent bench · no responder · no analysis customization
   (window/OoO/rich coverage) · no `language: c` · no parameterized RAL bus agent ·
   no probes · no multi-clock · flat layout only · not as a composed block.
-- **subenvs**: no register model (top or child) · no regress · no probes ·
-  no replicated/instanced child block ·
+- **subenvs**: no register model (top or child) · no regress · probes in the blocks'
+  files only · no replicated/instanced child block ·
   composition scoreboards are in-order two-stream SV (no window/OoO/DPI).
 - **boundary agents**: no responder shape · no parameters/instances/replicas ·
   top level only.

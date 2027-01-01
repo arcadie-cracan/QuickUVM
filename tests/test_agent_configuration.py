@@ -141,16 +141,27 @@ def test_a_compositions_test_too(tmp_path):
 
 
 @pytest.mark.parametrize("coverage", ["true", "false"])
-def test_probes_of_a_composed_block_are_refused(tmp_path, coverage):
-    """The subsystem top connects no probe interface: covered, the block's monitor
-    had no `<dut>_probe_vif` in the config DB; not covered, nothing said that the
-    signals were not observed."""
+def test_probes_of_a_composed_block_are_connected(tmp_path, coverage):
+    """Up to 1.9.0 the subsystem top connected no probe interface: covered, the block's
+    monitor had no `<dut>_probe_vif` in the config DB; not covered, nothing said that
+    the signals were not observed. Then it was refused, and now it is connected."""
     extra = f"probes: [{{name: st, path: state, width: 2, coverage: {coverage}}}]\n"
-    top = _top(tmp_path, extra)
-    with pytest.raises(ValueError, match=r"subenv 'u_a': block 'a' declares .*'st'"):
-        ProjectConfig.from_yaml(top)
-    # the block's own bench is not refused
-    ProjectConfig.from_yaml(tmp_path / "a.yaml")
+    out = tmp_path / "gen"
+    Generator(ProjectConfig.from_yaml(_top(tmp_path, extra))).generate_all(out)
+    top = (out / "tb_top.sv").read_text()
+    assert "  a_probe_if u_a_probes (.clk(u_a_clk));\n" in top
+    assert "  assign u_a_probes.st = u_a_dut.state;\n" in top
+    assert (
+        "    uvm_config_db#(virtual a_probe_if)::set(\n"
+        '        null, "uvm_test_top.e.u_a.*", "a_probe_vif", u_a_probes);\n'
+    ) in top
+    assert "u_b_probes" not in top  # block `b` has none
+    # the monitor is there, and its package has its class, when something is covered
+    pkg = (out / "a_env_pkg.sv").read_text()
+    covered = coverage == "true"
+    assert ('`include "a_probe_monitor.svh"' in pkg) is covered
+    assert ("a_probe_monitor" in (out / "a_env.svh").read_text()) is covered
+    assert (out / "a_probe_monitor.svh").exists() is covered
 
 
 @pytest.mark.parametrize("coverage", ["true", "false"])

@@ -1030,6 +1030,12 @@ def test_status_says_that_generate_refuses(tmp_path):
         "`generate` REFUSES this, and writes nothing: jb_cfg.svh, section "
         "'config_var_additional', already declares 'idle_cycles'."
     ) in status()
+    run = CliRunner().invoke(main, ["describe", "-c", str(path), "-o", str(out)])
+    said = {
+        e["file"]: e.get("refused") for e in json.loads(run.output)["status"]["files"]
+    }
+    assert said.pop("jb_cfg.svh").startswith("jb_cfg.svh, section 'config_var_add")
+    assert set(said.values()) == {None}  # the other files have nothing to refuse
 
 
 def test_what_a_scope_inside_a_class_declares_is_its_own():

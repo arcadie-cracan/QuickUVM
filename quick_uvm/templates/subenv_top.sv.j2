@@ -126,6 +126,17 @@ module {{ top_name }};
   assign {{ c.dst }} = {{ c.src }};
 {% endfor %}
 {% endif %}
+{% for lv in leaf_views if lv.probes %}
+{% if loop.first %}
+
+  // K2 whitebox probes of the blocks — OBSERVE-only continuous taps, each of the
+  // signals inside ITS block's DUT.
+{% endif %}
+  {{ lv.probe_if }} {{ lv.probe_inst }} ({% for port, net in lv.probe_ports %}.{{ port }}({{ net or clock.name }}){% if not loop.last %}, {% endif %}{% endfor %});
+{% for p in lv.probes %}
+  assign {{ lv.probe_inst }}.{{ p.name }} = {{ lv.pathname }}_dut.{{ p.path }};
+{% endfor %}
+{% endfor %}
 
   initial begin
 {% for agent in boundary_agents %}
@@ -142,6 +153,29 @@ module {{ top_name }};
         {{ lv.pathname }}_{{ agent.interface }}_inst);
 {% endif %}
 {% endfor %}
+{% endfor %}
+{% for lv in leaf_views if lv.probes %}
+{% if loop.first %}
+    // a block's probes, for the components of that block's environment alone
+{% endif %}
+    uvm_config_db#(virtual {{ lv.probe_if }})::set(
+        null, "{{ lv.probe_scope }}", "{{ lv.sv.block }}_probe_vif", {{ lv.probe_inst }});
+{% endfor %}
+{% for lv in leaf_views if lv.sized_probes %}
+{% if loop.first %}
+    // `params:` can change the width of a signal; the width of its probe is a number.
+    // (The signal's is counted in binary digits: $bits takes no signal that is `real`.)
+{% endif %}
+    begin
+      string digits;
+{% for p, bits in lv.sized_probes %}
+      digits = $sformatf("%b", {{ lv.pathname }}_dut.{{ p.path }});
+      if (digits.len() != {{ bits }})
+        `uvm_warning("PROBE_WIDTH", $sformatf(
+            "block '{{ lv.path | join('.') }}', probe '{{ p.name }}': {{ bits }} bits, and the signal has %0d",
+            digits.len()))
+{% endfor %}
+    end
 {% endfor %}
     run_test();
   end

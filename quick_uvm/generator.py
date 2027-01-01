@@ -10,8 +10,8 @@ import os
 import re
 import shutil
 import textwrap
-from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Iterator
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,9 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from . import __version__
 from .config_file import ConfigFileError, read_config_file
 from .merger import (
+    FileStatus,
     MergeError,
+    analyze,
     extract_user_sections,
     fingerprint,
     has_marker_lines,
@@ -514,6 +516,32 @@ _BENDER_FLAT_ONLY = (
     "sim.bender currently supports only `layout: flat` — the "
     "packaged layout's multi-package source graph is a follow-up."
 )
+
+
+@dataclass
+class StatusEntry:
+    """What a regeneration would meet in one file of the output folder: what
+    `quick-uvm status` prints, and `quick-uvm describe` gives as data."""
+
+    file: str
+    state: str  # missing | differs | design | leftover | unreadable
+    found: FileStatus | None = None  # differs: in what
+    sections: list[str] = field(default_factory=list)  # leftover: with the user's code
+    yours: bool = True  # leftover: False where it may be a body QuickUVM wrote
+    error: str = ""  # unreadable: why
+    refused: str = ""  # differs: why `generate` refuses it, and writes nothing
+
+    def as_data(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"file": self.file, "state": self.state}
+        if self.found is not None:
+            out["found"] = asdict(self.found)
+        if self.state == "leftover":
+            out |= {"sections": self.sections, "yours": self.yours}
+        if self.error:
+            out["error"] = self.error
+        if self.refused:
+            out["refused"] = self.refused
+        return out
 
 
 class Generator:
@@ -1656,8 +1684,9 @@ class Generator:
             "leaf_agent_pkgs": cfg.leaf_agent_pkgs,
             "agent_ref_filelists": self._agent_ref_filelists(),
             # what compile.f.j2 and the sim wrappers read (shared with the flat
-            # bench): a subsystem top has no DUT stub, no probe interface and — its
-            # scoreboards being SystemVerilog-only — no C reference model.
+            # bench): a subsystem top has no DUT stub, no probes of its own (its blocks'
+            # come with `leaf_views`) and — its scoreboards being SystemVerilog-only
+            # — no C reference model.
             "sim": cfg.sim,
             "is_subsystem": True,
             "is_selftest": False,
@@ -1936,7 +1965,7 @@ class Generator:
                     )
         return None
 
-    def refused_field(self, spec: FileSpec, path: Path) -> str | None:
+    def _refused_field(self, spec: FileSpec, path: Path) -> str | None:
         """The same of the file as it is on disk, for `status`."""
         text = path.read_text(encoding="utf-8")
         return self._field_twice(path, text, self._declared_in(spec))
@@ -2267,6 +2296,51 @@ class Generator:
             used = self._in_use(Path(output_dir), here, produced)
             found = [one for one in found if one[0] not in used]
         return found
+
+    def anything_generated(self, output_dir: Path) -> bool:
+        """Is any file of this configuration in `output_dir`?"""
+        out_dir = Path(output_dir)
+        self._output_dir = out_dir  # F2': relative -F path for VIP filelists
+        return any(
+            (out_dir / spec.output).exists() for spec in self.files_to_generate()
+        )
+
+    def status(self, output_dir: Path) -> Iterator[StatusEntry]:
+        """The files of `output_dir` a regeneration would not find as it writes them,
+        in the order it writes them, then the ones an earlier configuration left. A
+        file that needs no word has no entry. Lazy: a caller may stop at the first
+        one it cannot accept."""
+        out_dir = Path(output_dir)
+        self._output_dir = out_dir
+        record = read_sections_record(out_dir)
+        specs = self.files_to_generate()
+        for spec in specs:
+            dest = out_dir / spec.output
+            if not dest.exists():
+                yield StatusEntry(spec.output, "missing")
+                continue
+            new = self.render(spec)
+            try:
+                if spec.template == "dut.sv.j2" and is_users_design(dest):
+                    yield StatusEntry(spec.output, "design")
+                    continue
+                found = analyze(
+                    dest, new, None if record is None else record.get(spec.output, {})
+                )
+                broken = found is None or found.marker_errors  # no sections to read
+                refused = "" if broken else self._refused_field(spec, dest) or ""
+            except UnicodeDecodeError as exc:
+                yield StatusEntry(spec.output, "unreadable", error=not_utf8(dest, exc))
+                continue
+            except OSError as exc:  # no permission, or held by another program
+                error = f"{dest} cannot be read: {exc.strerror or exc}"
+                yield StatusEntry(spec.output, "unreadable", error=error)
+                continue
+            if found is not None and not found.clean:
+                yield StatusEntry(spec.output, "differs", found=found, refused=refused)
+        produced = {spec.output for spec in specs}
+        for name, sections, yours in self.leftover_files(out_dir, produced, record):
+            yield StatusEntry(name, "leftover", sections=sections, yours=yours)
 
     def manifest(self, output_dir: Path | None = None) -> dict:
         """Machine-readable map of config ELEMENT → generated files, for per-item
