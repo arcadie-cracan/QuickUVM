@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **The whitebox `probes:` of a block are carried into the bench of a subsystem that
+  composes it.** Such a composition was refused. The subsystem's `tb_top` now has a probe
+  interface for each composed block with probes, `<path>_probes`, on that block's clock
+  and reset (a combinational block: on the clock the top shares), its signals tapped
+  inside that block's DUT instance, and handed only to the components of that block's
+  environment. A block composed twice, or inside a nested subsystem, is observed once per
+  instance: each has its own probe monitor and coverage, and its own `probe_sva` section
+  for assertions, which a regeneration keeps. The probes stay in the block's file; in the
+  subsystem's own file, next to `subenvs:`, they are refused, and the message says where
+  to put them. A probe's `width:` is a number, and `params:` can make the signal wider in
+  one instance: `tb_top` compares the two where a block has parameters, and warns
+  (`PROBE_WIDTH`) at the start of the run. Names that would meet a probe's in the
+  subsystem's bench (a clock or a DUT module named like the probe interface or its
+  instance, an agent whose files have the same names, an enum value named like the
+  monitor's covergroup) are refused, with both owners named. A bench without composed
+  probes is generated as before, byte for byte.
+
 ## 1.13.0 — 2026-12-31
 
 What a bench checks is now what you would expect it to check: the last answer of a

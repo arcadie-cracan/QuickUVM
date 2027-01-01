@@ -1600,8 +1600,9 @@ class Generator:
             "leaf_agent_pkgs": cfg.leaf_agent_pkgs,
             "agent_ref_filelists": self._agent_ref_filelists(),
             # what compile.f.j2 and the sim wrappers read (shared with the flat
-            # bench): a subsystem top has no DUT stub, no probe interface and — its
-            # scoreboards being SystemVerilog-only — no C reference model.
+            # bench): a subsystem top has no DUT stub, no probes of its own (its blocks'
+            # come with `leaf_views`) and — its scoreboards being SystemVerilog-only
+            # — no C reference model.
             "sim": cfg.sim,
             "is_subsystem": True,
             "is_selftest": False,

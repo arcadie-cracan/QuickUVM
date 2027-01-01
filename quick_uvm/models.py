@@ -3230,6 +3230,44 @@ class LeafView:
         r = self.reset
         return r.name if r else self.sv.cfg.dut.reset
 
+    # ---- K2 — the block's whitebox probes, tapped from THIS leaf's DUT. The interface
+    # and the config-DB key are named after the block, prefix included, so no two
+    # leaves have one in common; the instance, after the path.
+
+    @property
+    def probes(self) -> list[ProbeConfig]:
+        return self.sv.cfg.probes
+
+    @property
+    def probe_if(self) -> str:
+        """The block's probe INTERFACE, which its probe monitor has a handle to."""
+        return f"{self.sv.block}_probe_if"
+
+    @property
+    def probe_inst(self) -> str:
+        """The instance in tb_top. (Not `<path>_probe_if`: a block composed under its
+        own name would have an instance named like the interface.)"""
+        return f"{self.pathname}_probes"
+
+    @property
+    def probe_ports(self) -> list[tuple[str, str]]:
+        """(port, net) of the probe interface: the leaf's clock and reset, or only the
+        cadence the top shares (net "") for a combinational leaf, whose reset no net
+        of the top carries."""
+        cfg = self.sv.cfg
+        if not self.clocked:
+            return [(cfg.probe_clock, "")]
+        r = cfg.probe_reset
+        return [(cfg.probe_clock, self.clock_net)] + (
+            [(r.name, self.reset_net)] if r else []
+        )
+
+    @property
+    def probe_scope(self) -> str:
+        """The components the interface is handed to: those of the leaf's own
+        environment, where its probe monitor is."""
+        return f"uvm_test_top.e.{'.'.join(self.path)}.*"
+
 
 # whose the handles are that every generated environment declares (`_composed_handles`)
 _ENV_ITSELF = "the environment itself"
@@ -5252,6 +5290,8 @@ class ProjectConfig(_SchemaModel):
             who = f"block '{'.'.join(lv.path)}'"
             nets.append((f"{lv.pathname}_dut", who))
             nets += [(f"{lv.pathname}_{a.interface}_inst", who) for a in lv.agents]
+            if lv.probes:
+                nets.append((lv.probe_inst, f"the probes of {who}"))
             if lv.clocked:
                 nets += [(lv.clock_net, who), (f"ck_{lv.clock_net}", who)]
                 if lv.reset_net:
@@ -5280,6 +5320,14 @@ class ProjectConfig(_SchemaModel):
                     f"has the name of the DUT module of block "
                     f"'{modules[a.interface]}', and both are elaborated in one bench. "
                     f"Rename the interface."
+                )
+        for leaf in self.leaf_views:
+            if leaf.probes and leaf.probe_if in modules:
+                raise ValueError(
+                    f"the probe interface of block '{'.'.join(leaf.path)}' is "
+                    f"'{leaf.probe_if}', the name of the DUT module of block "
+                    f"'{modules[leaf.probe_if]}', and both are elaborated in one "
+                    f"bench. Give the probed block another prefix with `namespace:`."
                 )
         scopes = [sc for lv in self.composition_levels for sc in lv._class_handles()]
         _refuse_meeting_names([*scopes, (self.top_name, self._top_nets(), [])])
@@ -5463,6 +5511,24 @@ class ProjectConfig(_SchemaModel):
             its = (item.sequence_item, f"the sequence item of {who}")
             out.append((f"{self.dut.name}_predictor", local, [its]))
         return out
+
+    def _probe_scopes(self) -> list[_Scope]:
+        """The probe monitor's class: its covergroup is named after the block, so what
+        `validate_probes` asked of the declared name is asked of a prefixed one here.
+        (A value named like the class itself is legal: nothing below its typedef
+        names the class.)"""
+        covered = [p for p in self.probes if p.coverage]
+        if not covered:
+            return []
+        own = [(f"{self.dut.name}_probe_cg", "the covergroup of the probes")]
+        for p in covered:
+            enums = [p.enum] if p.enum else []
+            enums += [td["labels"] for td in p.struct_typedefs if td["kind"] == "enum"]
+            own += [
+                (n, f"enum value '{n}' of probe '{p.name}'") for e in enums for n in e
+            ]
+            own.append((f"s_{p.name}", f"probe '{p.name}'"))
+        return [(f"{self.dut.name}_probe_monitor", own, [])]
 
     def _environment_uses(self) -> dict[str, str]:
         """The classes of an agent's package that the generated environment package
@@ -5702,7 +5768,7 @@ class ProjectConfig(_SchemaModel):
             (f"{dut}_env", env, types),
             (f"{dut}_env_cfg", cfg, cfg_types),
         ]
-        out += self._scoreboard_scopes()
+        out += self._scoreboard_scopes() + self._probe_scopes()
         # (a composed block has a package per agent, whatever its `layout:`)
         return out + self._agent_scopes() + self._vseq_scopes(composed)
 
@@ -5827,18 +5893,6 @@ class ProjectConfig(_SchemaModel):
                 raise ValueError(
                     f"subenv '{s.name}': a child block with a register_model is not "
                     f"supported in a subsystem yet."
-                )
-            # A leaf's probes are paths into ITS bench's one DUT instance. The
-            # subsystem top makes no probe interface and sets none in the config DB,
-            # while the block's env still creates the probe monitor.
-            if child.probes:
-                names = ", ".join(f"'{p.name}'" for p in child.probes)
-                raise ValueError(
-                    f"subenv '{s.name}': block '{child.dut.name}' declares whitebox "
-                    f"`probes` ({names}), which a composition does not carry yet — "
-                    f"the subsystem top connects no probe interface, so nothing would "
-                    f"observe those signals. Keep the probes in a configuration of "
-                    f"the block's own bench, and compose one without them."
                 )
             if child.subenvs and child.agents:
                 raise ValueError(
@@ -6234,13 +6288,16 @@ class ProjectConfig(_SchemaModel):
     def validate_probes(self) -> ProjectConfig:
         if not self.probes:
             return self
-        # H1 deferred: probe paths are relative to ONE DUT instance; a subsystem bench
-        # has per-leaf DUTs — probe the leaf block's own config instead.
+        # A probe's path starts at ONE DUT instance, and a subsystem bench has one per
+        # leaf: the block's own configuration says which, and its probes are composed
+        # with it.
         if self.subenvs:
             raise ValueError(
-                "whitebox `probes` are not yet supported on a subsystem bench "
-                "(`subenvs`): paths are relative to one DUT instance, but a composed "
-                "bench has per-leaf DUTs. Probe the leaf block's own config instead."
+                "whitebox `probes` have no place in the configuration of a subsystem "
+                "(`subenvs`): a `path` is relative to one DUT instance, and this bench "
+                "has one per composed block. Put them in the configuration of the "
+                "block the signal is in: a subsystem bench takes the probes of its "
+                "blocks along."
             )
         if any(a.instances for a in self.agents):
             raise ValueError(
@@ -7983,6 +8040,10 @@ class ProjectConfig(_SchemaModel):
                     taken[f"{lv.pathname}_{a.interface}_inst"] = (
                         f"an interface of block '{lv.pathname}'"
                     )
+                if lv.probes:
+                    taken[lv.probe_inst] = (
+                        f"the probe interface of block '{lv.pathname}'"
+                    )
                 if lv.clocked:
                     taken[lv.clock_net] = f"the clock of block '{lv.pathname}'"
                     taken[f"ck_{lv.clock_net}"] = (
@@ -8241,8 +8302,9 @@ class ProjectConfig(_SchemaModel):
         members of a `struct:` port are typedefs of the same package.
 
         The probes' covered enums are typedefs of another scope — the probe
-        monitor's CLASS — where the same holds among them (a probe's names may
-        repeat an agent's: the class scope hides the package's).
+        monitor's CLASS, one per probed block of a composition — where the same holds
+        among them (a probe's names may repeat an agent's: the class scope hides the
+        package's).
 
         A rule about the bench that is generated, hence here: a flat block that a
         subsystem composes is generated per agent, and must not be refused for
@@ -8271,20 +8333,29 @@ class ProjectConfig(_SchemaModel):
             scopes = [of_agent(a) for a in self.agents]
         else:
             scopes = [[td for a in self.agents for td in of_agent(a)]]
-        # the probe monitor (a composed block has none: its probes are refused)
-        scopes.append(
-            [
-                (f"probe '{p.name}'", f"{p.name}_e", p.enum, "")
-                for p in self.probes
-                if p.coverage and p.enum
-            ]
-            + [
-                (f"probe '{p.name}'", td["name"], td.get("labels") or {}, "")
-                for p in self.probes
-                if p.coverage
-                for td in p.struct_typedefs
-            ]
-        )
+        # the probe monitor: the bench's own, or one per probed block
+        of_block = [
+            (f"block '{'.'.join(v.path)}', ", v.probes) for v in self.leaf_views
+        ]
+        for whose, probes in of_block or [("", self.probes)]:
+            covered = [p for p in probes if p.coverage]
+            scopes.append(
+                [
+                    (f"{whose}probe '{p.name}'", f"{p.name}_e", p.enum, "")
+                    for p in covered
+                    if p.enum
+                ]
+                + [
+                    (
+                        f"{whose}probe '{p.name}'",
+                        td["name"],
+                        td.get("labels") or {},
+                        "",
+                    )
+                    for p in covered
+                    for td in p.struct_typedefs
+                ]
+            )
         for scope in scopes:
             made = {td[1]: td[0] for td in scope}  # the typedefs are names there too
             for where, td_name, labels, _ in scope:

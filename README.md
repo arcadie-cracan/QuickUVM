@@ -216,6 +216,9 @@ register_model:
 # Optional — K2 whitebox probes: OBSERVE-only taps of INTERNAL DUT signals (never
 # driven). `path` is relative to the DUT instance; a generated probe interface + a
 # passive probe monitor let you assert/cover buried state (FSM, FIFO level, ...).
+# A block that a subsystem composes (`subenvs:`) takes its probes along: each composed
+# instance is observed on its own. They are written here, in the block's file, and not
+# in the subsystem's.
 probes:
   - {name: fifo_lvl,  path: u_core.u_fifo.fill_level, width: 4, coverage: true}
   - {name: fsm_state, path: u_core.state_q, enum: {IDLE: 0, RUN: 1, DONE: 2}, width: 2, coverage: true}

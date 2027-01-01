@@ -8,6 +8,9 @@
 +incdir+.
 -f {{ dut.name }}_test_pkg.f
 clkgen.sv
+{% for lv in leaf_views if lv.probes %}
+{{ lv.probe_if }}.sv
+{% endfor %}
 // Real block DUTs — a subsystem does NOT emit per-block DUT stubs, so list each
 // composed block's RTL here (compiled before {{ top_name }}):
 // pragma quickuvm custom subenv_dut_sources begin
