@@ -809,13 +809,14 @@ def test_a_probes_enum_may_repeat_an_agents_names(tmp_path):
     _load(tmp_path, agents=[_enum_in("a")], probes=[_probe("st", coverage=True)])
 
 
-def test_a_composed_blocks_probes_are_refused_before_their_names(tmp_path):
-    # (their names used to be judged: a monitor of their own, that nothing fed)
+def test_a_composed_blocks_probes_declare_their_values_in_one_class(tmp_path):
     probes = (
         "probes:\n"
         "  - {name: st, path: u.st, width: 2, enum: {IDLE: 0, GO: 1}, coverage: true}\n"
         "  - {name: nx, path: u.nx, width: 2, enum: {IDLE: 0, GO: 1}, coverage: true}\n"
     )
     top = _write_soc(tmp_path, _leaf("producer", "pa") + probes)
-    with pytest.raises(ValueError, match="declares whitebox `probes`"):
+    with pytest.raises(ValueError, match="'IDLE' is declared twice") as exc:
         ProjectConfig.from_yaml(top)
+    for p in ("st", "nx"):
+        assert f"by block 'p1', probe '{p}' (`{p}_e`)" in str(exc.value)

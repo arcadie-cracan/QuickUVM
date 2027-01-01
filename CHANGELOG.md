@@ -9,7 +9,34 @@
   change, and each was a start of Python of its own. The state of the files is data there
   (`missing`, `differs` with what differs, `design`, `leftover`, `unreadable`), not text
   to take apart; a file that cannot be read is one entry, where `status` stops at it. The
-  output of the three commands has not changed, but for the next line.
+  output of the three commands has not changed, but for what is said under Fixed.
+- **The whitebox `probes:` of a block are carried into the bench of a subsystem that
+  composes it.** Such a composition was refused. The subsystem's `tb_top` now has a probe
+  interface for each composed block with probes, `<path>_probes`, on that block's clock
+  and reset (a combinational block: on the clock the top shares), its signals tapped
+  inside that block's DUT instance, and handed only to the components of that block's
+  environment. A block composed twice, or inside a nested subsystem, is observed once per
+  instance: each has its own probe monitor and coverage, and its own `probe_sva` section
+  for assertions, which a regeneration keeps. The probes stay in the block's file; in the
+  subsystem's own file, next to `subenvs:`, they are refused, and the message says where
+  to put them. A probe's `width:` is a number, and `params:` can make the signal wider in
+  one instance: `tb_top` compares the two where a block has parameters, and warns
+  (`PROBE_WIDTH`) at the start of the run (not for a `type:` of a package, whose width
+  is not in the configuration). Names that would meet a probe's in the
+  subsystem's bench (a clock or a DUT module named like the probe interface or its
+  instance, an agent whose files have the same names, an enum value named like the
+  monitor's covergroup) are refused, with both owners named. A bench without composed
+  probes is generated as before, byte for byte.
+
+### Changed
+
+- **A combinational block that lists a `reset:`, or whose DUT drives a clock
+  (`source: dut`), is refused in a composition.** A subsystem bench puts such a block on
+  the clock of the top and gives it nothing else, and it was generated without a word:
+  the block's interfaces had a reset port that nothing drove, and every driver and
+  monitor waited for it. With an active agent the test never ended; with passive ones it
+  passed and had sampled nothing. Remove `reset:` from the block's file: a combinational
+  DUT has none to connect. The block's own bench is generated as before.
 
 ### Fixed
 

@@ -104,6 +104,9 @@ symbolic coverage.**
 
 ## Deferred (follow-ups)
 
-Multi-clock-domain probes; probes under H1 composition (path prefixing with the per-leaf
-`<pathname>_dut`); probes under C3 multi-instantiation; a `bind`-by-type observer for
-repeated sub-blocks. Each is rejected fail-closed today with a message pointing here.
+Multi-clock-domain probes; probes under C3 multi-instantiation; a `bind`-by-type observer
+for repeated sub-blocks. Each is rejected fail-closed today with a message pointing here.
+
+Probes under H1 composition were on this list and are generated now: the paths are
+prefixed with the per-leaf `<pathname>_dut`, and every leaf has a probe interface and a
+config-DB entry of its own, so two instances of one block are never one observation.

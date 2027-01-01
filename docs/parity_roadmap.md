@@ -1105,16 +1105,19 @@ encoding is caught. ✅
 - Fail-closed validation: legal SV identifiers; non-empty path; unique names; no
   collision with agent port / interface / clock / reset nets; `clock` names a declared
   clock (default the sole/first); a single probe clocking domain (multi-domain deferred);
-  probes rejected with `subenvs` (H1 — per-leaf DUTs) and with `instances` (C3 — no single
-  DUT), each with a follow-up note.
+  probes rejected next to `subenvs` (H1 — per-leaf DUTs: they belong in the blocks' files)
+  and with `instances` (C3 — no single DUT), the latter with a follow-up note.
+- A composed block's probes come along into the subsystem bench (after 1.13.0): per leaf a
+  probe interface `<path>_probes` on the leaf's clock and reset, tapped from
+  `<path>_dut`, and handed to the components of that leaf's environment alone.
 - Validated on `examples/wbx/`: a FIFO block whose internal `fill_level` / FSM `state` /
   `real acc` are invisible at the ports — probed, asserted (`probe_sva`), and covered
   (numeric + symbolic). **Xcelium exit 0, 0 warn/err**; and a **mutation proof** — an FSM
   that declares `FULL` one slot early makes the probe SVA `a_full_max` **fire** and fail
   the sim, catching a wrong internal encoding. Byte-identical when absent (the byte-identity
   gate is unmoved); verible-lint-clean.
-- *Deferred:* multi-clock-domain probes (one probe clocking block for now); probes under H1
-  composition (path prefixing) and C3 multi-instantiation; a `bind`-by-type observer for
+- *Deferred:* multi-clock-domain probes (one probe clocking block for now); probes under
+  C3 multi-instantiation; a `bind`-by-type observer for
   "every instance of a repeated sub-block."
 
 ### C5 — RAL-driven CSR test library — DONE  *(surfaced by the OpenTitan comparison)*

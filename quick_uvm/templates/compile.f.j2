@@ -29,6 +29,11 @@ clkgen.sv
 {% if probes %}
 {{ dut.name }}_probe_if.sv
 {% endif %}
+{% if is_subsystem %}
+{% for lv in leaf_views if lv.probes %}
+{{ lv.probe_if }}.sv
+{% endfor %}
+{% endif %}
 {{ top_name }}.sv
 
 // Add extra sources or incdirs below (preserved across regeneration):
