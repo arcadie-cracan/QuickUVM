@@ -3252,8 +3252,8 @@ class LeafView:
     @property
     def probe_ports(self) -> list[tuple[str, str]]:
         """(port, net) of the probe interface: the leaf's clock and reset, or only the
-        cadence the top shares (net "") for a combinational leaf, whose reset no net
-        of the top carries."""
+        cadence the top shares (net "") for a combinational leaf, which has no reset
+        (`_check_combinational_block`)."""
         cfg = self.sv.cfg
         if not self.clocked:
             return [(cfg.probe_clock, "")]
@@ -3267,6 +3267,14 @@ class LeafView:
         """The components the interface is handed to: those of the leaf's own
         environment, where its probe monitor is."""
         return f"uvm_test_top.e.{'.'.join(self.path)}.*"
+
+    @property
+    def sized_probes(self) -> list[tuple[ProbeConfig, int]]:
+        """The probes whose width tb_top compares with their signals', each with its
+        own: those of a block that `params:` can change."""
+        if not self.dut_param_args:
+            return []
+        return [(p, bits) for p in self.probes if (bits := p.known_bits)]
 
 
 # whose the handles are that every generated environment declares (`_composed_handles`)
@@ -3784,6 +3792,17 @@ class ProbeConfig(_SchemaModel):
             return self.type
         w = self._as_port.bit_width
         return f"logic [{w - 1}:0]" if w > 1 else "logic"
+
+    @property
+    def known_bits(self) -> int | None:
+        """The bits of `if_type`, where they can be read from here: not of a `real` (it
+        has none to lose), nor of a `type:` that only its package can size."""
+        if self.real:
+            return None
+        if self.type:
+            size = _builtin_type(self.type)
+            return size.bits if size else None
+        return self._as_port.bit_width
 
     @property
     def sv_type(self) -> str:
@@ -5862,6 +5881,38 @@ class ProjectConfig(_SchemaModel):
         if self.layout == "packaged":
             self._check_imported_names()
 
+    @staticmethod
+    def _check_combinational_block(name: str, child: ProjectConfig) -> None:
+        """A combinational block sits on the top's clock, and that is all it is given:
+        what its own bench makes or connects beside it is refused here, because the
+        composition exits 0 without it.
+
+        - A reset (a `reset:` list; the DUT takes none): the interfaces of the block's
+          agents and probes have a port for it, which nothing drove, and every
+          component behind one waits for it first. A driver never started, so the test
+          never ended; with passive agents only, it ended and passed, and no monitor
+          had sampled anything.
+        - A clock the DUT drives (`source: dut`): the DUT got no clock to make it from,
+          and the agents and probes on it were put on the top's."""
+        block = child.original_dut_name or child.dut.name
+        who = f"subenv '{name}': block '{block}' is combinational and "
+        if child.effective_resets:
+            resets = ", ".join(f"'{r.name}'" for r in child.effective_resets)
+            raise ValueError(
+                f"{who}its `reset:` lists {resets}, which a subsystem bench does not "
+                f"generate: everything that samples or drives the block would wait for "
+                f"it for ever. A combinational DUT has no reset to connect, so remove "
+                f"`reset:` from the block's configuration (and each `reset:` of an "
+                f"agent that names it)."
+            )
+        if child.observed_clocks:
+            clocks = ", ".join(f"'{c.name}'" for c in child.observed_clocks)
+            raise ValueError(
+                f"{who}its DUT drives a clock ({clocks}, `source: dut`), which a "
+                f"subsystem bench does not carry yet: a combinational block runs on "
+                f"the clock of the top alone. Verify it in its own bench."
+            )
+
     def validate_subenv_composition(self) -> None:
         """Cross-child checks run by the loader once child configs are loaded.
         The composed blocks share one output directory + package namespace, so
@@ -5927,6 +5978,8 @@ class ProjectConfig(_SchemaModel):
                         f"subenv '{s.name}': a composed clocked block must have at "
                         f"most one reset (multiple leaf resets not supported yet)."
                     )
+            elif not child.subenvs:
+                self._check_combinational_block(s.name, child)
             if any(a.parameters for a in child.agents) and len(child.agents) > 1:
                 raise ValueError(
                     f"subenv '{s.name}': a parameterized child block must be "

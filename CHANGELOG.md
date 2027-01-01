@@ -13,11 +13,19 @@
   subsystem's own file, next to `subenvs:`, they are refused, and the message says where
   to put them. A probe's `width:` is a number, and `params:` can make the signal wider in
   one instance: `tb_top` compares the two where a block has parameters, and warns
-  (`PROBE_WIDTH`) at the start of the run. Names that would meet a probe's in the
+  (`PROBE_WIDTH`) at the start of the run (not for a `type:` of a package, whose width
+  is not in the configuration). Names that would meet a probe's in the
   subsystem's bench (a clock or a DUT module named like the probe interface or its
   instance, an agent whose files have the same names, an enum value named like the
   monitor's covergroup) are refused, with both owners named. A bench without composed
   probes is generated as before, byte for byte.
+- **A combinational block that lists a `reset:`, or whose DUT drives a clock
+  (`source: dut`), is refused in a composition.** A subsystem bench puts such a block on
+  the clock of the top and gives it nothing else, and it was generated without a word:
+  the block's interfaces had a reset port that nothing drove, and every driver and
+  monitor waited for it. With an active agent the test never ended; with passive ones it
+  passed and had sampled nothing. Remove `reset:` from the block's file: a combinational
+  DUT has none to connect. The block's own bench is generated as before.
 
 ## 1.13.0 — 2026-12-31
 

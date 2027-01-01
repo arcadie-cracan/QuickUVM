@@ -1136,6 +1136,68 @@ def test_no_boundary_reset_over_combinational_blocks(tmp_path):
     assert "interface cmd_if (input clk);" in _read(out, "cmd_if.sv")
 
 
+_LISTED = "reset: [{name: arst_n}]\n"
+_DUT_DRIVEN = "clock: [{name: clk}, {name: sck, source: dut}]\n"
+
+
+def _beside_a_combinational_block(tmp_path, domains, active=True, nested=False):
+    """A composition whose block `p1` is combinational and has `domains` in its file."""
+    text = _leaf("producer", "pa", False, active)
+    clock = "clock: {period: 10, unit: ns}\n"
+    assert clock in text
+    domains = domains if "clock:" in domains else clock + domains
+    path = _write_top(tmp_path, clocked=(False, True))
+    (tmp_path / "producer.yaml").write_text(text.replace(clock, domains))
+    if nested:
+        path.rename(tmp_path / "mid.yaml")
+        path.write_text(
+            "project: {name: o}\nlayout: packaged\n"
+            + _COMB.format(n="o")
+            + "subenvs:\n"
+            "  - {name: m0, config: mid.yaml}\n  - {name: m1, config: mid.yaml}\n"
+            "tests: [{name: o_t}]\n"
+        )
+        mid = (tmp_path / "mid.yaml").read_text()
+        (tmp_path / "mid.yaml").write_text(
+            mid[: mid.index("agents:")] + mid[mid.index("subenvs:") :]
+        )
+    return path
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "nested"])
+@pytest.mark.parametrize("active", [True, False], ids=["active", "passive"])
+@pytest.mark.parametrize(
+    ("domains", "said"),
+    [
+        (_LISTED, r"'producer' is combinational and its `reset:` lists 'arst_n'"),
+        (_DUT_DRIVEN, r"'producer' is combinational and its DUT drives .*'sck'"),
+    ],
+    ids=["reset", "dut-clock"],
+)
+def test_a_combinational_block_has_only_the_clock_of_the_top(
+    tmp_path, domains, said, active, nested
+):
+    """Simulated as they were generated: the interfaces' reset port was unconnected, so
+    an active agent's test never ended, and with a passive agent it passed with no
+    sample; the clock path had no clock to make its own from."""
+    path = _beside_a_combinational_block(tmp_path, domains, active, nested)
+    with pytest.raises(ValueError, match=said):
+        ProjectConfig.from_yaml(path)
+    # alone, the block is what it was: its own tb_top has the net
+    Generator(ProjectConfig.from_yaml(tmp_path / "producer.yaml")).generate_all(
+        tmp_path / "own"
+    )
+
+
+def test_a_combinational_blocks_own_clocks_are_the_tops(tmp_path):
+    """Clocks that a bench generates are only a cadence to such a block."""
+    for domains in ("", "clock: [{name: fast}, {name: slow, period: 40}]\n"):
+        path = _beside_a_combinational_block(tmp_path, domains)
+        out = tmp_path / "gen"
+        Generator(ProjectConfig.from_yaml(path)).generate_all(out, backup=False)
+        assert "pa_if p1_pa_if_inst (clk);" in _read(out, "tb_top.sv")
+
+
 def test_a_boundary_agent_runs_on_its_blocks_clock_and_reset(tmp_path):
     out = _gen(tmp_path, clocked=(True, True), cmd_extra="    block: c1\n")
     top = _read(out, "tb_top.sv")

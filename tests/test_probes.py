@@ -496,10 +496,9 @@ _DRIVEN = "reset: {external: true}\n"
             "clock: {name: core}\n" + _DRIVEN,
             ".core(u0_core), .rst_n(u0_rst_n)",
         ),
-        # combinational: the cadence of the top, and no reset of the block's
+        # combinational: the cadence of the top
         (_COMB, "", ".clk(tick)"),
         (_COMB, "clock: {name: tock}\n", ".tock(tick)"),
-        (_COMB, "reset: [{name: arst_n}]\n", ".clk(tick)"),
     ],
 )
 def test_a_composed_probe_is_on_the_blocks_clock_and_reset(tmp_path, dut, rest, ports):
@@ -524,23 +523,65 @@ def test_the_filelists_compile_a_blocks_probe_interface(tmp_path):
         assert "probe_if.sv" not in pkg.read_text(encoding="utf-8")
 
 
+_PARAMETERIZED = (
+    "  - {name: bg, interface: bg_if, sequence_item: bg_it, parameters: "
+    "[{name: W, default: 8}], ports: {inputs: [{name: d, width_param: W}], "
+    "outputs: [{name: q, width_param: W}]}}\n"
+)
+
+
+def _compared(out):
+    """{(block, probe): (signal, bits)} of the width comparisons in tb_top."""
+    top = (out / "tb_top.sv").read_text(encoding="utf-8")
+    found = re.findall(
+        r'digits = \$sformatf\("%b", (\S+)\);\s+if \(digits\.len\(\) != (\d+)\)\s+'
+        r"`uvm_warning\(\"PROBE_WIDTH\", \$sformatf\(\s+"
+        r"\"block '(\S+)', probe '(\w+)': (\d+) bits",
+        top,
+    )
+    assert len(found) == top.count("PROBE_WIDTH")
+    assert all(bits == said for _, bits, _, _, said in found)
+    return {(b, p): (sig, int(bits)) for sig, bits, b, p, _ in found}
+
+
 def test_the_width_of_a_probe_is_compared_where_params_may_change_it(tmp_path):
-    agent = (
-        "  - {name: bg, interface: bg_if, sequence_item: bg_it, parameters: "
-        "[{name: W, default: 8}], ports: {inputs: [{name: d, width_param: W}], "
-        "outputs: [{name: q, width_param: W}]}}\n"
-    )
-    probes = (
-        "probes: [{name: cnt, path: cnt, width: 8}, {name: acc, path: a, real: true}]\n"
-    )
-    block = _yaml_block("b", probes, agents=agent)
+    probes = "probes: [{name: cnt, path: cnt, width: 8}]\n"
+    block = _yaml_block("b", probes, agents=_PARAMETERIZED)
     subs = ("name: u0, config: b.yaml, params: {W: 16}", _BESIDE[1])
-    top = (_composed(tmp_path, _yaml_top(subs), block) / "tb_top.sv").read_text()
-    assert "if ($bits(u0_dut.cnt) != $bits(u0_probes.cnt))" in top
-    assert top.count("PROBE_WIDTH") == 1  # not of the real one
+    out = _composed(tmp_path, _yaml_top(subs), block)
+    assert _compared(out) == {("u0", "cnt"): ("u0_dut.cnt", 8)}
     (tmp_path / "x").mkdir()
     out = _composed(tmp_path / "x", _yaml_top(_TWICE), _yaml_block("b", _COV))
-    assert "PROBE_WIDTH" not in (out / "tb_top.sv").read_text()
+    assert _compared(out) == {}
+
+
+@pytest.mark.parametrize(
+    ("probe", "bits"),
+    [
+        ("width: 32", 32),  # of a `real` signal too: YAML cannot say what it is
+        ("width: 2, enum: {A: 0, B: 1}", 2),
+        ("packed_dims: [4, 2]", 8),
+        ("struct: [{name: hi, width: 3}, {name: lo, width: 4}]", 7),
+        ("type: 'logic [7:0]'", 8),
+        ("type: int", 32),
+        # no width to lose, or none that can be read from here
+        ("real: true", None),
+        ("type: real", None),
+        ("type: shortreal", None),
+        ("type: 'pk::an_unpacked_array_t'", None),
+    ],
+)
+def test_a_width_is_compared_in_a_form_that_every_signal_takes(tmp_path, probe, bits):
+    """`$bits` of a `real` signal stops the elaboration (Xcelium: *E,DBITNS), and the
+    block's own bench elaborates with such a probe."""
+    block = _yaml_block(
+        "b", f"probes: [{{name: p, path: u_f.a, {probe}}}]\n", agents=_PARAMETERIZED
+    )
+    out = _composed(tmp_path, _yaml_top(_TWICE), block)
+    assert "$bits(" not in (out / "tb_top.sv").read_text(encoding="utf-8")
+    assert _compared(out) == (
+        {(u, "p"): (f"{u}_dut.u_f.a", bits) for u in ("u0", "u1")} if bits else {}
+    )
 
 
 def test_the_code_in_a_composed_probes_sections_is_kept(tmp_path):
