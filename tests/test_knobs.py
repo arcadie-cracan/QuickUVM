@@ -1492,6 +1492,90 @@ def test_resolve_of_a_composition(tmp_path):
     assert alone["configuration"]["tests"] == {"t1": {"test.bursts": "3"}}
 
 
+def _blocks(*files: object) -> str:
+    return f"[{', '.join(f'{{name: b{i}, config: {f}}}' for i, f in enumerate(files))}]"
+
+
+@pytest.mark.parametrize(
+    "links, top, config, says",
+    [
+        ({}, "ws/top.yaml", "blk/jar.yaml", "blk/jar.yaml"),  # no link
+        ({}, "ws/top.yaml", "./blk/../blk/jar.yaml", "blk/jar.yaml"),
+        ({"a/b/top.yaml": "ws/top.yaml"}, "a/b/top.yaml", "blk/jar.yaml", None),
+        ({"ws/lnk": "far/blk"}, "ws/top.yaml", "lnk/jar.yaml", None),
+        ({"ws/lnk.yaml": "ws/blk/jar.yaml"}, "ws/top.yaml", "lnk.yaml", None),
+        ({"a/lnk": "ws"}, "a/lnk/top.yaml", "blk/jar.yaml", None),
+        ({"a/lnk": "ws"}, "a/lnk/top.yaml", "../far/blk/jar.yaml", None),
+        # `..` from a link: not `blk/jar.yaml`, which is another file here
+        ({"ws/lnk": "far/blk"}, "ws/top.yaml", "lnk/../blk/jar.yaml", "../far/blk/jar.yaml"),
+        ({}, "ws/top.yaml", "{root}/far/blk/jar.yaml", "../far/blk/jar.yaml"),
+        # an absolute path, and no relative one that leads there through the link
+        ({"lnk": "x/y/ws"}, "lnk/top.yaml", "{root}/far/blk/jar.yaml", "{root}/far/blk/jar.yaml"),
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("inside", [False, True], ids=["", "from its folder"])
+def test_resolve_names_a_block_by_the_path_it_was_loaded_from(
+    tmp_path, monkeypatch, links, top, config, says, inside
+):
+    # Links were followed: a top that is one named its blocks by a path from the
+    # folder of the real file, which led nowhere from the folder of the link.
+    root = tmp_path.resolve()
+    config, says = (t.format(root=root.as_posix()) for t in (config, says or config))
+    text = _composition(root, blocks=_blocks(config, config))
+    for folder in ("ws", "x/y/ws"):
+        _write(root / folder, "top", text)
+    for folder in ("ws/blk", "far/blk", "a/b/blk"):
+        _write(root / folder, "jar", _text(name="jar"))
+    for link, target in links.items():
+        (root / link).parent.mkdir(parents=True, exist_ok=True)
+        try:
+            (root / link).symlink_to(root / target, (root / target).is_dir())
+        except (OSError, NotImplementedError):
+            pytest.skip("no symbolic links here")
+    path = root / top
+    if inside:
+        monkeypatch.chdir(path.parent)
+        path = Path(path.name)
+    run = CliRunner().invoke(main, ["resolve", "-c", str(path)])
+    assert run.exit_code == 0, run.output
+    answer = json.loads(run.stdout)["configuration"]
+    files = {c["name"]: c["file"] for c in answer["containers"] if "file" in c}
+    if inside and says.startswith(root.as_posix()):
+        # the folder one is in has no link in its name: a relative path leads there
+        says = "../../../far/blk/jar.yaml"
+    assert files == dict.fromkeys(("b0", "b0.jb", "b1", "b1.jb"), says)
+    loaded = ProjectConfig.from_yaml(path).subenv_configs["b0"].source_path
+    assert (path.parent / says).samefile(loaded)
+
+
+def test_resolve_names_a_block_of_a_block_that_is_a_link(tmp_path):
+    lane = _composition(tmp_path, blocks=_blocks("../blk/jar.yaml", "../blk/jar.yaml"))
+    _write(tmp_path / "far/lane", "lane", lane.replace("name: duo", "name: lane"))
+    _write(tmp_path / "far/blk", "jar", _text(name="jar"))
+    top = _composition(tmp_path, blocks=_blocks("lnk/lane.yaml", "lnk/lane.yaml"))
+    path = _write(tmp_path / "ws", "top", top)
+    try:
+        (tmp_path / "ws/lnk").symlink_to(tmp_path / "far/lane", True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symbolic links here")
+    answer = ProjectConfig.from_yaml(path).resolved()["configuration"]
+    files = {c["name"]: c.get("file") for c in answer["containers"]}
+    assert files["b0"] == files["b1"] == "lnk/lane.yaml"
+    assert files["b0.b1"] == files["b1.b0.jb"] == "../far/blk/jar.yaml"
+
+
+def test_a_composition_without_fields_of_its_own_answers_for_its_blocks(tmp_path):
+    def keys(block: str) -> set[str]:
+        top = _composition(tmp_path, blocks=_blocks("b.yaml", "b.yaml"), bench="")
+        _write(tmp_path, "b", block)
+        return set(_load(tmp_path, top).resolved())
+
+    # a block's `test` fields are not in this bench: its tests do not run here
+    only_test = "knobs: {test: [{name: bursts, width: 8, default: 1}]}\n"
+    assert "configuration" not in keys(_text(_agent(knobs=""), bench=only_test))
+    assert "configuration" in keys(_text(bench=only_test))
+
+
 def test_resolve_has_one_object_for_each_copy(tmp_path):
     replicas = _agent().replace("    ports:", "    replicas: 3\n    ports:")
     text = _text(replicas, test="{jb.mode: slow}").replace(

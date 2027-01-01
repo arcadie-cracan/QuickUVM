@@ -592,14 +592,14 @@ def resolve_cmd(config: str, output: str | None) -> None:
     `wired: false`: a scoreboard declared next to `replicas`, a coverage entry on a
     VIP.
 
-    A bench with declared fields (`knobs:`, its own or a block's) has the key
-    `configuration` too; without one the key is absent:
+    A bench with declared fields (`knobs:`; its own, or those of a block's agents
+    and environment) has the key `configuration` too; without one the key is absent:
 
     \b
       settable    false for `kind: vip`: its consumers give the values
       containers  the agents and environments that have fields, and `test`:
         name, kind   the address without the field; env, agent or test
-        declared_in  here, block (`file` is its configuration) or vip
+        declared_in  here, block (`file`: its configuration) or vip
         objects      `class`, and the `path` that a test reads, one for each copy
         fields       address, name, `width`, `type` or `enum`, default, description
       tests       for each test of a run, the values its `knobs:` gives, by address;

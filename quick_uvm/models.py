@@ -9652,8 +9652,8 @@ class ProjectConfig(_SchemaModel):
         without provenance answers "what will I get" but not "what did I write".
 
         `configuration` has the declared fields (`knobs:`) and what each test gives
-        them. ABSENT when the bench has no field, its own or a block's. Its shape:
-        `_resolved_knobs`.
+        them. ABSENT when the bench has no field, of its own or of a block's agents
+        and environment. Its shape: `_resolved_knobs`.
 
         `guards` lists the runtime warnings this config will arm, so the answer to "will
         it complain, and why" needs no simulation.
@@ -9853,9 +9853,10 @@ class ProjectConfig(_SchemaModel):
           consumers give the values: `tests` is empty there, and no object has a `path`.
         - `containers`: each has fields; one without is not listed. `name` is the
           address without the field. `kind` is `env`, `agent` or `test`.
-        - `declared_in`: `here` (this file), `block` (a composed block's, which `file`
-          names, relative to this one) or `vip` (an agent taken from a VIP, also when
-          it is a block that takes it).
+        - `declared_in`: `here` (this file), `block` (a composed block's) or `vip` (an
+          agent taken from a VIP, also when it is a block that takes it).
+        - `file`: the configuration of the block, as a path from the folder of this
+          one, links not followed (`_beside`).
         - `objects`: who has the fields, as a test of this bench writes it
           (`<path>.<name>`), one for each copy of an agent. An enumeration's value is
           `<class>::<value>`. (An agent's own driver reads `cfg.<name>`.)
@@ -9920,12 +9921,22 @@ class ProjectConfig(_SchemaModel):
         }
 
     def _beside(self, file: Path) -> str:
-        """`file` relative to the folder of this configuration, with `/`."""
-        folder = (self.source_path or Path()).resolve().parent
-        try:
-            return Path(os.path.relpath(file.resolve(), folder)).as_posix()
-        except ValueError:  # Windows: on another drive
-            return file.resolve().as_posix()
+        """The block's `file`, relative to the folder of this configuration, with `/`.
+
+        Both as the loader took them, links not followed: the YAML's `blk/jar.yaml`
+        is that also when this file, or `blk`, is a symbolic link. Where `..` comes
+        after a link the text alone leads to another place, so each way is tried on
+        the disk, and a file that none leads to (another drive, on Windows) is given
+        by its absolute path."""
+        folder = (self.source_path or Path()).parent
+        for spelling in (file, file.resolve()):
+            try:
+                path = Path(os.path.relpath(spelling, folder))
+                if (folder / path).samefile(file):
+                    return path.as_posix()
+            except (OSError, ValueError):
+                continue
+        return file.resolve().as_posix()
 
     def _resolved_reset(self) -> dict[str, object] | None:
         """Who drives the DUT's reset — `resolved()`'s answer to the one default
