@@ -38,8 +38,9 @@ dvt_build.log
 # Pragma-merger backups (<file>.bak.<n>, written on regeneration)
 *.bak.*
 
-# Simulator working dirs / logs (keep the xrun.f filelists)
-**/sim/xcelium.d/
+# Simulator working dirs / logs (keep the xrun.f filelists). `xcelium.d` is ignored
+# wherever a run leaves it: two had been committed under examples/hmac.
+**/xcelium.d/
 **/sim/*.log
 **/sim/*.history
 **/sim/*.shm/
@@ -51,7 +52,6 @@ dvt_build.log
 
 # Xcelium artifacts can also land in gen/ (the F2 packaged example compiles the
 # per-package .f filelists from there) — keep the generated .sv/.svh/.f.
-**/gen/xcelium.d/
 **/gen/INCA_libs/
 **/gen/*.log
 **/gen/*.history
