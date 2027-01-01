@@ -6517,49 +6517,21 @@ class ProjectConfig(_SchemaModel):
             uses.append((rm.block, "`register_model.block`"))
             if rm.frontdoor:
                 uses.append((rm.frontdoor, "`register_model.frontdoor`"))
+            # the block's class is in the user's package, which the bench imports
+            made_here = dict(self._bench_classes(self.agents))
+            if rm.block in made_here:
+                raise ValueError(
+                    f"register_model.block '{rm.block}': {made_here[rm.block]} is a "
+                    f"class of that name too, and the bench uses both. Rename one of "
+                    f"them."
+                )
         scopes.append((f"{dut}_base_test", base, uses))
         if not (self.responder_only or self.passive_only):
             scopes += self._test_scopes("e env_cfg factory")
         for t in self.tests:
             _check_test_member(t.name, "e env_cfg factory")
         if self.layout != "packaged":  # one package: an `enum:` label of any port
-            classes = [(t.name, f"test '{t.name}'") for t in self.tests]
-            classes += [
-                (v.name, f"virtual sequence '{v.name}'")
-                for v in self.effective_virtual_sequences
-            ]
-            for ag in self.generated_agents:
-                classes += [(q.name, f"sequence '{q.name}'") for q in ag.sequences]
-                classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
-                default = f"the default sequence of agent '{ag.name}'"
-                classes.append((ag.default_seq_name, default))
-                own = f"a class of agent '{ag.name}'"
-                classes += [(f"{ag.name}_{s}", own) for s in _AGENT_CLASSES]
-                if ag.has_responder_seq:
-                    classes.append((ag.responder_seq_name, own))
-            boards = self.analysis.scoreboards if self.analysis is not None else []
-            sets = [f"{dut}_{iv.name}" for iv in views]
-            if len(boards) > 1:
-                sets = [f"{dut}_{sb.name}" for sb in boards]
-            made = [f"{dut}_{s}" for s in ("env", "env_cfg", "base_test")]
-            made += [f"{dut}_plusargs"] if self.knob_views else []
-            made += [f"{dut}_test_cfg"] if self.knobs.test else []
-            if self.effective_virtual_sequences:
-                made += [f"{dut}_virtual_sequencer", f"{dut}_base_vseq"]
-            for one in sets or [dut]:
-                parts = ("predictor", "comparator", "scoreboard")
-                made += [f"{one}_{s}" for s in parts]
-            if any(p.coverage for p in self.probes):
-                made.append(f"{dut}_probe_monitor")
-            if rm is not None:
-                classes.append((rm.adapter, "`register_model.adapter`"))
-                kinds = [spec["kind"] for spec in rm.csr_test_specs]
-                made += [f"{dut}_csr_{kind}_test" for kind in kinds]
-                made += ["reg_test"] if rm.reg_test else []
-                if rm.coverage:
-                    made += [f"{dut}_reg_{s}" for s in ("cov", "cg", "cb")]
-            classes += [(n, f"the class '{n}' of the environment") for n in made]
-            by_name = dict(classes)
+            by_name = dict(self._bench_classes(self.generated_agents))
             for ag in self.generated_agents:
                 for n, who in _item_declarations(ag):
                     if n in by_name:
@@ -6577,6 +6549,50 @@ class ProjectConfig(_SchemaModel):
         _refuse_hidden_classes([*scopes, (self.top_name, nets, [])])
         if self.layout == "packaged":
             self._check_imported_names()
+
+    def _bench_classes(self, agents: list[AgentConfig]) -> list[tuple[str, str]]:
+        """The classes of an ORDINARY bench, each with whose it is: of its tests, its
+        sequences, its environment and of `agents`. A class added to a template is added
+        here."""
+        dut, rm = self.dut.name, self.register_model
+        classes = [(t.name, f"test '{t.name}'") for t in self.tests]
+        classes += [
+            (v.name, f"virtual sequence '{v.name}'")
+            for v in self.effective_virtual_sequences
+        ]
+        for ag in agents:
+            classes += [(q.name, f"sequence '{q.name}'") for q in ag.sequences]
+            classes.append((ag.sequence_item, f"the sequence item of '{ag.name}'"))
+            default = f"the default sequence of agent '{ag.name}'"
+            classes.append((ag.default_seq_name, default))
+            own = f"a class of agent '{ag.name}'"
+            classes += [(f"{ag.name}_{s}", own) for s in _AGENT_CLASSES]
+            if ag.has_responder_seq:
+                classes.append((ag.responder_seq_name, own))
+        boards = self.analysis.scoreboards if self.analysis is not None else []
+        sets = [f"{dut}_{iv.name}" for iv in self.instance_views]
+        if len(boards) > 1:
+            sets = [f"{dut}_{sb.name}" for sb in boards]
+        made = [f"{dut}_{s}" for s in ("env", "env_cfg", "base_test")]
+        made += [f"{dut}_plusargs"] if self.knob_views else []
+        made += [f"{dut}_test_cfg"] if self.knobs.test else []
+        if self.effective_virtual_sequences:
+            made += [f"{dut}_virtual_sequencer", f"{dut}_base_vseq"]
+        for one in sets or [dut]:
+            parts = ("predictor", "comparator", "scoreboard")
+            made += [f"{one}_{s}" for s in parts]
+        if any(p.coverage for p in self.probes):
+            made.append(f"{dut}_probe_monitor")
+        if rm is not None:
+            classes.append((rm.adapter, "`register_model.adapter`"))
+            if rm.frontdoor:
+                classes.append((rm.frontdoor, "`register_model.frontdoor`"))
+            kinds = [spec["kind"] for spec in rm.csr_test_specs]
+            made += [f"{dut}_csr_{kind}_test" for kind in kinds]
+            made += ["reg_test"] if rm.reg_test else []
+            if rm.coverage:
+                made += [f"{dut}_reg_{s}" for s in ("cov", "cg", "cb")]
+        return classes + [(n, f"the class '{n}' of the environment") for n in made]
 
     @staticmethod
     def _check_combinational_block(name: str, child: ProjectConfig) -> None:

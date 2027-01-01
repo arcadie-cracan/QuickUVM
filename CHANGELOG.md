@@ -94,6 +94,10 @@
 
 - `quick-uvm status` names a generated file that it may not open, or that another program
   holds. It ended in a traceback.
+- **A `register_model.block` with the name of a class that the bench makes is refused**: a
+  test, a sequence, an item, a class of an agent or of the environment (`block: host_cfg`
+  beside an agent `host`). The register block comes from your package, the bench uses both,
+  and it did not compile. The message says whose the other one is.
 
 ## 1.13.0 — 2026-12-31
 
