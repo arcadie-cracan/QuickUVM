@@ -11,4 +11,6 @@ agents:
 analysis:
   coverage: [io]
   scoreboards: [{name: sb, source: io}]
-tests: [{name: rand_test, num_items: 10}]
+tests:
+  - {name: rand_test, num_items: 10}
+  - {name: gap_test, num_items: 10, knobs: {io.gap: random, io.gap_cycles: 6}}   # fields of the VIP

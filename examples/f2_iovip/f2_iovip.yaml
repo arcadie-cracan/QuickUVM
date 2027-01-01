@@ -16,6 +16,12 @@ agents:
     sequence_item: io_seq_item
     seq_item_style: manual
     active: true
+    # The VIP's settings: fields of `io_cfg`, which the driver uses. They travel in the
+    # manifest, so a consumer's test sets them (`io.gap: fixed`, see f2_con) without
+    # declaring anything.
+    knobs:
+      - {name: gap, enum: {none: 0, fixed: 1, random: 2}, default: none, description: "the pause after an item"}
+      - {name: gap_cycles, width: 8, default: 4, description: "its length, or the longest one"}
     ports:
       inputs:  [{name: din,  width: 8}]
       outputs: [{name: dout, width: 8}]

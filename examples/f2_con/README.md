@@ -26,4 +26,6 @@ elaborate — the M1/M2 proof of *reference, not regeneration*
 
 ```
 cd gen && xrun -uvm -access +rwc -f run.f +UVM_TESTNAME=rand_test
+cd gen && xrun -uvm -access +rwc -f run.f +UVM_TESTNAME=gap_test                 # fields of the VIP, set in the YAML
+cd gen && xrun -uvm -access +rwc -f run.f +UVM_TESTNAME=rand_test +knob.io.gap=fixed
 ```

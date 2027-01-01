@@ -78,6 +78,7 @@ def test_the_tests_a_register_model_generates_are_reported_as_inferred():
     cfg = ProjectConfig.from_yaml(example / "regfile.yaml")
     assert cfg.resolved()["tests"] == [
         {"name": "rand_test", "origin": "declared"},
+        {"name": "mix_test", "origin": "declared"},
         {"name": "reg_test", "origin": "inferred"},
         {"name": "regfile_csr_hw_reset_test", "origin": "inferred"},
         {"name": "regfile_csr_bit_bash_test", "origin": "inferred"},

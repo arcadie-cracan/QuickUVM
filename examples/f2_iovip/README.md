@@ -31,6 +31,13 @@ delete gen/io_pkg.sv      -> both consumers die                (they depend on t
 
 If either consumer still built, it had a private copy and the reuse would be an illusion.
 
+## The VIP's settings (`knobs:`)
+
+`gap` (an enumeration) and `gap_cycles` are fields of `io_cfg`, declared in
+`f2_iovip.yaml` and used by the driver. They travel in the manifest: a consumer declares
+nothing, and its tests give values (`io.gap: random` in [`../f2_con`](../f2_con/)), or its
+command line (`+knob.io.gap=fixed`).
+
 ## The manifest
 
 `f2_iovip.qvip` records the VIP's identity so a consumer can wire the agent without seeing its

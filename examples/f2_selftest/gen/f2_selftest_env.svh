@@ -32,6 +32,10 @@ class f2_selftest_env extends uvm_env;
     super.build_phase(phase);
     if (!uvm_config_db#(f2_selftest_env_cfg)::get(this, "", "env_cfg", env_cfg))
       `uvm_fatal("NOCFG", {"No f2_selftest_env_cfg set for: ", get_full_name()})
+    // The fields declared in the YAML: what the command line gives, over what the test
+    // has set, then the values the bench is built with
+    f2_selftest_plusargs::read(env_cfg);
+    f2_selftest_plusargs::show(env_cfg);
     uvm_config_db#(io_cfg)::set(this, "io_agnt", "cfg", env_cfg.io_cfg);
     io_agnt = io_agent::type_id::create("io_agnt", this);
     sb = f2_selftest_scoreboard::type_id::create("sb", this);

@@ -16,6 +16,9 @@ class left_src_env_cfg extends uvm_object;
   // Per-agent configuration handles
   left_sa_cfg left_sa_cfg;
 
+  // Declared in the YAML (`knobs: env:`)
+  bit [7:0] increment = 8'd1;  // what the block adds to din
+
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 

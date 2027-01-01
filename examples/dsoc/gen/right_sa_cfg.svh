@@ -21,6 +21,9 @@ class right_sa_cfg extends uvm_object;
   // Virtual interface handle (set by right_src_base_test from the config DB)
   virtual right_src_if vif;
 
+  // Declared in the YAML (`knobs:` of this agent)
+  bit [7:0] idle_cycles = 8'd0;
+
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 

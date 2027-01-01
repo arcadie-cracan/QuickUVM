@@ -7,8 +7,18 @@ agents:
   - name: sa
     interface: src_if
     sequence_item: src_item
+    # A field of this agent: the driver waits so many clock periods after an item.
+    # Here its address is `sa.idle_cycles`; where the block is composed, the path comes
+    # first (`left.src.sa.idle_cycles`, see dsoc.yaml).
+    knobs:
+      - {name: idle_cycles, width: 8, default: 0}
     ports:
       inputs:  [{name: din,  width: 8}]
       outputs: [{name: dout, width: 8}]
+# A field of the block's environment, used by its predictor. Its address is
+# `env.increment` here and `left.src.increment` in dsoc.
+knobs:
+  env:
+    - {name: increment, width: 8, default: 1, description: "what the block adds to din"}
 tests:
   - {name: src_test, num_items: 30}
