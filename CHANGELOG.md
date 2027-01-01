@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `quick-uvm describe -c cfg.yaml -o tb`: what `manifest` and `resolve` print and what
+  `status` says, in one JSON answer. QuickUVM Architect asks all three after every saved
+  change, and each was a start of Python of its own. The state of the files is data there
+  (`missing`, `differs` with what differs, `design`, `leftover`, `unreadable`), not text
+  to take apart; a file that cannot be read is one entry, where `status` stops at it. The
+  output of the three commands has not changed, but for what is said under Fixed.
 - **The whitebox `probes:` of a block are carried into the bench of a subsystem that
   composes it.** Such a composition was refused. The subsystem's `tb_top` now has a probe
   interface for each composed block with probes, `<path>_probes`, on that block's clock
@@ -19,6 +27,9 @@
   instance, an agent whose files have the same names, an enum value named like the
   monitor's covergroup) are refused, with both owners named. A bench without composed
   probes is generated as before, byte for byte.
+
+### Changed
+
 - **A combinational block that lists a `reset:`, or whose DUT drives a clock
   (`source: dut`), is refused in a composition.** A subsystem bench puts such a block on
   the clock of the top and gives it nothing else, and it was generated without a word:
@@ -26,6 +37,11 @@
   monitor waited for it. With an active agent the test never ended; with passive ones it
   passed and had sampled nothing. Remove `reset:` from the block's file: a combinational
   DUT has none to connect. The block's own bench is generated as before.
+
+### Fixed
+
+- `quick-uvm status` names a generated file that it may not open, or that another program
+  holds. It ended in a traceback.
 
 ## 1.13.0 — 2026-12-31
 
