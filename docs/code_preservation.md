@@ -321,8 +321,15 @@ make run TEST=slow_test PLUSARGS="+knob.cmd.max_hold=5"
 The environment reads it once, in its `build_phase`, and prints what the bench is built
 with: `[KNOB] cmd.max_hold = 5 (default 0, from the command line)`. A value that does not
 fit, and a `+knob.` address the bench does not have, stop the run at time 0 with the legal
-values or the addresses. (The simulators exit with 0 after that, as after any
-`UVM_FATAL`: read the log, as `make run` does.) Given twice, an address takes its first
+values or the addresses. So do the two slips that are easy to make, `+knobs.` (the word of
+the YAML) and `+knob=`, and the message has the line to write:
+
+```
+no field takes +knobs.cmd.max_hold=5 (write +knob.cmd.max_hold=5). The prefix is `+knob.`: ...
+```
+
+(The simulators exit with 0 after that, as after any `UVM_FATAL`: read the log, as
+`make run` does.) Given twice, an address takes its first
 value, the log says how many there were (`from the command line: the first of 2`), and the
 others must fit too. Things to know:
 
@@ -346,8 +353,9 @@ others must fit too. Things to know:
 - With UVM compiled without its C part (`UVM_NO_DPI`), UVM does not see the command line.
   A `+knob.` then stops the run instead of being ignored.
 - A bench with NO field has no reader: there `+knob.x.y=1` is ignored without a word,
-  like any other plusarg that nobody reads. So are `+knobs.cmd.max_hold=5` and `+KNOB.`
-  everywhere. The printed values show what was taken.
+  like any other plusarg that nobody reads. So are, in every bench, plusargs that only
+  look alike, which may be your own: `+KNOB.`, `+knobs_file=…`, `+knobby`. The printed
+  values show what was taken.
 - `test` fields are for the tests, and for the sequences a test hands them to. When this
   bench becomes a block of another one, its tests do not run and the object is not there.
   What a component reads belongs to its agent or to the environment.

@@ -4287,6 +4287,10 @@ class KnobView:
         # (the object that has it, below the top's `env_cfg`, "" for `env_cfg` itself;
         # its class): one, or one for each copy of an agent
         self.places = places
+        # the class of the field (of its first copy), and the name of an object made of
+        # it only to read its defaults from. `knob_views` numbers the objects: named
+        # after its class, the one of `jb_cfg` was called like the class of `new_jb`
+        self.maker = (places[0][1], "")
 
     @property
     def paths(self) -> list[str]:
@@ -4311,13 +4315,6 @@ class KnobView:
     @property
     def _name(self) -> str:
         return ".name()" if self.knob.enum else ""
-
-    @property
-    def maker(self) -> tuple[str, str]:
-        """The class of the field (of its first copy), and the name of an object made of
-        it only to read its defaults from."""
-        cls = self.places[0][1]
-        return cls, f"new_{cls.partition('#')[0]}"
 
     @property
     def unset(self) -> str:
@@ -5492,6 +5489,10 @@ class ProjectConfig(_SchemaModel):
                 add("test", cfg.knobs.test, [own])
 
         walk(self, "", "")
+        made: dict[str, str] = {}
+        for view in out:
+            cls = view.maker[0]
+            view.maker = (cls, made.setdefault(cls, f"unset_{len(made)}"))
         return out
 
     def knob_settings(self, test: TestConfig) -> list[str]:
@@ -5558,9 +5559,14 @@ class ProjectConfig(_SchemaModel):
                     raise ValueError(f"{who}: {got} {e}.") from None
         for run in self.regress.runs if self.regress else []:
             for key, value in run.plusargs.items():
+                who = f"regress.runs '{run.name}'"
+                if key == "knob" and views:  # `+knob=3`: the reader stops the run
+                    raise ValueError(
+                        f"{who}: 'knob' has no address: write 'knob.<address>'. The "
+                        f"fields are: {', '.join(f'knob.{v}' for v in sorted(views))}."
+                    )
                 if not key.startswith("knob."):
                     continue
-                who = f"regress.runs '{run.name}'"
                 knob = self._knob_at(key.removeprefix("knob."), views, who, "knob.")
                 try:
                     if value is None:

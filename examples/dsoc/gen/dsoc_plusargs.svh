@@ -10,7 +10,8 @@
 //   +knob.<address>=<value>      e.g. +knob.left.src.increment=1
 //
 // A number is decimal, or hexadecimal after `0x`; a value of an enumeration is its name. A
-// value that does not fit, or an address this bench does not have, stops the run at time 0.
+// value that does not fit, an address this bench does not have, or `+knobs.` or `+knob=` in
+// the place of `+knob.`, stops the run at time 0.
 // Given twice, the first one counts, and the others must be right too.
 //----------------------------------------------------------------------
 
@@ -46,22 +47,22 @@ class dsoc_plusargs;
   // The values the bench is built with. The environment calls it, once. A default is read
   // from an object that nobody has touched.
   static function void show(dsoc_env_cfg c);
-    left_src_env_cfg new_left_src_env_cfg = new("new_left_src_env_cfg");
-    left_sa_cfg new_left_sa_cfg = new("new_left_sa_cfg");
-    right_src_env_cfg new_right_src_env_cfg = new("new_right_src_env_cfg");
-    right_sa_cfg new_right_sa_cfg = new("new_right_sa_cfg");
+    left_src_env_cfg unset_0 = new("unset_0");
+    left_sa_cfg unset_1 = new("unset_1");
+    right_src_env_cfg unset_2 = new("unset_2");
+    right_sa_cfg unset_3 = new("unset_3");
     line("left.src.increment",
          $sformatf("%0d", c.left_cfg.src_cfg.increment),
-         $sformatf("%0d", new_left_src_env_cfg.increment));
+         $sformatf("%0d", unset_0.increment));
     line("left.src.sa.idle_cycles",
          $sformatf("%0d", c.left_cfg.src_cfg.left_sa_cfg.idle_cycles),
-         $sformatf("%0d", new_left_sa_cfg.idle_cycles));
+         $sformatf("%0d", unset_1.idle_cycles));
     line("right.src.increment",
          $sformatf("%0d", c.right_cfg.src_cfg.increment),
-         $sformatf("%0d", new_right_src_env_cfg.increment));
+         $sformatf("%0d", unset_2.increment));
     line("right.src.sa.idle_cycles",
          $sformatf("%0d", c.right_cfg.src_cfg.right_sa_cfg.idle_cycles),
-         $sformatf("%0d", new_right_sa_cfg.idle_cycles));
+         $sformatf("%0d", unset_3.idle_cycles));
   endfunction
 
   // --------------------------------------------------------------------
@@ -118,24 +119,36 @@ class dsoc_plusargs;
     `uvm_fatal("KNOB", $sformatf("+knob.%s=%s: the value must be %s", address, text, wanted))
   endfunction
 
-  // A mistyped address would leave the default in place, and the run would pass.
+  // A mistyped address, `+knobs.<address>=` or `+knob=` would leave the default in place, and
+  // the run would pass. One message for all of them.
   protected static function void refuse_others();
-    string args[$], addresses;
+    string args[$], addresses, wrong;
     bit any;
     foreach (known[address]) addresses = {addresses, " ", address};
     uvm_cmdline_processor::get_inst().get_plusargs(args);
     foreach (args[i]) begin
+      string meant = args[i];
       int stop = 6;
-      if (args[i].len() < 6 || args[i].substr(0, 5) != "+knob.") continue;
+      if (meant.len() < 6) continue;
+      if (meant.len() > 6 && meant.substr(0, 6) == "+knobs.")
+        meant = {"+knob.", meant.substr(7, meant.len() - 1)};
+      if (meant.substr(0, 5) != "+knob." && meant.substr(0, 5) != "+knob=") continue;
       any = 1;
-      while (stop < args[i].len() && args[i].getc(stop) != "=") stop++;
-      if (stop < args[i].len() && known.exists(args[i].substr(6, stop - 1))) continue;
-      `uvm_fatal("KNOB", {args[i], ": write `+knob.<address>=<value>`, with one of the addresses",
-                          " of this bench:", addresses})
+      while (stop < meant.len() && meant.getc(stop) != "=") stop++;
+      if (meant.getc(5) != "." || stop >= meant.len() || !known.exists(meant.substr(6, stop - 1)))
+        meant = "";
+      if (meant == args[i]) continue;
+      if (meant != "") meant = {" (write ", meant, ")"};
+      if (wrong != "") wrong = {wrong, ", "};
+      wrong = {wrong, args[i], meant};
     end
+    if (wrong != "")
+      `uvm_fatal("KNOB", {"no field takes ", wrong, ". The prefix is `+knob.`: write `+knob.",
+                          "<address>=<value>`, with one of the addresses of this bench:",
+                          addresses})
     // The simulator has one and UVM does not: every value above kept what it had
-    if (!any && $test$plusargs("knob."))
-      `uvm_fatal("KNOB", {"`+knob.` is given, and this UVM cannot read the command line: it was",
+    if (!any && ($test$plusargs("knob.") || $test$plusargs("knobs.") || $test$plusargs("knob=")))
+      `uvm_fatal("KNOB", {"a `+knob` is given, and this UVM cannot read the command line: it was",
                           " compiled with UVM_NO_DPI. Compile it without that define"})
   endfunction
 

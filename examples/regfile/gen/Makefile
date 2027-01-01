@@ -119,9 +119,11 @@ endif
 PLUSARGS  ?=
 # `make run +knob.a.b=3`, without PLUSARGS or its quotes, gives make a variable and the
 # simulator nothing: the runs would pass with the value they had.
-STRAY := $(foreach v,$(filter +knob.% knob.%,$(.VARIABLES)),$(v)=$(value $(v)))
+# (`+knobs.a.b=3` and `+knob=3` are the same mistake: the prefix is `+knob.`)
+STRAY := $(foreach v,$(filter +knob.% knob.% +knobs.% knobs.% +knob,$(.VARIABLES)),$(v)=$(value $(v)))
 ifneq ($(strip $(STRAY)),)
-  $(error write it inside PLUSARGS, in quotes: PLUSARGS="$(patsubst knob.%,+knob.%,$(strip $(STRAY)))")
+  STRAY := $(patsubst knob.%,+knob.%,$(patsubst knobs.%,+knob.%,$(patsubst +knobs.%,+knob.%,$(STRAY))))
+  $(error write it inside PLUSARGS, in quotes: PLUSARGS="$(strip $(patsubst +knob=%,+knob.<address>=%,$(STRAY)))"$(if $(filter +knob=%,$(STRAY)), (the addresses: host.idle_cycles test.bursts test.sweeps)))
 endif
 # a text as ONE word of the shell, whatever quotes it has
 sq = '$(subst ','\'',$(1))'

@@ -32,8 +32,9 @@
   bench with `regress:`): `make run TEST=slow_test PLUSARGS="+knob.jb.idle_cycles=9"`; an
   address outside `PLUSARGS` is refused there. The log says what the bench was built with
   (`[KNOB] jb.idle_cycles = 9 (default 0, from the command line)`). A value that does not
-  fit, or a mistyped address, stops the run at time 0 with the legal values or the list of
-  addresses, so a typing error is not a run that passes with the default.
+  fit, a mistyped address, or `+knobs.` or `+knob=` where `+knob.` was meant, stops the run
+  at time 0 with the legal values, or with what to write and the list of addresses, so a
+  typing error is not a run that passes with the default.
 - **The same in a regression:** `regress: {runs: [{name: pace9, test: slow_test,
   plusargs: {knob.jb.idle_cycles: 9}}]}`. The address and the value are checked when the
   YAML is read.

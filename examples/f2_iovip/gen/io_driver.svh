@@ -47,7 +47,7 @@ class io_driver extends uvm_driver #(io_seq_item);
     // `gap` and `gap_cycles`: what the tests of a consumer say about this VIP
     case (cfg.gap)
       io_cfg::fixed:  repeat (cfg.gap_cycles) @vif.cb1;
-      io_cfg::random: repeat ($urandom_range(cfg.gap_cycles)) @vif.cb1;
+      io_cfg::random: repeat ($urandom_range(32'(cfg.gap_cycles))) @vif.cb1;
       default: ;
     endcase
     // pragma quickuvm custom drive_item_additional end

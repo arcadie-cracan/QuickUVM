@@ -312,9 +312,7 @@ def test_one_declaration_sets_every_copy_of_an_agent(tmp_path):
         "env_cfg.io8_cfg.mode = jb_cfg#(8)::slow;",
         "env_cfg.io16_cfg.mode = jb_cfg#(16)::slow;",
     ]
-    assert (
-        '    jb_cfg#(8) new_jb_cfg = new("new_jb_cfg");\n' in files["duo_plusargs.svh"]
-    )
+    assert '    jb_cfg#(8) unset_1 = new("unset_1");\n' in files["duo_plusargs.svh"]
 
 
 def test_a_parameterized_agent_names_its_class_with_the_values(tmp_path):
@@ -355,7 +353,12 @@ def test_a_vip_carries_its_fields_to_its_consumer(tmp_path):
         # the VIP may be generated again without this bench, with a narrower field
         'duo_plusargs::holds("jb.idle_cycles", env_cfg.jb_cfg.idle_cycles, 8\'d2);',
     ]
-    assert "static function void holds(" in files["duo_plusargs.svh"]
+    # 65 bits with a sign: in 64, -1 of an `int` was the highest `bit [63:0]`, and a field
+    # that had changed its type held the value
+    assert (
+        "static function void holds(string address, bit signed [64:0] got, "
+        "bit signed [64:0] wanted);\n"
+    ) in files["duo_plusargs.svh"]
     assert "jb_cfg.svh" not in files
     assert "jb.offset" in files["duo_plusargs.svh"]
     # the self-test of the VIP is a consumer without a DUT
@@ -393,17 +396,38 @@ def test_the_environment_reads_and_prints(tmp_path):
         '      c.expect_error = number("env.expect_error", text, $bits(c.expect_error), 0);\n',
         '"a": c.test_cfg.mode = duo_test_cfg::a;\n',
         # a default is the class's own, and not a number written here
-        '    duo_env_cfg new_duo_env_cfg = new("new_duo_env_cfg");\n'
-        '    jb_cfg new_jb_cfg = new("new_jb_cfg");\n'
-        '    duo_test_cfg new_duo_test_cfg = new("new_duo_test_cfg");\n    line(',
-        '$sformatf("%s", new_jb_cfg.mode.name()));\n',
-        '$sformatf("%0d", new_jb_cfg.offset));\n',
+        '    duo_env_cfg unset_0 = new("unset_0");\n'
+        '    jb_cfg unset_1 = new("unset_1");\n'
+        '    duo_test_cfg unset_2 = new("unset_2");\n    line(',
+        '$sformatf("%s", unset_1.mode.name()));\n',
+        '$sformatf("%0d", unset_1.offset));\n',
         # a UVM without the command line would leave every default in place
-        'if (!any && $test$plusargs("knob."))\n      `uvm_fatal("KNOB"',
+        'if (!any && ($test$plusargs("knob.") || $test$plusargs("knobs.") || '
+        '$test$plusargs("knob=")))\n      `uvm_fatal("KNOB"',
+        # `+knobs.<address>=` and `+knob=` stop the run like a mistyped address
+        'if (meant.len() > 6 && meant.substr(0, 6) == "+knobs.")\n',
+        'if (meant.substr(0, 5) != "+knob." && meant.substr(0, 5) != "+knob=") continue;\n',
     ):
         assert line in reader, line
     assert "::holds" not in reader and "holds(" not in reader
     assert max(map(len, reader.splitlines())) <= 100
+
+
+@pytest.mark.parametrize("shape", ["agents", "blocks"])
+def test_no_object_of_the_reader_has_the_name_of_a_class(tmp_path, shape):
+    """`show` makes an object of each class to read the defaults from. The one of
+    `jb_cfg` was called `new_jb_cfg`, which beside an agent `new_jb` is a class: the next
+    line of `show` named the object, and the bench did not compile."""
+    text = _text(_agent("new_jb") + _agent("jb") + _agent("jb_new"))
+    if shape == "blocks":
+        blocks = "[{name: new_lane, config: jar.yaml}, {name: lane, config: jar.yaml}]"
+        text = _composition(tmp_path, blocks=blocks)
+    files = _gen(tmp_path, text)
+    classes = set(re.findall(r"^class (\w+)", "\n".join(files.values()), re.M))
+    made = re.findall(r"^    (\w+) (\w+) = new\(", files["duo_plusargs.svh"], re.M)
+    names = [name for _, name in made]
+    assert {cls for cls, _ in made} <= classes and len(made) >= 5
+    assert len(set(names)) == len(names) and not classes & set(names)
 
 
 def test_only_the_tests_fields(tmp_path):
@@ -469,10 +493,17 @@ def test_make_refuses_an_address_outside_plusargs(tmp_path):
         (["+knob.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
         (["knob.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
         (["PLUSARGS=+knob.jb.mode=slow", "+knob.a.b=4"], "+knob.a.b=4"),
+        # the two spellings that the run refuses, with the right one in their place
+        (["+knobs.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
+        (["knobs.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
+        (["+knob=3"], "+knob.<address>=3"),
     ):
         run = make(*args)
         assert run.returncode != 0
         assert f'write it inside PLUSARGS, in quotes: PLUSARGS="{text}"' in run.stderr
+        assert ("(the addresses: env.expect_error jb." in run.stderr) == ("<" in text)
+    for other in ("+knobs_file=a.txt", "+knobby=1", "knob=3", "+KNOB.a.b=1"):
+        assert make(other).returncode == 0, other
     assert make("PLUSARGS=+knob.jb.mode=slow +knob.a.b=4").returncode == 0
     assert make().returncode == 0
     # without a field there is no reader either, and the Makefile is what it was
@@ -499,6 +530,9 @@ def test_make_refuses_an_address_outside_plusargs(tmp_path):
         ("{knob.knob.jb.mod: fast}", "'knob.knob.jb.mod' is no configuration field."),
         ("{knobs.jb.idle_cycles: 9}", "write 'knob.jb.idle_cycles': the key is the"),
         ("{jb.idle_cycles: 9}", "write 'knob.jb.idle_cycles': the key is the plusarg's"),
+        ("{knobs.jb.mode: slow}", "write 'knob.jb.mode': the key is the plusarg's"),
+        ("{knob: 3}", "'knob' has no address: write 'knob.<address>'. The fields are: knob.env."),
+        ("{knob: null}", "'knob' has no address: write 'knob.<address>'. The fields are: knob.env."),
     ],
 )  # fmt: skip
 def test_a_run_with_a_wrong_address_or_value(tmp_path, plusargs, message):
@@ -506,6 +540,19 @@ def test_a_run_with_a_wrong_address_or_value(tmp_path, plusargs, message):
     said = _refused(tmp_path, _text(rest=rest))
     assert message in said
     assert "pace9" in said
+
+
+def test_a_run_may_have_plusargs_of_its_own(tmp_path):
+    """Only `knob`, `knob.` and `knobs.` are refused; a bench without fields has nobody
+    who reads them, and its keys are the user's."""
+    runs = "regress: {{runs: [{{name: r, test: t1, plusargs: {}}}]}}\n"
+    own = runs.format("{knobs_file: a.txt, knobby: 1, my_knob: 2}")
+    makefile = _gen(tmp_path, _text(rest=own))["Makefile"]
+    assert "RUN_ARGS_r := +knobs_file=a.txt +knobby=1 +my_knob=2\n" in makefile
+    own = runs.format("{knob: 3, knobs: 4}")
+    plain = _text(_agent(knobs=""), "", rest=own)
+    makefile = _gen(tmp_path / "b", plain)["Makefile"]
+    assert "RUN_ARGS_r := +knob=3 +knobs=4\n" in makefile
 
 
 # ---- refusals: addresses and values -------------------------------------------
@@ -964,6 +1011,9 @@ _BY_HAND = [
     ("duo_env_cfg.svh", "  my_cfg test_cfg;", "test_cfg"),
     ("duo_env_cfg.svh", "  bit expect_error;", "expect_error"),
     ("duo_test_cfg.svh", "  rand bit [3:0] bursts;", "bursts"),
+    # a `/*` in a string opens no comment, and a `define ends with its line
+    ("jb_cfg.svh", '  string a = "/*";  int mode;  string b = "*/";', "mode"),
+    ("jb_cfg.svh", "  `define W 8\n  int mode;", "mode"),
 ]
 
 
@@ -1001,6 +1051,10 @@ def test_a_field_typed_by_hand_is_refused_at_generate(tmp_path, file, code, name
         "  mode_e other = slow;",
         "  covergroup cg; coverpoint idle_cycles; cross mode, idle_cycles; endgroup",
         "  class inner; int idle_cycles; endclass",
+        "  `define W mode",
+        "  `define PAIR(a) int a; \\\n    int mode;\n  `undef PAIR",
+        "  `ifndef mode\n  `endif",
+        '  string open = "/*";  // int mode; "*/"',
     ],
 )
 def test_the_users_code_may_use_a_field(tmp_path, code):
@@ -1036,6 +1090,8 @@ def test_status_says_that_generate_refuses(tmp_path):
     }
     assert said.pop("jb_cfg.svh").startswith("jb_cfg.svh, section 'config_var_add")
     assert set(said.values()) == {None}  # the other files have nothing to refuse
+    text = CliRunner().invoke(main, ["describe", "--help"]).output
+    assert "refused   why `generate` refuses the file" in text
 
 
 def test_what_a_scope_inside_a_class_declares_is_its_own():
@@ -1054,6 +1110,34 @@ def test_what_a_scope_inside_a_class_declares_is_its_own():
     )
     # one that is cut by an `ifdef` is a second declaration where the macro is defined
     assert declared_members("`ifdef DEBUG\n int k;\n`endif\n") == ["k"]
+
+
+@pytest.mark.parametrize(
+    "code, names",
+    [
+        # a directive takes its line, with what a `\\` at its end adds, in a comment too
+        ("`define W mode\nint a;", "a"),
+        ("`define W int k; \\\n  int m;\nint a;", "a"),
+        ("`define W 1 // one \\\n  int m;\nint a;", "a"),
+        ("`define W int k; \\\r\n  int m;\r\nint a;\r\n", "a"),
+        ('`include "int k;"\n`timescale 1ns / 1ps\nint a;', "a"),
+        # ... but a condition takes one name, and code may stand behind it
+        ("`ifndef mode\nint a;\n`elsif other\nint b;\n`else int c;\n`endif", "a b c"),
+        ("`undef mode\nint a;", "a"),
+        # a macro that is used, with its arguments, however deep
+        ("`M(int k;, f(g(h(1)), (2)), int m;) int a;", "a"),
+        ("`W a;  int b;", "b"),
+        # a comment mark in a string, a quote in a comment, a string over two lines
+        ('string a = "/*"; int b; string c = "*/";', "a b c"),
+        ('string a = "//"; int b;', "a b"),
+        ('/* " */ int a; /* " */ int b; // " \nint c;', "a b c"),
+        ('string a = "\\"; int k;";  int b;', "a b"),
+        ('string a = "one \\\n int k;"; int b;', "a b"),
+        ("// /*\nint a; // */\nint b;", "a b"),
+    ],
+)
+def test_a_directive_a_comment_and_a_string_declare_nothing(code, names):
+    assert sorted(declared_members(code)) == names.split()
 
 
 def test_what_a_piece_of_a_class_declares():

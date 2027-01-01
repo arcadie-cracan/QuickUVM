@@ -38,9 +38,18 @@ _NOT_A_TYPE = {
     "end",
     "new",
 }
-_LINE_COMMENT = re.compile(r"//.*$")
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+# Whichever starts first: a `//` or a `/*` in a string opens no comment, and a quote in
+# a comment opens no string.
+_NOISE = re.compile(
+    r"""(?P<string>"(?:[^"\\\n]|\\(?:.|\n))*")|//[^\n]*|/\*.*?\*/""", re.S
+)
+# The directives that take the whole line. A `\` at its end, in a comment too, makes the
+# next line a part of a `define.
+_DIRECTIVE_LINE = re.compile(
+    r"`(?:define|include|line|pragma|timescale)\b(?:\\\r?\n|[^\n])*"
+)
+# ... and those that take the name after them, with code allowed behind it
+_CONDITION = re.compile(r"`(?:ifn?def|elsif|undef)\s+\w+")
 
 
 def _strip_noise(text: str) -> str:
@@ -49,11 +58,31 @@ def _strip_noise(text: str) -> str:
     A `<type>::` inside a comment or a string is not a type reference — scanning raw
     lines for it produces false positives on code the simulator happily accepts.
     """
-    text = _BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-    out = []
-    for line in text.splitlines():
-        out.append(_LINE_COMMENT.sub("", _STRING.sub('""', line)))
-    return "\n".join(out)
+
+    def blank(m: re.Match[str]) -> str:
+        return '""' * bool(m.group("string")) + "\n" * m.group(0).count("\n")
+
+    return _NOISE.sub(blank, text)
+
+
+def _without_directives(text: str) -> str:
+    """`text` without its comments, its strings, its compiler directives and the macros
+    it uses (each with its arguments)."""
+    out, at = [], 0
+    for m in re.finditer(f"{_NOISE.pattern}|{_DIRECTIVE_LINE.pattern}", text, re.S):
+        out.append(text[at : m.start()])
+        out.append('""' if m.group("string") else " ")
+        at = m.end()
+    text = _CONDITION.sub(" ", "".join([*out, text[at:]]))
+    out, at = [], 0
+    for m in re.finditer(r"`\w+\s*", text):
+        if m.start() < at:
+            continue  # in the arguments of the one before
+        out += [text[at : m.start()], " "]
+        at = m.end()
+        if text[at : at + 1] == "(":
+            at = max(_close_paren(text, at), at)
+    return "".join([*out, text[at:]])
 
 
 # A function, a task or a constraint of a class: the name, and where its body ends.
@@ -115,9 +144,7 @@ def declared_members(text: str) -> list[str]:
     class has inside. Read without a parser: a declaration made by a macro is not seen,
     and one between `ifdef` and `endif` is, whether the macro is defined or not."""
     names: list[str] = []
-    text = re.sub(
-        r"`\w+(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))?", " ", _strip_noise(text)
-    )
+    text = _without_directives(text)
 
     def last_word(part: str) -> None:
         m = _LAST_WORD.search(part)

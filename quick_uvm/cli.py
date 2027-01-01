@@ -651,6 +651,8 @@ def describe_cmd(config: str, output: str | None) -> None:
                              in `sections` (`yours`: false when it may be
                              QuickUVM's)
                   unreadable `error` says why
+        refused   why `generate` refuses the file, and writes nothing: a field of
+                  `knobs:` is typed by hand in the class too (`differs` only)
         found     user_modified, orphaned, refreshable, stale, emptied: names of
                   sections; marker_errors: messages; structure_changed,
                   wrong_line_ends: true or false
