@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `quick-uvm describe -c cfg.yaml -o tb`: what `manifest` and `resolve` print and what
+  `status` says, in one JSON answer. QuickUVM Architect asks all three after every saved
+  change, and each was a start of Python of its own. The state of the files is data there
+  (`missing`, `differs` with what differs, `design`, `leftover`, `unreadable`), not text
+  to take apart; a file that cannot be read is one entry, where `status` stops at it. The
+  output of the three commands has not changed, but for the next line.
+
+### Fixed
+
+- `quick-uvm status` names a generated file that it may not open, or that another program
+  holds. It ended in a traceback.
+
 ## 1.13.0 — 2026-12-31
 
 What a bench checks is now what you would expect it to check: the last answer of a
