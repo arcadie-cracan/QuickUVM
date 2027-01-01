@@ -11,6 +11,7 @@
 //
 // A number is decimal, or hexadecimal after `0x`; a value of an enumeration is its name. A
 // value that does not fit, or an address this bench does not have, stops the run at time 0.
+// Given twice, the first one counts, and the others must be right too.
 //----------------------------------------------------------------------
 
 class f2_con_plusargs;
@@ -25,32 +26,54 @@ class f2_con_plusargs;
                  "read(env_cfg): env_cfg is made by super.build_phase(); call it after that")
       return;
     end
-    if (given("io.gap", text))
+    while (given("io.gap", text))
       case (text)
         "none": c.io_cfg.gap = io_cfg::none;
         "fixed": c.io_cfg.gap = io_cfg::fixed;
         "random": c.io_cfg.gap = io_cfg::random;
         default: refuse("io.gap", text, "none, fixed or random");
       endcase
-    if (given("io.gap_cycles", text))
-      c.io_cfg.gap_cycles = number("io.gap_cycles", text, 8, 0);
+    while (given("io.gap_cycles", text))
+      c.io_cfg.gap_cycles = number("io.gap_cycles", text, $bits(c.io_cfg.gap_cycles), 0);
     refuse_others();
   endfunction
 
-  // The values the bench is built with. The environment calls it, once.
+  // A field of a VIP is compiled from the VIP's folder, which may be newer than this bench. A
+  // test calls it after the value that the YAML gives to such a field.
+  static function void holds(string address, longint got, longint wanted);
+    if (got != wanted)
+      `uvm_fatal("KNOB", $sformatf("%s does not hold the value of this test: %s", address,
+                 "the VIP's field has changed. Generate this bench again"))
+  endfunction
+
+  // The values the bench is built with. The environment calls it, once. A default is read
+  // from an object that nobody has touched.
   static function void show(f2_con_env_cfg c);
-    line("io.gap", $sformatf("%s", c.io_cfg.gap.name()), "none");
-    line("io.gap_cycles", $sformatf("%0d", c.io_cfg.gap_cycles), "4");
+    io_cfg new_io_cfg = new("new_io_cfg");
+    line("io.gap", $sformatf("%s", c.io_cfg.gap.name()), $sformatf("%s", new_io_cfg.gap.name()));
+    line("io.gap_cycles",
+         $sformatf("%0d", c.io_cfg.gap_cycles),
+         $sformatf("%0d", new_io_cfg.gap_cycles));
   endfunction
 
   // --------------------------------------------------------------------
-  protected static bit known[string];  // address -> was it given
+  protected static int known[string];  // address -> how many times it was given
+  protected static string reading, values[$];  // ... the one being read, what is left of it
 
-  // Is there a `+knob.<address>=`? (Given twice: the first one counts, as for $value$plusargs.)
+  // The values of `+knob.<address>=`, one at each call, from the last to the first, then 0. So
+  // each is judged, and the first one stays (the one that $value$plusargs takes too).
   protected static function bit given(string address, output string text);
     string match = {"+knob.", address, "="};
-    known[address] = uvm_cmdline_processor::get_inst().get_arg_value(match, text) > 0;
-    return known[address];
+    if (reading != address) begin
+      reading = address;
+      known[address] = uvm_cmdline_processor::get_inst().get_arg_values(match, values);
+    end
+    if (values.size() == 0) begin
+      reading = "";
+      return 0;
+    end
+    text = values.pop_back();
+    return 1;
   endfunction
 
   // A whole decimal number, or a hexadecimal one after `0x`, that fits `width` bits. Read
@@ -90,21 +113,28 @@ class f2_con_plusargs;
   // A mistyped address would leave the default in place, and the run would pass.
   protected static function void refuse_others();
     string args[$], addresses;
+    bit any;
     foreach (known[address]) addresses = {addresses, " ", address};
     uvm_cmdline_processor::get_inst().get_plusargs(args);
     foreach (args[i]) begin
       int stop = 6;
       if (args[i].len() < 6 || args[i].substr(0, 5) != "+knob.") continue;
+      any = 1;
       while (stop < args[i].len() && args[i].getc(stop) != "=") stop++;
       if (stop < args[i].len() && known.exists(args[i].substr(6, stop - 1))) continue;
       `uvm_fatal("KNOB", {args[i], ": write `+knob.<address>=<value>`, with one of the addresses",
                           " of this bench:", addresses})
     end
+    // The simulator has one and UVM does not: every value above kept what it had
+    if (!any && $test$plusargs("knob."))
+      `uvm_fatal("KNOB", {"`+knob.` is given, and this UVM cannot read the command line: it was",
+                          " compiled with UVM_NO_DPI. Compile it without that define"})
   endfunction
 
   protected static function void line(string address, string value, string dflt);
     string from = "";  // (not `c ? "a" : ""`: Xcelium pads the shorter text with NULs)
-    if (known[address]) from = ", from the command line";
+    if (known[address] > 0) from = ", from the command line";
+    if (known[address] > 1) from = $sformatf("%s: the first of %0d", from, known[address]);
     `uvm_info("KNOB", $sformatf("%s = %s (default %s%s)", address, value, dflt, from), UVM_LOW)
   endfunction
 

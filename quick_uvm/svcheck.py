@@ -64,7 +64,7 @@ _MEMBER_WITH_BODY = re.compile(
     re.S | re.X,
 )
 _PROTOTYPE = re.compile(
-    r"\b(?:extern|import)\b[^;]*?\b(?:function|task)\b(?P<head>[^;]*);", re.S
+    r"\b(?:extern|import|pure)\b[^;]*?\b(?:function|task)\b(?P<head>[^;]*);", re.S
 )
 _TYPEDEF_ENUM = re.compile(r"\benum\b[^{;]*\{([^}]*)\}")
 _LAST_WORD = re.compile(r"(\w+)\s*$")
@@ -83,11 +83,37 @@ def _without(text: str, opens: str, closes: str) -> str:
     return "".join(out)
 
 
+# A nested class or a covergroup, and where it ends: a scope of its own
+_FORWARD_CLASS = re.compile(r"\btypedef\s+(?:interface\s+)?class\b\s*(\w+)\s*;")
+_SCOPE = re.compile(
+    r"\b(?:(?P<opens>class|covergroup)\b(?:\s+(?:automatic|static)\b)?\s*(?P<name>\w+)?"
+    r"|(?P<closes>endclass|endgroup)\b(?:\s*:\s*\w+)?)"
+)
+
+
+def _without_scopes(text: str, names: list[str]) -> str:
+    """`text` without its nested classes and covergroups, whose own names are added to
+    `names`: what is declared or sampled inside one is no member of the class around."""
+    out, depth, at = [], 0, 0
+    for m in _SCOPE.finditer(text):
+        if m.group("opens"):
+            if not depth:
+                out.append(text[at : m.start()])
+                names += [m.group("name")] if m.group("name") else []
+            depth += 1
+        elif depth:
+            depth -= 1
+            at = m.end()
+            out += [";"] if not depth else []
+    return "".join([*out, text[at:]]) if not depth else text
+
+
 def declared_members(text: str) -> list[str]:
     """The names a piece of a class body declares, as written: variables, the types and
-    the values of enumerations, functions, tasks and constraints. Not the names it only
-    uses, nor a function's own variables. Read without a parser: a declaration made by
-    a macro, or cut by an `ifdef`, is not seen."""
+    the values of enumerations, functions, tasks, constraints, covergroups and nested
+    classes. Not the names it only uses, nor what a function, a covergroup or a nested
+    class has inside. Read without a parser: a declaration made by a macro is not seen,
+    and one between `ifdef` and `endif` is, whether the macro is defined or not."""
     names: list[str] = []
     text = re.sub(
         r"`\w+(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))?", " ", _strip_noise(text)
@@ -102,6 +128,8 @@ def declared_members(text: str) -> list[str]:
         last_word(m.group("head").partition("(")[0])
         return " "
 
+    names += _FORWARD_CLASS.findall(text)
+    text = _without_scopes(_FORWARD_CLASS.sub(" ", text), names)
     text = _PROTOTYPE.sub(prototype, text)
     while m := _MEMBER_WITH_BODY.search(text):
         end = m.end()

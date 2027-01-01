@@ -117,6 +117,12 @@ endif
 # The folder of a run does not carry them: the next run of the same name and seed
 # writes over it. A default of your own goes in the section above.
 PLUSARGS  ?=
+# `make run +knob.a.b=3`, without PLUSARGS or its quotes, gives make a variable and the
+# simulator nothing: the runs would pass with the value they had.
+STRAY := $(foreach v,$(filter +knob.% knob.%,$(.VARIABLES)),$(v)=$(value $(v)))
+ifneq ($(strip $(STRAY)),)
+  $(error write it inside PLUSARGS, in quotes: PLUSARGS="$(patsubst knob.%,+knob.%,$(strip $(STRAY)))")
+endif
 # a text as ONE word of the shell, whatever quotes it has
 sq = '$(subst ','\'',$(1))'
 

@@ -70,10 +70,17 @@ def _make_jinja_env() -> Environment:
     return env
 
 
-def sv_line(pad: str, head: str, tail: str) -> str:
-    """`head` and `tail`, indented by `pad`: on two lines where one is too long."""
-    one = f"{pad}{head} {tail}"
-    return one if len(one) <= 100 else f"{pad}{head}\n{pad}    {tail}"
+def sv_line(pad: str, head: str, tail: str, end: str = "") -> str:
+    """`head`, `tail` and `end`, indented by `pad`: on two lines where one is too long,
+    with `end` on a third where two are."""
+    last = f" {end}" if end else ""
+    one = f"{pad}{head} {tail}{last}"
+    if len(one) <= 100:
+        return one
+    two = f"{pad}    {tail}{last}"
+    if end and len(two) > 100:
+        two = f"{pad}    {tail}\n{pad}        {end}"
+    return f"{pad}{head}\n{two}"
 
 
 def sv_string(text: str, pad: str) -> str:
@@ -1916,17 +1923,23 @@ class Generator:
         return names
 
     @staticmethod
-    def _check_no_field_twice(path: Path, text: str, names: Collection[str]) -> None:
+    def _field_twice(path: Path, text: str, names: Collection[str]) -> str | None:
         """A field declared in the YAML that the class already has, typed by hand in
         its marked section: two declarations of one name do not compile. The user's
-        code is never touched, so the generation is refused."""
+        code is never touched, so the generation is refused, with this message."""
         for section, body in extract_user_sections(text).items() if names else ():
             for name in declared_members(body):
                 if name in names:
-                    raise GenerationError(
+                    return (
                         f"{path.name}, section '{section}', already declares '{name}'. "
                         f"Remove it there, or take the knob out of the YAML."
                     )
+        return None
+
+    def refused_field(self, spec: FileSpec, path: Path) -> str | None:
+        """The same of the file as it is on disk, for `status`."""
+        text = path.read_text(encoding="utf-8")
+        return self._field_twice(path, text, self._declared_in(spec))
 
     def _check_no_old_clock_net(self, path: Path, text: str) -> None:
         """A top whose clock is NAMED has no net `clk` — but a preserved section may
@@ -2060,7 +2073,9 @@ class Generator:
                 (str(output_path), n) for n in result.preserved if fresh.get(n)
             )
 
-        self._check_no_field_twice(output_path, merged, declared)
+        twice = self._field_twice(output_path, merged, declared)
+        if twice is not None:
+            raise GenerationError(twice)
         self._check_no_old_clock_net(output_path, merged)
         self._check_clocks_are_connected(output_path, merged)
         self._check_shared_clock_once(output_path, merged)

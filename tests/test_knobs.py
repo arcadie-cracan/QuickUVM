@@ -9,7 +9,10 @@ it was.
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -152,6 +155,8 @@ def test_a_long_description_and_a_long_enumeration_are_wrapped(tmp_path):
         ("width: 1, default: off", "bit k = 1'd0;"),
         ("width: 8, default: 0x1F", "bit [7:0] k = 8'd31;"),
         ("width: 8, default: '12'", "bit [7:0] k = 8'd12;"),
+        ("width: 8, default: '0x1F'", "bit [7:0] k = 8'd31;"),
+        ("type: int, default: '-0x1F'", "int k = -31;"),
         ("width: 8, default: 255", "bit [7:0] k = 8'd255;"),
         ("type: int, default: 2147483647", "int k = 2147483647;"),
         ("type: int, default: -2147483648", "int k = 32'sh80000000;"),
@@ -287,6 +292,7 @@ def test_one_declaration_sets_every_copy_of_an_agent(tmp_path):
     reader = files["duo_plusargs.svh"]
     # read once, copied
     assert reader.count('number("jb.idle_cycles"') == 1
+    assert '    while (given("jb.idle_cycles", text)) begin\n' in reader
     assert "      c.jb_2_cfg.idle_cycles = c.jb_0_cfg.idle_cycles;\n" in reader
     shown = '$sformatf("%0d %0d %0d",\n'
     shown += "".join(
@@ -306,6 +312,9 @@ def test_one_declaration_sets_every_copy_of_an_agent(tmp_path):
         "env_cfg.io8_cfg.mode = jb_cfg#(8)::slow;",
         "env_cfg.io16_cfg.mode = jb_cfg#(16)::slow;",
     ]
+    assert (
+        '    jb_cfg#(8) new_jb_cfg = new("new_jb_cfg");\n' in files["duo_plusargs.svh"]
+    )
 
 
 def test_a_parameterized_agent_names_its_class_with_the_values(tmp_path):
@@ -343,7 +352,10 @@ def test_a_vip_carries_its_fields_to_its_consumer(tmp_path):
     assert _settings(files["t1.svh"]) == [
         "env_cfg.jb_cfg.mode = jb_cfg::on;",
         "env_cfg.jb_cfg.idle_cycles = 8'd2;",
+        # the VIP may be generated again without this bench, with a narrower field
+        'duo_plusargs::holds("jb.idle_cycles", env_cfg.jb_cfg.idle_cycles, 8\'d2);',
     ]
+    assert "static function void holds(" in files["duo_plusargs.svh"]
     assert "jb_cfg.svh" not in files
     assert "jb.offset" in files["duo_plusargs.svh"]
     # the self-test of the VIP is a consumer without a DUT
@@ -369,19 +381,28 @@ def test_the_environment_reads_and_prints(tmp_path):
     assert got < env.index(read) < env.index(show) < env.index("jb_agnt = jb_agent")
     reader = files["duo_plusargs.svh"]
     for line in (
-        '    if (given("jb.idle_cycles", text))\n'
-        '      c.jb_cfg.idle_cycles = number("jb.idle_cycles", text, 8, 0);\n',
-        '      c.jb_cfg.offset = number("jb.offset", text, 32, 1);\n',
-        '    if (given("jb.mode", text))\n      case (text)\n'
+        # each value that was given is judged, and the width is the compiled class's
+        '    while (given("jb.idle_cycles", text))\n'
+        '      c.jb_cfg.idle_cycles = number("jb.idle_cycles", text, '
+        "$bits(c.jb_cfg.idle_cycles), 0);\n",
+        '      c.jb_cfg.offset = number("jb.offset", text, $bits(c.jb_cfg.offset), 1);\n',
+        '    while (given("jb.mode", text))\n      case (text)\n'
         '        "fast": c.jb_cfg.mode = jb_cfg::fast;\n'
         '        "slow": c.jb_cfg.mode = jb_cfg::slow;\n'
         '        default: refuse("jb.mode", text, "fast or slow");\n      endcase\n',
-        '      c.expect_error = number("env.expect_error", text, 1, 0);\n',
+        '      c.expect_error = number("env.expect_error", text, $bits(c.expect_error), 0);\n',
         '"a": c.test_cfg.mode = duo_test_cfg::a;\n',
-        '    line("jb.mode", $sformatf("%s", c.jb_cfg.mode.name()), "fast");\n',
-        '    line("jb.offset", $sformatf("%0d", c.jb_cfg.offset), "-2");\n',
+        # a default is the class's own, and not a number written here
+        '    duo_env_cfg new_duo_env_cfg = new("new_duo_env_cfg");\n'
+        '    jb_cfg new_jb_cfg = new("new_jb_cfg");\n'
+        '    duo_test_cfg new_duo_test_cfg = new("new_duo_test_cfg");\n    line(',
+        '$sformatf("%s", new_jb_cfg.mode.name()));\n',
+        '$sformatf("%0d", new_jb_cfg.offset));\n',
+        # a UVM without the command line would leave every default in place
+        'if (!any && $test$plusargs("knob."))\n      `uvm_fatal("KNOB"',
     ):
         assert line in reader, line
+    assert "::holds" not in reader and "holds(" not in reader
     assert max(map(len, reader.splitlines())) <= 100
 
 
@@ -414,18 +435,69 @@ def test_the_runs_of_a_regression_take_addresses(tmp_path):
     ) in makefile
 
 
+def test_a_run_takes_what_a_test_takes(tmp_path):
+    """... and its command line has what the generated reader takes."""
+    runs = (
+        "regress:\n  runs:\n    - {name: r, test: t1, plusargs: {knob.env.expect_error: yes, "
+        "knob.jb.idle_cycles: '12', knob.jb.offset: '-0x1F', knob.test.bursts: '-0'}}\n"
+    )
+    makefile = _gen(tmp_path, _text(rest=runs))["Makefile"]
+    assert (
+        "RUN_ARGS_r := +knob.env.expect_error=1 +knob.jb.idle_cycles=12 "
+        "+knob.jb.offset=-0x1F +knob.test.bursts=0\n"
+    ) in makefile
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="needs make")
+def test_make_refuses_an_address_outside_plusargs(tmp_path):
+    """`make run +knob.jb.idle_cycles=3` gives make a variable and the run nothing: it
+    passed with the default."""
+    rest = "regress: {filelist: xrun.f}\n"
+    _gen(tmp_path, _text(rest=rest))
+
+    def make(*args, folder=tmp_path):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MAKE")}
+        return subprocess.run(
+            ["make", "-n", "help", *args],
+            cwd=folder / "gen",
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    for args, text in (
+        (["+knob.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
+        (["knob.jb.idle_cycles=3"], "+knob.jb.idle_cycles=3"),
+        (["PLUSARGS=+knob.jb.mode=slow", "+knob.a.b=4"], "+knob.a.b=4"),
+    ):
+        run = make(*args)
+        assert run.returncode != 0
+        assert f'write it inside PLUSARGS, in quotes: PLUSARGS="{text}"' in run.stderr
+    assert make("PLUSARGS=+knob.jb.mode=slow +knob.a.b=4").returncode == 0
+    assert make().returncode == 0
+    # without a field there is no reader either, and the Makefile is what it was
+    plain = _gen(tmp_path / "b", _text(_agent(knobs=""), "", rest=rest))
+    assert "knob" not in plain["Makefile"].lower().replace("my_knob", "").replace(
+        "+knob=3", ""
+    )
+
+
 @pytest.mark.parametrize(
     "plusargs, message",
     [
-        ("{knob.jb.idel: 9}", "'jb.idel' is no configuration field. The fields are: env."),
+        ("{knob.jb.idel: 9}", "'knob.jb.idel' is no configuration field. The fields are: knob.env."),
         ("{knob.jb.idle_cycles: 300}", "knob.jb.idle_cycles = 300 must be a number from 0"),
         ("{knob.jb.idle_cycles: -1}", "= -1 must be a number from 0 to 255."),
         ("{knob.jb.idle_cycles: '12abc'}", "= 12abc must be a number from 0 to 255."),
-        ("{knob.jb.idle_cycles: yes}", "must be a number from 0 to 255."),
+        ("{knob.jb.idle_cycles: 1.5}", "= 1.5 must be a number from 0 to 255."),
+        ("{knob.jb.idle_cycles: '0X1F'}", "= 0X1F must be a number from 0 to 255."),
+        ("{knob.jb.mode: yes}", "must be fast or slow (YAML reads on, off, yes and no"),
         ("{knob.jb.mode: quick}", "knob.jb.mode = quick must be fast or slow."),
         ("{knob.jb.mode: 1}", "knob.jb.mode = 1 must be fast or slow."),
         ("{knob.jb.mode: null}", "knob.jb.mode has no value: it must be fast or slow."),
-        ("{knob.knob.jb.mode: fast}", "write the address without 'knob.'"),
+        ("{knob.knob.jb.mode: fast}", "write 'knob.jb.mode': 'knob.' goes there once."),
+        ("{knob.knob.jb.mod: fast}", "'knob.knob.jb.mod' is no configuration field."),
+        ("{knobs.jb.idle_cycles: 9}", "write 'knob.jb.idle_cycles': the key is the"),
         ("{jb.idle_cycles: 9}", "write 'knob.jb.idle_cycles': the key is the plusarg's"),
     ],
 )  # fmt: skip
@@ -458,6 +530,7 @@ def test_a_run_with_a_wrong_address_or_value(tmp_path, plusargs, message):
             "{jb.idle_cycles: 300}",
             "test 't1': jb.idle_cycles = 300 must be a number from 0 to 255.",
         ),
+        ("{knob.jb.idel: 3}", "'knob.jb.idel' is no configuration field."),
         ("{jb.idle_cycles: -1}", "jb.idle_cycles = -1 must be a number from 0 to 255."),
         ("{jb.idle_cycles: 1.5}", "jb.idle_cycles = 1.5 must be a number from 0 to 255."),
         ("{jb.idle_cycles: }", "jb.idle_cycles has no value: it must be a number from"),
@@ -541,6 +614,8 @@ def test_a_block_is_asked_by_itself(tmp_path):
         ("name: uvm_x, width: 1, default: 0", "names that begin with `uvm_` are UVM's"),
         ("name: k, enum: {vif: 0}, default: vif", "a value named 'vif'"),
         ("name: k, enum: {k: 0}, default: k", "the name of the knob itself"),
+        ("name: k, width: 8, default: '0x1FF'", "0x1FF must be a number from 0 to 255."),
+        ("name: k, enum: {STOPPED: 0}, default: STOPPED", "UVM has a value of that name"),
     ],
 )  # fmt: skip
 def test_a_wrong_declaration(tmp_path, knob, message):
@@ -663,6 +738,117 @@ def test_the_wrong_shape(tmp_path):
         assert two in _refused(tmp_path, _text(bench=f"knobs: {bench}\n"))
 
 
+@pytest.mark.parametrize(
+    "knobs, entry",
+    [
+        (
+            "{name: idle_cycles, width: 8, default: 0}",
+            "- {name: idle_cycles, width: 8, default: 0}",
+        ),
+        (
+            "{name: mode, enum: {fast: 0, slow: 1}, default: fast}",
+            "- {name: mode, enum: {fast: 0, slow: 1}, default: fast}",
+        ),
+        # the name as the key of the field
+        ("{mode: {width: 8, default: 3}}", "- {name: mode, width: 8, default: 3}"),
+    ],
+)
+def test_a_field_without_its_dash(tmp_path, knobs, entry):
+    for text, key in (
+        (_text(_agent(knobs=f"    knobs: {knobs}\n"), bench=""), "knobs"),
+        (_text(bench=f"knobs: {{env: {knobs}}}\n"), "env"),
+    ):
+        said = _refused(tmp_path, text)
+        assert (
+            f"`{key}:` is a list of fields, each after a dash: write `{entry}`" in said
+        )
+        assert "A value for one test" not in said
+    # a field may be CALLED `name`, and this is a value for it
+    said = _refused(tmp_path, _text(_agent(knobs="    knobs: {name: 5}\n"), bench=""))
+    assert "as `jb.name: 5`" in said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "pragma quickuvm custom config_var_additional begin",
+        "pragma quickuvm custom config_var_additional begin " + "word " * 20,
+        "like // pragma quickuvm custom x end",
+    ],
+)
+def test_a_description_that_reads_like_a_marker(tmp_path, said):
+    """It is a comment in the class: the file could not be generated a second time."""
+    knob = f'    knobs: [{{name: k, width: 8, default: 0, description: "{said}"}}]\n'
+    got = _refused(tmp_path, _text(_agent(knobs=knob), bench=""))
+    assert "agent 'jb', knob 'k': `description:` is written as a comment" in got
+    fine = knob.replace(said, "see the docs on pragma quickuvm sections")
+    path = _write(tmp_path / "b", "top", _text(_agent(knobs=fine), bench=""))
+    for _ in range(2):
+        Generator(ProjectConfig.from_yaml(path)).generate_all(tmp_path / "g")
+
+
+_PORT = "{name: jb_i, width: 1, enum: {fast: 0, slow: 1}}"
+
+
+def _with_port(agent, port=_PORT):
+    return agent.replace("{name: jb_i, width: 8}", port)
+
+
+def test_a_value_named_like_a_value_of_a_port_has_its_number(tmp_path):
+    """`cfg.mode == slow` in the driver is the PORT's `slow`: both simulators compared
+    the two numbers, and said nothing that stops a run."""
+    other = _KNOBS.replace("{fast: 0, slow: 1}", "{fast: 1, slow: 0}")
+    same = _with_port(_agent())
+    _gen(tmp_path / "same", _text(same))
+    said = _refused(tmp_path, _text(_with_port(_agent(knobs=other))))
+    assert (
+        "agent 'jb', knob 'mode': its value 'fast' is 1, and 'fast' of port 'jb_i' of "
+        "agent 'jb' is 0. Code that says `mode == fast` without `jb_cfg::` compares"
+    ) in said
+    # the port of another agent: the packages of both are imported in the environment
+    two = _agent("kc", knobs=other) + _with_port(_agent(knobs=""))
+    for head in "layout: flat\n", "layout: packaged\n":
+        assert "agent 'kc', knob 'mode'" in _refused(tmp_path, _text(two, head=head))
+    for half in "env", "test":
+        field = "{name: mode, enum: {slow: 0}, default: slow}"
+        text = _text(same, f"knobs: {{{half}: [{field}]}}\n")
+        assert f"`knobs:`, {half}, 'mode': its value 'slow'" in _refused(tmp_path, text)
+    # a value inside a `struct:` port is in the package too
+    struct = "{name: jb_i, struct: [{name: op, width: 1, enum: {fast: 0, slow: 1}}]}"
+    said = _refused(tmp_path, _text(_with_port(_agent(knobs=other), struct)))
+    assert "'fast' of port 'jb_i'" in said
+
+
+def test_the_fields_of_the_top_and_the_ports_of_a_block(tmp_path):
+    top = _composition(
+        tmp_path, bench="knobs: {test: [{name: m, enum: {slow: 7}, default: slow}]}\n"
+    )
+    _gen(tmp_path, top)
+    _write(tmp_path, "jar", _text(_with_port(_agent()), name="jar"))
+    said = _refused(tmp_path / "b", top.replace("jar.yaml", "../jar.yaml"))
+    assert "`knobs:`, test, 'm': its value 'slow' is 7, and 'slow' of port" in said
+
+
+def test_two_vips_with_one_value_name_get_a_note(tmp_path):
+    """Nobody can rename a value of a VIP from here."""
+    port = _PORT.replace("jb_i", "kc_i")
+    for n, agent in {
+        "v": _agent(knobs=_KNOBS.replace("{fast: 0, slow: 1}", "{fast: 1, slow: 0}")),
+        "w": _agent("kc", "").replace("{name: kc_i, width: 8}", port),
+    }.items():
+        vip = f"project: {{name: {n}}}\nkind: vip\nlayout: packaged\nagents:\n{agent}"
+        Generator(_load(tmp_path, vip)).generate_all(tmp_path / n, backup=False)
+    use = "  - {name: jb, from_vip: v/v.qvip}\n  - {name: kc, from_vip: w/w.qvip}\n"
+    cfg = _load(tmp_path, _text(use, head="layout: packaged\n"))
+    notes = [n for n in cfg.load_notes if "Both come from VIPs" in n]
+    assert len(notes) == 2 and "write `jb_cfg::fast`" in notes[0]
+    mine = "  - {name: jb, from_vip: v/v.qvip}\n" + _agent("kc", "").replace(
+        "{name: kc_i, width: 8}", port
+    )
+    said = _refused(tmp_path, _text(mine, head="layout: packaged\n"))
+    assert "'fast' of port 'kc_i' of agent 'kc' is 0" in said
+
+
 def test_a_vip_has_no_environment_and_no_tests(tmp_path):
     vip = f"project: {{name: v}}\nkind: vip\nlayout: packaged\nagents:\n{_agent()}"
     for half in "env", "test":
@@ -685,6 +871,63 @@ def test_the_new_files_are_in_the_checks_of_names(tmp_path, text, file):
     without = re.sub(r"knobs:\n(  .*\n)+", "", text.replace(_KNOBS, ""))
     assert "knobs" not in without
     _gen(tmp_path, without)
+
+
+_BOARD = "analysis: {scoreboards: [{name: duo_plusargs, source: SRC}]}\n"
+
+
+def test_the_environment_declares_nothing_that_hides_the_reader(tmp_path):
+    """`duo_plusargs::read(env_cfg)` under a handle `duo_plusargs` did not compile."""
+    hides = (
+        "would declare 'duo_plusargs' in the generated duo_env, which hides the class"
+    )
+    board = _BOARD.replace("SRC", "jb")
+    assert f"scoreboard 'duo_plusargs' {hides}" in _refused(tmp_path, _text(rest=board))
+    _gen(tmp_path / "plain", _text(_agent(knobs=""), "", rest=board))
+
+    top = _composition(
+        tmp_path,
+        rest=_BOARD.replace("SRC", "left.jb, monitor: right.jb"),
+    )
+    assert f"cross-block scoreboard 'duo_plusargs' {hides}" in _refused(tmp_path, top)
+    blocks = "[{name: duo_plusargs, config: jar.yaml}, {name: right, config: jar.yaml}]"
+    said = _refused(tmp_path, _composition(tmp_path, blocks=blocks))
+    assert f"block 'duo_plusargs' {hides}" in said
+    # a block's environment has no reader when it is composed
+    top = _composition(tmp_path).replace("right, config: jar", "right, config: two")
+    own = _BOARD.replace("SRC", "ka").replace("duo", "two")
+    _write(tmp_path, "two", _text(_agent("ka"), name="two", rest=own))
+    _gen(tmp_path, top)
+    assert "'two_plusargs'" in _refused(
+        tmp_path / "alone", _text(_agent("ka"), name="two", rest=own)
+    )
+
+
+@pytest.mark.parametrize(
+    "jar",
+    [
+        _text(name="jar", bench="knobs: {env: [{name: LEFT, width: 1, default: 0}]}\n"),
+        _text(
+            _agent(knobs="    knobs: [{name: LEFT, width: 1, default: 0}]\n"),
+            name="jar",
+            bench="",
+        ),
+        _text(
+            name="jar",
+            bench="knobs: {env: [{name: m, enum: {LEFT: 0}, default: LEFT}]}\n",
+        ),
+    ],
+)
+def test_a_field_named_like_a_class_that_a_prefix_makes(tmp_path, jar):
+    """`left_jb_cfg` is no name of the block's own file, and is a class when the block
+    is composed as `left` and `right`."""
+    top = _composition(tmp_path)
+    _write(tmp_path, "jar", jar.replace("LEFT", "left_jb_cfg"))
+    said = _refused(tmp_path, top)
+    assert "block 'left_jar': " in said
+    assert "named 'left_jb_cfg': class left_" in said
+    _write(tmp_path, "jar", jar.replace("LEFT", "left_jb"))
+    _gen(tmp_path, top)
 
 
 # ---- without the key ------------------------------------------------------------
@@ -756,6 +999,8 @@ def test_a_field_typed_by_hand_is_refused_at_generate(tmp_path, file, code, name
         "  constraint c { derived < idle_cycles; }",
         '  function void show(); mode_e m = mode; `uvm_info("X", $sformatf("%0d", idle_cycles), UVM_LOW) endfunction',
         "  mode_e other = slow;",
+        "  covergroup cg; coverpoint idle_cycles; cross mode, idle_cycles; endgroup",
+        "  class inner; int idle_cycles; endclass",
     ],
 )
 def test_the_users_code_may_use_a_field(tmp_path, code):
@@ -766,6 +1011,43 @@ def test_the_users_code_may_use_a_field(tmp_path, code):
     before = (out / "jb_cfg.svh").read_bytes()
     Generator(ProjectConfig.from_yaml(path)).generate_all(out, backup=False)
     assert (out / "jb_cfg.svh").read_bytes() == before
+
+
+def test_status_says_that_generate_refuses(tmp_path):
+    path = _write(tmp_path, "top", _text(_agent(knobs=""), bench=""))
+    out = tmp_path / "gen"
+    Generator(ProjectConfig.from_yaml(path)).generate_all(out, backup=False)
+    _type_in(out / "jb_cfg.svh", "config_var_additional", "  int idle_cycles = 3;")
+
+    def status():
+        run = CliRunner().invoke(main, ["status", "-c", str(path), "-o", str(out)])
+        assert run.exit_code == 0, run.output
+        return " ".join(run.output.split())
+
+    assert "REFUSES" not in status()
+    path.write_text(_text())
+    assert (
+        "`generate` REFUSES this, and writes nothing: jb_cfg.svh, section "
+        "'config_var_additional', already declares 'idle_cycles'."
+    ) in status()
+
+
+def test_what_a_scope_inside_a_class_declares_is_its_own():
+    """A covergroup that samples a field and a class with a member of its name were
+    refused as a second declaration."""
+    code = """
+      covergroup cg @(posedge clk); coverpoint k; a: coverpoint m; cross k, m; endgroup : cg
+      covergroup cs with function sample(bit k); coverpoint k; endgroup
+      static class inner #(int N = 2) extends base; int k; class deep; int k2; endclass
+        function void k3(); endfunction endclass : inner
+      typedef class later;  int mine;  function int after(); return k; endfunction
+      pure virtual function int owed();  bit last;
+    """
+    assert sorted(declared_members(code)) == sorted(
+        "cg cs inner later mine after owed last".split()
+    )
+    # one that is cut by an `ifdef` is a second declaration where the macro is defined
+    assert declared_members("`ifdef DEBUG\n int k;\n`endif\n") == ["k"]
 
 
 def test_what_a_piece_of_a_class_declares():
@@ -806,7 +1088,10 @@ def test_a_second_generation_keeps_the_users_code(tmp_path):
         "env_cfg.jb_cfg.mode = jb_cfg::fast;",
         "env_cfg.jb_cfg.added = 4'd5;",
     ]
-    assert 'number("jb.added", text, 4, 0)' in (out / "duo_plusargs.svh").read_text()
+    assert (
+        'number("jb.added", text, $bits(c.jb_cfg.added), 0)'
+        in (out / "duo_plusargs.svh").read_text()
+    )
 
 
 def test_the_commands_know_the_new_files(tmp_path):

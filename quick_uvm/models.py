@@ -8,6 +8,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any, ClassVar, Literal, NamedTuple
 
+import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -23,6 +24,7 @@ from pydantic import (
 
 from .config_errors import explain
 from .config_file import ConfigFileError, read_config_file
+from .merger import has_marker_lines
 
 # A pragmatic subset of SystemVerilog reserved words a user might accidentally use
 # as a coverage bin name. Not exhaustive (IEEE 1800 has ~250); the identifier-format
@@ -1085,6 +1087,15 @@ _UVM_OBJECT_MEMBERS = frozenset(
     use_uvm_seeding
     """.split()
 )
+# The values of UVM's own enumerations that do not begin with `UVM_`: of 1.1d, and the
+# last five of every version.
+_UVM_ENUM_VALUES = frozenset(
+    """
+    BODY CREATED ENDED FINISHED POST_BODY POST_START PRE_BODY PRE_START SEQ_ARB_FIFO
+    SEQ_ARB_RANDOM SEQ_ARB_STRICT_FIFO SEQ_ARB_STRICT_RANDOM SEQ_ARB_USER
+    SEQ_ARB_WEIGHTED STOPPED BEGIN_REQ BEGIN_RESP END_REQ END_RESP UNINITIALIZED_PHASE
+    """.split()
+)
 _INT_LOW, _INT_HIGH = -(1 << 31), (1 << 31) - 1
 # An integer as every `int` key of the schema is read: YAML's own, `yes` / `no` as 1 / 0
 # and a text of digits.
@@ -1131,6 +1142,12 @@ class KnobConfig(_SchemaModel):
             raise ValueError(
                 f"it needs a default that fits it: {self.default} {e}."
             ) from None
+        if has_marker_lines("\n".join(self.sv_lines)):
+            raise ValueError(
+                "`description:` is written as a comment in the class, and this one "
+                "reads there like a line that fences your own code (`pragma quickuvm "
+                "custom ...`). Write it with other words."
+            )
         return self
 
     @staticmethod
@@ -1178,29 +1195,31 @@ class KnobConfig(_SchemaModel):
                     "write such a name in quotes)"
                 )
             raise ValueError(f"must be {self.wanted}{hint}")
-        try:
-            number = _AS_INT.validate_python(value)
-        except ValidationError:
-            number = None
+        number: int | None
+        if isinstance(value, str) and _PLUSARG_NUMBER.fullmatch(value):
+            number = int(value, 16 if "0x" in value else 10)
+        else:
+            try:
+                number = _AS_INT.validate_python(value)
+            except ValidationError:
+                number = None
         low, high = self.limits
         if number is None or not low <= number <= high:
             raise ValueError(f"must be {self.wanted}")
         return number
 
-    def read_plusarg(self, value: object) -> None:
-        """The same for a value of `regress.runs[].plusargs`, which goes on the command
-        line as it is written: judged as the generated reader judges it there."""
-        if self.enum or isinstance(value, bool):
-            if isinstance(value, bool) and not self.enum:
-                raise ValueError(f"must be {self.wanted}")
-            self.read(value)
-            return
-        text = str(value)
-        if not _PLUSARG_NUMBER.fullmatch(text) or (self.width and text[0] == "-"):
-            raise ValueError(f"must be {self.wanted}")
-        low, high = self.limits
-        if not low <= int(text, 16 if "0x" in text else 10) <= high:
-            raise ValueError(f"must be {self.wanted}")
+    def plusarg(self, value: object) -> str:
+        """The same for a value of `regress.runs[].plusargs`: what goes on the command
+        line for it. As it is written (`0x1F`) where the generated reader takes that,
+        else the number it stands for (`yes` is 1, as in a test)."""
+        held = self.read(value)
+        if (
+            isinstance(value, str)
+            and _PLUSARG_NUMBER.fullmatch(value)
+            and not (self.width and value[0] == "-")
+        ):
+            return value
+        return str(held)
 
     def sv_value(self, value: int | str, scope: str = "") -> str:
         """`value` as SystemVerilog writes it; `scope` is the class an enumeration's
@@ -1273,6 +1292,13 @@ def _check_knob_names(
         check(k.name, "a knob cannot be named")
         for label in k.enum or {}:
             check(label, f"knob '{k.name}' cannot have a value named")
+            if label in _UVM_ENUM_VALUES:
+                raise ValueError(
+                    f"{who}: knob '{k.name}' cannot have a value named '{label}': UVM "
+                    f"has a value of that name, so a driver that says `cfg.{k.name} == "
+                    f"{label}`, without `{cls}::`, would compare with UVM's number. "
+                    f"Rename the value."
+                )
             if label in names:
                 both = (
                     "the name of the knob itself"
@@ -1301,12 +1327,31 @@ def _example_of(written: object, default: str) -> str:
     return default
 
 
+def _flow(value: object) -> str:
+    """`value` on one line of YAML."""
+    return yaml.safe_dump(
+        value, default_flow_style=True, sort_keys=False, width=10**6
+    ).strip()
+
+
 def _refuse_values_as_knobs(knobs: object, container: str) -> None:
-    """Values where fields are declared (`knobs: {idle_cycles: 3}` in an agent)."""
+    """Where a list of fields belongs: values (`knobs: {idle_cycles: 3}` in an agent),
+    or a field without its dash."""
     if not isinstance(knobs, dict) or not knobs:
         return
-    name, _, value = _example_of(knobs, "idle_cycles: 3").partition(": ")
     key = container if container in ("env", "test") else "knobs"
+    first, inner = next(iter(knobs.items()))
+    field: dict | None = None
+    if isinstance(knobs.get("name"), str) or "default" in knobs:
+        field = knobs
+    elif isinstance(inner, dict):  # `idle_cycles: {width: 8, default: 0}`
+        field = {"name": first, **inner}
+    if field is not None:
+        raise ValueError(
+            f"`{key}:` is a list of fields, each after a dash: write "
+            f"`- {_flow(field)}`."
+        )
+    name, _, value = _example_of(knobs, "idle_cycles: 3").partition(": ")
     raise ValueError(
         f"here `{key}:` declares fields, in a list: "
         f"`- {{ name: {name}, width: 8, default: {value} }}`. A value for one test "
@@ -1828,11 +1873,16 @@ class AgentConfig(_SchemaModel):
 
     @model_validator(mode="after")
     def _check_knob_fields(self) -> AgentConfig:
+        self.check_knob_names(f"agent '{self.name}'")
+        return self
+
+    def check_knob_names(self, who: str) -> None:
+        """The fields of `<agent>_cfg`, under the name the agent has now: asked again
+        where a prefix has changed it."""
         cls = f"{self.name}_cfg"
         has = {"is_active", "vif", cls, self.interface}
         has |= {p.name for p in self.parameters}
-        _check_knob_names(self.knobs, f"agent '{self.name}'", cls, has)
-        return self
+        _check_knob_names(self.knobs, who, cls, has)
 
     @model_validator(mode="after")
     def _check_port_names(self) -> AgentConfig:
@@ -4165,8 +4215,16 @@ class KnobView:
     """One declared field as THIS bench has it. Not user config: built by
     `ProjectConfig.knob_views`."""
 
-    def __init__(self, container: str, knob: KnobConfig, places: list[tuple[str, str]]):
+    def __init__(
+        self,
+        container: str,
+        knob: KnobConfig,
+        places: list[tuple[str, str]],
+        from_vip: bool = False,
+    ):
         self.knob = knob
+        # its class is compiled from the VIP's folder, and may be newer than this bench
+        self.from_vip = from_vip
         # what a test and the command line call it: each file's own names
         self.address = f"{container}.{knob.name}"
         # (the object that has it, below the top's `env_cfg`, "" for `env_cfg` itself;
@@ -4191,7 +4249,23 @@ class KnobView:
     @property
     def shown(self) -> list[str]:
         """... and what it converts, below `env_cfg`."""
-        return [f"{p}.name()" if self.knob.enum else p for p in self.paths]
+        return [f"{p}{self._name}" for p in self.paths]
+
+    @property
+    def _name(self) -> str:
+        return ".name()" if self.knob.enum else ""
+
+    @property
+    def maker(self) -> tuple[str, str]:
+        """The class of the field (of its first copy), and the name of an object made of
+        it only to read its defaults from."""
+        cls = self.places[0][1]
+        return cls, f"new_{cls.partition('#')[0]}"
+
+    @property
+    def unset(self) -> str:
+        """The field in that object."""
+        return f"{self.maker[1]}.{self.knob.name}{self._name}"
 
 
 class RegressRun(_SchemaModel):
@@ -4232,11 +4306,11 @@ class RegressRun(_SchemaModel):
             if key.startswith("knob."):
                 continue  # a declared field's: `ProjectConfig._check_knobs`
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-                knob = ""
-                if re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+", key, re.ASCII):
+                knob, address = "", re.sub(r"^knobs?\.", "", key, flags=re.I)
+                if re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+", address, re.ASCII):
                     knob = (
-                        f" For a field declared in `knobs:`, write 'knob.{key}': the "
-                        f"key is the plusarg's name."
+                        f" For a field declared in `knobs:`, write 'knob.{address}': "
+                        f"the key is the plusarg's name."
                     )
                 raise ValueError(
                     f"{where}: '{key}' cannot name a plusarg — write the name alone, "
@@ -5334,9 +5408,12 @@ class ProjectConfig(_SchemaModel):
 
         def walk(cfg: ProjectConfig, block: str, at: str) -> None:
             def add(
-                who: str, knobs: list[KnobConfig], places: list[tuple[str, str]]
+                who: str,
+                knobs: list[KnobConfig],
+                places: list[tuple[str, str]],
+                from_vip: bool = False,
             ) -> None:
-                out.extend(KnobView(who, k, places) for k in knobs)
+                out.extend(KnobView(who, k, places, from_vip) for k in knobs)
 
             own = (at.rstrip("."), f"{cfg.dut.name}_env_cfg")
             add(block.rstrip(".") or "env", cfg.knobs.env, [own])
@@ -5349,7 +5426,8 @@ class ProjectConfig(_SchemaModel):
                         for v in cfg.instance_views
                         if v.agent is a
                     ]
-                add(f"{block}{a.original_name or a.name}", a.knobs, places)
+                who = f"{block}{a.original_name or a.name}"
+                add(who, a.knobs, places, a.is_reference)
             for sv in cfg.subenv_views:
                 walk(sv.cfg, f"{block}{sv.name}.", f"{at}{sv.cfg_field}.")
             if not block:
@@ -5369,6 +5447,13 @@ class ProjectConfig(_SchemaModel):
                 one = f"env_cfg.{path} = {text};"
                 two = [f"env_cfg.{path} =", f"    {text};"]
                 lines += [one] if len(one) <= 96 else two
+                if view.from_vip and not view.knob.enum:
+                    call = (
+                        f'{self.dut.name}_plusargs::holds("{address}", env_cfg.{path},'
+                    )
+                    one = f"{call} {text});"
+                    two = [call, f"    {text});"]
+                    lines += [one] if len(one) <= 96 else two
         return lines
 
     @model_validator(mode="after")
@@ -5383,20 +5468,12 @@ class ProjectConfig(_SchemaModel):
         the names their classes have already, the two words that start an address, and
         the address and the value of each `tests[].knobs` and `regress.runs` entry.
         Asked of each file by itself, before its parent gives it a prefix."""
-        dut, rm = self.dut.name, self.register_model
         if self.is_vip and (self.knobs.env or self.knobs.test):
             raise ValueError(
                 "top-level `knobs:`: a VIP has no environment and no tests: declare "
                 "the field on its agent."
             )
-        has = {c for _, c in self._env_cfg_handles()} | {f"{dut}_env_cfg"}
-        has |= {n for n, _ in self._env_cfg_handles()}
-        if rm is not None:
-            has |= {"reg_model", rm.block}
-        _check_knob_names(self.knobs.env, "`knobs:`, env", f"{dut}_env_cfg", has)
-        cls = f"{dut}_test_cfg"
-        _check_knob_names(self.knobs.test, "`knobs:`, test", cls, {cls})
-
+        self._check_bench_knob_names("")
         views = {v.address: v.knob for v in self.knob_views}
         if views:
             starts = {
@@ -5414,7 +5491,7 @@ class ProjectConfig(_SchemaModel):
         for t in self.tests:
             for address, value in t.knobs.items():
                 who = f"test '{t.name}'"
-                knob = self._knob_at(address, views, who)
+                knob = self._knob_at(address, views, who, "")
                 try:
                     knob.read(value)
                 except ValueError as e:
@@ -5427,14 +5504,78 @@ class ProjectConfig(_SchemaModel):
                 if not key.startswith("knob."):
                     continue
                 who = f"regress.runs '{run.name}'"
-                knob = self._knob_at(key.removeprefix("knob."), views, who)
+                knob = self._knob_at(key.removeprefix("knob."), views, who, "knob.")
                 try:
                     if value is None:
                         raise ValueError(f"has no value: it must be {knob.wanted}")
-                    knob.read_plusarg(value)
+                    text = knob.plusarg(value)
+                    if text != str(value):  # `yes`: the run is given the number
+                        run.plusargs[key] = text
                 except ValueError as e:
                     got = key if value is None else f"{key} = {value}"
                     raise ValueError(f"{who}: {got} {e}.") from None
+
+    def _check_bench_knob_names(self, whose: str) -> None:
+        """The fields of the environment and of the tests against the names their class
+        has. (An agent asks its own: `AgentConfig.check_knob_names`.)"""
+        dut, rm = self.dut.name, self.register_model
+        has = {c for _, c in self._env_cfg_handles()} | {f"{dut}_env_cfg"}
+        has |= {n for n, _ in self._env_cfg_handles()}
+        if rm is not None:
+            has |= {"reg_model", rm.block}
+        who = f"{whose}`knobs:`, "
+        _check_knob_names(self.knobs.env, f"{who}env", f"{dut}_env_cfg", has)
+        cls = f"{dut}_test_cfg"
+        _check_knob_names(self.knobs.test, f"{who}test", cls, {cls})
+
+    def _check_knob_values_and_ports(self) -> None:
+        """A value of a field's `enum:` that is also a value of a PORT's `enum:`, with
+        another number. The field's names are in its class (`jb_cfg::slow`), the port's
+        in a package that the code around it is in or imports: `cfg.mode == slow`
+        compiled, compared with the port's `slow`, and was false for a `mode` that the
+        log calls slow. With one number for both it says what it reads like.
+
+        Asked of the fields of this file, against the ports of every agent its tests
+        see. Two VIPs are not this file's to rename: a note."""
+        ports: dict[str, list[tuple[AgentConfig, str, int]]] = {}
+        for a in _all_descendant_agents(self):
+            for kind, p in a.all_ports:
+                if kind == "inout":
+                    continue
+                enums = [p.enum or {}]
+                enums += [td.get("labels") or {} for td in p.struct_typedefs]
+                for label, number in (i for e in enums for i in e.items()):
+                    where = f"port '{p.name}' of agent '{a.original_name or a.name}'"
+                    ports.setdefault(label, []).append((a, where, number))
+        dut = self.dut.name
+        mine: list[tuple[str, str, bool, KnobConfig]] = [
+            (f"agent '{a.name}', knob", f"{a.name}_cfg", a.is_reference, k)
+            for a in self.agents
+            for k in a.knobs
+        ]
+        mine += [("`knobs:`, env,", f"{dut}_env_cfg", False, k) for k in self.knobs.env]
+        mine += [
+            ("`knobs:`, test,", f"{dut}_test_cfg", False, k) for k in self.knobs.test
+        ]
+        for who, cls, from_vip, k in mine:
+            for label, number in (k.enum or {}).items():
+                for a, where, other in ports.get(label, []):
+                    if number == other:
+                        continue
+                    said = (
+                        f"{who} '{k.name}': its value '{label}' is {number}, and "
+                        f"'{label}' of {where} is {other}. Code that says "
+                        f"`{k.name} == {label}` without `{cls}::` compares with the "
+                        f"port's, without a word from the simulator."
+                    )
+                    if not (from_vip and a.is_reference):
+                        raise ValueError(
+                            f"{said} Give the two the same number, or one of them "
+                            f"another name."
+                        )
+                    self.load_notes.append(
+                        f"{said} Both come from VIPs: write `{cls}::{label}`."
+                    )
 
     def _env_cfg_handles(self) -> list[tuple[str, str]]:
         """(handle, class) for each configuration object `<dut>_env_cfg` holds, by the
@@ -5451,16 +5592,20 @@ class ProjectConfig(_SchemaModel):
         return pairs
 
     def _knob_at(
-        self, address: str, views: dict[str, KnobConfig], who: str
+        self, address: str, views: dict[str, KnobConfig], who: str, before: str
     ) -> KnobConfig:
-        """The field at `address`, or a refusal that says what the address should be."""
+        """The field at `address`, or a refusal that says what to write. `before` is
+        what stands before an address there: `knob.` in the key of a run."""
         if address in views:
             return views[address]
-        if address.startswith("knob."):
-            raise ValueError(
-                f"{who}: write the address without 'knob.': "
-                f"{address.removeprefix('knob.')}."
-            )
+        bare = address
+        while bare.startswith("knob."):
+            bare = bare.removeprefix("knob.")
+        if bare in views:
+            what = f"write 'knob.{bare}': 'knob.' goes there once."
+            if not before:
+                what = f"write the address without 'knob.': {bare}."
+            raise ValueError(f"{who}: {what}")
         *path, name = address.split(".")
         blocks: list[str] = []
 
@@ -5474,18 +5619,20 @@ class ProjectConfig(_SchemaModel):
             block = ".".join(path[:-1])
             if path[-1] == "env":
                 raise ValueError(
-                    f"{who}: '{address}': write '{block}.{name}': a block's own name "
-                    f"stands for its environment."
+                    f"{who}: '{before}{address}': write '{before}{block}.{name}': a "
+                    f"block's own name stands for its environment."
                 )
             if path[-1] == "test":
                 raise ValueError(
-                    f"{who}: '{address}': the tests of block '{block}' do not run in "
-                    f"this bench, so their fields are not here."
+                    f"{who}: '{before}{address}': the tests of block '{block}' do not "
+                    f"run in this bench, so their fields are not here."
                 )
         known = "This bench declares none (`knobs:`)."
         if views:
-            known = f"The fields are: {', '.join(sorted(views))}."
-        raise ValueError(f"{who}: '{address}' is no configuration field. {known}")
+            known = f"The fields are: {', '.join(before + v for v in sorted(views))}."
+        raise ValueError(
+            f"{who}: '{before}{address}' is no configuration field. {known}"
+        )
 
     # ---- H1 nested — recursive tree walks (flat single-level → byte-identical) --
 
@@ -5705,7 +5852,7 @@ class ProjectConfig(_SchemaModel):
         return shandle, sagent, mhandle, magent
 
     def _class_handles(
-        self,
+        self, outermost: bool
     ) -> list[tuple[str, list[tuple[str, str]], list[tuple[str, str]]]]:
         """The names this level's generated classes declare for the blocks, the boundary
         agents and the cross-block scoreboards: per class, (where, what it DECLARES,
@@ -5725,6 +5872,8 @@ class ProjectConfig(_SchemaModel):
         # (`phase`: the argument of the phase methods that build and connect them)
         env += [(n, _ENV_ITSELF) for n in ("vsqr", "env_cfg", "phase")]
         env_types = [(sv.env_class, block(sv)) for sv in views]
+        if outermost and self.knob_views:  # it reads the command line for all
+            env_types.append((f"{top}_plusargs", _ENV_ITSELF))
         for cls in "env_cfg", "virtual_sequencer":
             env_types.append((f"{top}_{cls}", _ENV_ITSELF))
         for a in agents:
@@ -5736,7 +5885,6 @@ class ProjectConfig(_SchemaModel):
 
         cfg = [(sv.cfg_field, block(sv)) for sv in views]
         cfg += [(f"{a.name}_cfg_h", bound(a)) for a in agents]
-        cfg += [(k.name, f"knob '{k.name}' of its `env:`") for k in self.knobs.env]
         cfg_types = [(f"{a.name}_cfg", bound(a)) for a in agents]
 
         vsqr: list[tuple[str, str]] = []
@@ -5808,10 +5956,18 @@ class ProjectConfig(_SchemaModel):
                     f"'{modules[a.interface]}', and both are elaborated in one bench. "
                     f"Rename the interface."
                 )
-        scopes = [sc for lv in self.composition_levels for sc in lv._class_handles()]
+        levels = self.composition_levels
+        scopes = [sc for lv in levels for sc in lv._class_handles(lv is self)]
         _refuse_meeting_names([*scopes, (self.top_name, self._top_nets(), [])])
         # a leaf block's own environment, under the names (and prefix) it has here
         blocks = {id(lv.sv.cfg): lv.sv.cfg for lv in self.leaf_views}.values()
+        # the fields of a block, in classes that a prefix has renamed (its own file was
+        # asked with its own names)
+        for cfg in [*levels, *blocks]:
+            whose = "" if cfg is self else f"block '{cfg.dut.name}': "
+            cfg._check_bench_knob_names(whose)
+            for a in cfg.agents:
+                a.check_knob_names(f"{whose}agent '{a.name}'")
         own = [sc for cfg in blocks for sc in cfg._bench_scopes(composed=True)]
         base: list[tuple[str, str]] = [(n, _ENV_ITSELF) for n in ("e", "env_cfg")]
         uses = [(f"{a.name}_cfg", f"agent '{a.name}'") for a in self.agents]
@@ -6227,6 +6383,8 @@ class ProjectConfig(_SchemaModel):
             types.append((f"{dut}_probe_monitor", _ENV_ITSELF))
         env += [(n, _ENV_ITSELF) for n in own.split()]
         types.append((f"{dut}_env_cfg", _ENV_ITSELF))
+        if not composed and self.knob_views:  # a block's environment has no reader
+            types.append((f"{dut}_plusargs", _ENV_ITSELF))
         if self.effective_virtual_sequences:
             types.append((f"{dut}_virtual_sequencer", _ENV_ITSELF))
         out: list[_Scope] = [
@@ -7946,6 +8104,7 @@ class ProjectConfig(_SchemaModel):
         # boundary agent takes its block's reset, or one that waits for theirs (#145)
         if not cfg.subenvs:
             cfg._check_vip_resets()
+            cfg._check_knob_values_and_ports()
         # #132 — the gate is open for a bench that consumes a VIP, which the
         # validators could not see yet (the references are marked above)
         cfg._check_count_parameter()
@@ -8003,6 +8162,7 @@ class ProjectConfig(_SchemaModel):
             cfg.validate_subenv_composition()
             cfg._check_vip_resets()
             cfg._check_knobs()
+            cfg._check_knob_values_and_ports()
         if not _child:
             cfg._check_as_top()
         # a block composed twice is read twice, and says it once

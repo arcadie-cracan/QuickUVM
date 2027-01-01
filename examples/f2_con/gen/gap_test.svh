@@ -23,6 +23,7 @@ class gap_test extends f2_con_base_test;
     super.build_phase(phase);
     env_cfg.io_cfg.gap = io_cfg::random;
     env_cfg.io_cfg.gap_cycles = 8'd6;
+    f2_con_plusargs::holds("io.gap_cycles", env_cfg.io_cfg.gap_cycles, 8'd6);
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.<agent>_cfg.<field> = ...;`
     // pragma quickuvm custom config_additional begin

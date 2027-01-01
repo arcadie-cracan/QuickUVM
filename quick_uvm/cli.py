@@ -800,6 +800,9 @@ def status(config: str, output: str | None) -> None:
             notes.append(
                 f"MALFORMED MARKERS ({len(st.marker_errors)}) — run will fail closed"
             )
+        twice = None if st.marker_errors else gen.refused_field(spec, dest)
+        if twice is not None:
+            notes.append(f"`generate` REFUSES this, and writes nothing: {twice}")
         if st.orphaned:
             notes.append(f"ORPHANED (will be LOST): {', '.join(st.orphaned)}")
         if st.user_modified:

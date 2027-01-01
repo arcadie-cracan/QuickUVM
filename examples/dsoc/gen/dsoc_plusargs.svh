@@ -11,6 +11,7 @@
 //
 // A number is decimal, or hexadecimal after `0x`; a value of an enumeration is its name. A
 // value that does not fit, or an address this bench does not have, stops the run at time 0.
+// Given twice, the first one counts, and the others must be right too.
 //----------------------------------------------------------------------
 
 class dsoc_plusargs;
@@ -25,37 +26,62 @@ class dsoc_plusargs;
                  "read(env_cfg): env_cfg is made by super.build_phase(); call it after that")
       return;
     end
-    if (given("left.src.increment", text))
-      c.left_cfg.src_cfg.increment = number("left.src.increment", text, 8, 0);
-    if (given("left.src.sa.idle_cycles", text))
-      c.left_cfg.src_cfg.left_sa_cfg.idle_cycles = number("left.src.sa.idle_cycles", text, 8, 0);
-    if (given("right.src.increment", text))
-      c.right_cfg.src_cfg.increment = number("right.src.increment", text, 8, 0);
-    if (given("right.src.sa.idle_cycles", text))
-      c.right_cfg.src_cfg.right_sa_cfg.idle_cycles = number("right.src.sa.idle_cycles", text, 8, 0);
+    while (given("left.src.increment", text))
+      c.left_cfg.src_cfg.increment =
+          number("left.src.increment", text, $bits(c.left_cfg.src_cfg.increment), 0);
+    while (given("left.src.sa.idle_cycles", text))
+      c.left_cfg.src_cfg.left_sa_cfg.idle_cycles =
+          number("left.src.sa.idle_cycles", text,
+              $bits(c.left_cfg.src_cfg.left_sa_cfg.idle_cycles), 0);
+    while (given("right.src.increment", text))
+      c.right_cfg.src_cfg.increment =
+          number("right.src.increment", text, $bits(c.right_cfg.src_cfg.increment), 0);
+    while (given("right.src.sa.idle_cycles", text))
+      c.right_cfg.src_cfg.right_sa_cfg.idle_cycles =
+          number("right.src.sa.idle_cycles", text,
+              $bits(c.right_cfg.src_cfg.right_sa_cfg.idle_cycles), 0);
     refuse_others();
   endfunction
 
-  // The values the bench is built with. The environment calls it, once.
+  // The values the bench is built with. The environment calls it, once. A default is read
+  // from an object that nobody has touched.
   static function void show(dsoc_env_cfg c);
-    line("left.src.increment", $sformatf("%0d", c.left_cfg.src_cfg.increment), "1");
+    left_src_env_cfg new_left_src_env_cfg = new("new_left_src_env_cfg");
+    left_sa_cfg new_left_sa_cfg = new("new_left_sa_cfg");
+    right_src_env_cfg new_right_src_env_cfg = new("new_right_src_env_cfg");
+    right_sa_cfg new_right_sa_cfg = new("new_right_sa_cfg");
+    line("left.src.increment",
+         $sformatf("%0d", c.left_cfg.src_cfg.increment),
+         $sformatf("%0d", new_left_src_env_cfg.increment));
     line("left.src.sa.idle_cycles",
          $sformatf("%0d", c.left_cfg.src_cfg.left_sa_cfg.idle_cycles),
-         "0");
-    line("right.src.increment", $sformatf("%0d", c.right_cfg.src_cfg.increment), "1");
+         $sformatf("%0d", new_left_sa_cfg.idle_cycles));
+    line("right.src.increment",
+         $sformatf("%0d", c.right_cfg.src_cfg.increment),
+         $sformatf("%0d", new_right_src_env_cfg.increment));
     line("right.src.sa.idle_cycles",
          $sformatf("%0d", c.right_cfg.src_cfg.right_sa_cfg.idle_cycles),
-         "0");
+         $sformatf("%0d", new_right_sa_cfg.idle_cycles));
   endfunction
 
   // --------------------------------------------------------------------
-  protected static bit known[string];  // address -> was it given
+  protected static int known[string];  // address -> how many times it was given
+  protected static string reading, values[$];  // ... the one being read, what is left of it
 
-  // Is there a `+knob.<address>=`? (Given twice: the first one counts, as for $value$plusargs.)
+  // The values of `+knob.<address>=`, one at each call, from the last to the first, then 0. So
+  // each is judged, and the first one stays (the one that $value$plusargs takes too).
   protected static function bit given(string address, output string text);
     string match = {"+knob.", address, "="};
-    known[address] = uvm_cmdline_processor::get_inst().get_arg_value(match, text) > 0;
-    return known[address];
+    if (reading != address) begin
+      reading = address;
+      known[address] = uvm_cmdline_processor::get_inst().get_arg_values(match, values);
+    end
+    if (values.size() == 0) begin
+      reading = "";
+      return 0;
+    end
+    text = values.pop_back();
+    return 1;
   endfunction
 
   // A whole decimal number, or a hexadecimal one after `0x`, that fits `width` bits. Read
@@ -95,21 +121,28 @@ class dsoc_plusargs;
   // A mistyped address would leave the default in place, and the run would pass.
   protected static function void refuse_others();
     string args[$], addresses;
+    bit any;
     foreach (known[address]) addresses = {addresses, " ", address};
     uvm_cmdline_processor::get_inst().get_plusargs(args);
     foreach (args[i]) begin
       int stop = 6;
       if (args[i].len() < 6 || args[i].substr(0, 5) != "+knob.") continue;
+      any = 1;
       while (stop < args[i].len() && args[i].getc(stop) != "=") stop++;
       if (stop < args[i].len() && known.exists(args[i].substr(6, stop - 1))) continue;
       `uvm_fatal("KNOB", {args[i], ": write `+knob.<address>=<value>`, with one of the addresses",
                           " of this bench:", addresses})
     end
+    // The simulator has one and UVM does not: every value above kept what it had
+    if (!any && $test$plusargs("knob."))
+      `uvm_fatal("KNOB", {"`+knob.` is given, and this UVM cannot read the command line: it was",
+                          " compiled with UVM_NO_DPI. Compile it without that define"})
   endfunction
 
   protected static function void line(string address, string value, string dflt);
     string from = "";  // (not `c ? "a" : ""`: Xcelium pads the shorter text with NULs)
-    if (known[address]) from = ", from the command line";
+    if (known[address] > 0) from = ", from the command line";
+    if (known[address] > 1) from = $sformatf("%s: the first of %0d", from, known[address]);
     `uvm_info("KNOB", $sformatf("%s = %s (default %s%s)", address, value, dflt, from), UVM_LOW)
   endfunction
 
