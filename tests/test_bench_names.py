@@ -281,6 +281,13 @@ for n, whose in CLASH.items():
         + RAL.replace("block: blk", f"block: {n}")
     )
     REFUSED[f"register_model.block '{n}': {whose} of that name too"] = text + TESTS
+# and next to the types and the values of the items' `enum:` ports
+for n, whose in {
+    "burst": "the `enum:` value 'burst' of port 'd' of agent 'ag'",
+    "d_e": "the typedef 'd_e' of port 'd' of agent 'ag'",
+}.items():
+    text = _two(ports=BURST) + RAL.replace("block: blk", f"block: {n}") + TESTS
+    REFUSED[f"{whose} has the name of `register_model.block`: the "] = text
 TWO = "{inputs: [{name: d, width: 1, enum: {idle: 0, burst: 1}}, "
 TWO += "{name: q, width: 1, enum: {lo: 0, hi: 1}}], outputs: [{name: o}]}"
 for n in ("d_e", "q_e"):

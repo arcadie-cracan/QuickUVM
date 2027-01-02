@@ -6537,6 +6537,15 @@ class ProjectConfig(_SchemaModel):
                     f"class of that name too, and the bench uses both. Rename one of "
                     f"them."
                 )
+            # in one package with it: the items' own types and values of `enum:`
+            flat = self.generated_agents if self.layout != "packaged" else []
+            beside = dict(d for ag in flat for d in _item_declarations(ag))
+            if rm.block in beside:
+                raise ValueError(
+                    f"{beside[rm.block]} has the name of `register_model.block`: the "
+                    f"generated {dut}_tb_pkg declares the one and uses the other. "
+                    f"Rename one of them."
+                )
         scopes.append((f"{dut}_base_test", base, uses))
         if not (self.responder_only or self.passive_only):
             scopes += self._test_scopes("e env_cfg factory")

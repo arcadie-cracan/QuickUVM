@@ -154,3 +154,29 @@ def test_a_file_that_cannot_be_opened_hides_no_other(tmp_path):
     r = _run("status", "-c", cfg, "-o", tb)
     assert r.exit_code == 1 and "cannot be read: " in r.output
     assert isinstance(r.exception, SystemExit)
+    # and so does `generate`, before it writes anything
+    left = {p.name: p.read_bytes() for p in tb.iterdir() if p.is_file()}
+    for more in ((), ("--dry-run",), ("--only", "a_driver.svh")):
+        r = _run("generate", "-c", cfg, "-o", tb, *more)
+        assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.output
+        assert "cannot be read: " in r.output and "Nothing was written." in r.output
+    assert {p.name: p.read_bytes() for p in tb.iterdir() if p.is_file()} == left
+
+
+@pytest.mark.parametrize("closed", [True, False], ids=["a folder", "no UTF-8"])
+def test_a_record_that_cannot_be_read_stops_generate_before_it_writes(tmp_path, closed):
+    """It wrote the bench first, every generated body taken for the user's (the new
+    agent was not connected to the DUT), and then ended in a traceback."""
+    tb = tmp_path / "tb"
+    assert _run("generate", "-c", _bench(tmp_path, "a"), "-o", tb).exit_code == 0
+    record = tb / "quickuvm_sections.json"
+    record.unlink()
+    record.mkdir() if closed else record.write_bytes(b'{"about": "\x81"}')
+    left = {p.name: p.read_bytes() for p in tb.iterdir() if p.is_file()}
+    r = _run("generate", "-c", _bench(tmp_path, "a", "b"), "-o", tb)
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.output
+    assert str(record) in r.output and "Nothing was written." in r.output
+    assert {p.name: p.read_bytes() for p in tb.iterdir() if p.is_file()} == left
+    # lost: deleted, every section is kept and the bench is written
+    record.rmdir() if closed else record.unlink()
+    assert _run("generate", "-c", _bench(tmp_path, "a"), "-o", tb).exit_code == 0
