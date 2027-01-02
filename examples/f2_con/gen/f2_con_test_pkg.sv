@@ -23,6 +23,7 @@ package f2_con_test_pkg;
 
   `include "f2_con_base_test.svh"
   `include "rand_test.svh"
+  `include "gap_test.svh"
 
 endpackage
 

@@ -34,3 +34,5 @@ analysis:
 
 tests:
   - {name: dsoc_test}
+  # Each instance of the block has fields of its own, by the names of the files.
+  - {name: paced_test, knobs: {left.src.sa.idle_cycles: 3, right.src.sa.idle_cycles: 1}}

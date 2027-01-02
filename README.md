@@ -96,7 +96,7 @@ quick-uvm generate --config my_dut.yaml --output tb/
 | `quick-uvm generate` | Generate (or regenerate) all files. Fail-closed; `--allow-drop` / `--no-backup` to override |
 | `quick-uvm init` | Scaffold a starter YAML config |
 | `quick-uvm list` | List files that would be generated (dry-run table) |
-| `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`) |
+| `quick-uvm resolve` | Print the effective configuration as JSON: defaults applied, with provenance (`inferred`); with `knobs:`, every field, its address and what each test gives it |
 | `quick-uvm manifest` | Print a JSON map of each configuration element to the files it generates |
 | `quick-uvm describe` | `manifest`, `resolve` and `status` in one JSON answer, for a tool that asks all three after every change: one start instead of three |
 | `quick-uvm add-test` | Write a new test at the end of `tests:` (comments and layout stay) and regenerate the files that list the tests |
@@ -168,6 +168,11 @@ agents:
     sequence_item: reg_seq_item
     seq_item_style: manual   # or field_macros
     active: true
+    knobs:            # opt-in: fields of reg_cfg, which the driver, the monitor, the
+                      # sequences and the model can read. Exactly one of `width:` (1 to
+                      # 64 bits, unsigned), `type: int` and `enum:`
+      - {name: idle_cycles, width: 8, default: 0, description: "clocks after an item"}
+      - {name: mode, enum: {fast: 0, slow: 1}, default: fast}
     ports:
       inputs:
         - name: din
@@ -187,6 +192,18 @@ tests:
   - name: test_rand
     num_items: 100   # items of the default sequences. A test that selects a library
                      # sequence says `sequence: {agent:, name:, count:}` instead
+  - name: slow_test
+    knobs: {reg.idle_cycles: 3, reg.mode: slow, test.bursts: 20}   # <container>.<knob>
+
+# Optional — fields that belong to no agent: of the environment (`env.<knob>`), and of
+# the tests (`test.<knob>`: one declaration, each test has its value).
+# A run changes any of them: the simulator's +knob.reg.idle_cycles=9 +knob.test.bursts=2.
+# A mistyped address, a value that does not fit, `+knobs.` or `+knob=` stops the run.
+knobs:
+  env:
+    - {name: expect_error, width: 1, default: 0}
+  test:
+    - {name: bursts, width: 8, default: 1, description: "how often a test repeats its sequence"}
 
 # Optional — declarative analysis routing (multi-agent). When omitted, a single
 # scoreboard + coverage collector are wired to the first agent (legacy behaviour).
@@ -231,7 +248,9 @@ probes:
 ```
 
 See [`examples/regfile/`](examples/regfile/) (RAL) and [`examples/wbx/`](examples/wbx/)
-(whitebox probes) for working examples.
+(whitebox probes) for working examples; the first one has `knobs:` too. How such a field
+gets its value, and where it is read:
+[`docs/code_preservation.md`](docs/code_preservation.md#a-parameter-of-your-own-from-the-test-to-the-driver-and-the-model).
 
 ---
 
@@ -250,6 +269,7 @@ clkgen.sv             <dut>.sv (stub)       <ag>_if.sv
 <dut>_env_cfg.svh     <dut>_env.svh         <dut>_base_test.svh
 <t>.svh               tb_top.sv             <dut>_tb_pkg.sv
 pkg.f                 run.f                 (+ Makefile with `regress:`)
+(+ <dut>_plusargs.svh with `knobs:`, and <dut>_test_cfg.svh with `knobs: test:`)
 ```
 
 ---

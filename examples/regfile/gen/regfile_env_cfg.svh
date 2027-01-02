@@ -19,11 +19,15 @@ class regfile_env_cfg extends uvm_object;
   // Register model (built and locked by regfile_base_test)
   regfile_reg_block reg_model;
 
+  // What a test decides for itself (`knobs: test:`)
+  regfile_test_cfg test_cfg;
+
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 
   function new (string name = "regfile_env_cfg");
     super.new(name);
+    test_cfg = regfile_test_cfg::type_id::create("test_cfg");
   endfunction
 
 endclass

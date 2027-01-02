@@ -44,6 +44,9 @@ class {{ test.name }} extends {{ dut.name }}_base_test;
     // pragma quickuvm custom build_phase_additional begin
     // pragma quickuvm custom build_phase_additional end
     super.build_phase(phase);
+{% for line in knob_settings(test) %}
+    {{ line }}
+{% endfor %}
     // `env_cfg` is filled in and the environment is not built yet: change here what
     // this test needs, e.g. `env_cfg.{{ instances[0].cfg_field if has_instances else '<agent>_cfg' }}.<field> = ...;`
     // pragma quickuvm custom config_additional begin

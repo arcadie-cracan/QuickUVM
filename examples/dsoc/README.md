@@ -47,6 +47,19 @@ All six scoreboards pass **31/31 on Xcelium** (0 errors) — the four leaf
 self-checks plus the two cross-level, cross-instance scoreboards (`l2r`, `r2l`)
 that span the two reused `lane` instances.
 
+## Settings of a block used twice (`knobs:`)
+
+`src.yaml` declares a field of its agent (`idle_cycles`, used by the driver) and one of its
+environment (`increment`, used by its predictor). Each instance has its own, and the
+addresses use the names of the files, like the endpoints above:
+
+```sh
+xrun -f xrun.f +UVM_TESTNAME=dsoc_test +knob.left.src.sa.idle_cycles=5
+xrun -f xrun.f +UVM_TESTNAME=dsoc_test +knob.right.src.increment=2   # the model of ONE block is wrong
+```
+
+`paced_test` gives two of them a value in `dsoc.yaml`.
+
 ## Scope / notes
 - Wires needed nothing beyond the resolver descending into the namespaced
   subtree (ports are never mangled; the resolved leaf's prefixed interface

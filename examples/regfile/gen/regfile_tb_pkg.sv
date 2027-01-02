@@ -39,19 +39,23 @@ package regfile_tb_pkg;
   `include "regfile_scoreboard.svh"
 
   // Environment
+  `include "regfile_test_cfg.svh"
   `include "regfile_env_cfg.svh"
+  `include "regfile_plusargs.svh"
   `include "reg_adapter.svh"
   `include "regfile_reg_cov.svh"
   `include "regfile_env.svh"
 
   // Sequences (per agent)
   `include "host_seq.svh"
+  `include "host_sweep_seq.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end
 
   // Tests
   `include "regfile_base_test.svh"
   `include "rand_test.svh"
+  `include "mix_test.svh"
   `include "regfile_reg_test.svh"
   `include "regfile_csr_hw_reset_test.svh"
   `include "regfile_csr_bit_bash_test.svh"

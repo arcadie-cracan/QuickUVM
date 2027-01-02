@@ -28,6 +28,14 @@ agents:
     # would copy what the DUT holds into the register model, and after a wrong write the
     # bit_bash and rw tests would then compare the DUT with itself.
     emit_when: en
+    # A field of `host_cfg`, used by the driver (`cfg.idle_cycles`). Its address is
+    # `host.idle_cycles`: a test gives it a value below, a run with
+    # `+knob.host.idle_cycles=3`, the register tests included.
+    knobs:
+      - {name: idle_cycles, width: 8, default: 0, description: "clock periods after an access"}
+    # every register written and read back, in address order
+    sequences:
+      - {name: host_sweep_seq, kind: directed}
     ports:
       inputs:
         - {name: en,    width: 1}
@@ -39,6 +47,22 @@ agents:
 
 tests:
   - {name: rand_test, num_items: 100}   # random bus traffic; half of the items are idle cycles
+  # Two sequences; how many times each one runs, the fields below decide.
+  - {name: mix_test, num_items: 20, knobs: {test.bursts: 2, test.sweeps: 1}}
+
+# What a test decides for itself: `env_cfg.test_cfg.bursts` in every test. One
+# declaration for all; a test that gives no value has the default.
+knobs:
+  test:
+    - {name: bursts, width: 8, default: 0, description: "times the random sequence is repeated"}
+    - {name: sweeps, width: 8, default: 0, description: "times all registers are swept"}
+
+# The same test again, with other values: `make regress` in gen/.
+regress:
+  filelist: ../sim/xrun.f
+  runs:
+    - {name: mix_slow, test: mix_test, plusargs: {knob.host.idle_cycles: 3}}
+    - {name: mix_long, test: mix_test, plusargs: {knob.test.bursts: 10, knob.test.sweeps: 4}}
 
 register_model:
   package: regfile_ral_pkg

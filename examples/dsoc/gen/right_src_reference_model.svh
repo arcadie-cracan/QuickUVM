@@ -22,8 +22,8 @@ function right_src_item right_src_predictor::predict(right_src_item t);
   extr.copy(t);
 
   // pragma quickuvm custom prediction_logic begin
-  // src block: dout = din + 1
-  extr.dout = extr.din + 1'b1;
+  // src block: dout = din + 1 (`increment`, a field of the block's environment)
+  extr.dout = extr.din + env_cfg.increment;
   // pragma quickuvm custom prediction_logic end
 
   `uvm_info("CALC #2", extr.convert2string(), UVM_FULL)

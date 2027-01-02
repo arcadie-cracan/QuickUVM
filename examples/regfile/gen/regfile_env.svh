@@ -37,6 +37,10 @@ class regfile_env extends uvm_env;
     super.build_phase(phase);
     if (!uvm_config_db#(regfile_env_cfg)::get(this, "", "env_cfg", env_cfg))
       `uvm_fatal("NOCFG", {"No regfile_env_cfg set for: ", get_full_name()})
+    // The fields declared in the YAML: what the command line gives, over what the test
+    // has set, then the values the bench is built with
+    regfile_plusargs::read(env_cfg);
+    regfile_plusargs::show(env_cfg);
     uvm_config_db#(host_cfg)::set(this, "host_agnt", "cfg", env_cfg.host_cfg);
     host_agnt = host_agent::type_id::create("host_agnt", this);
     sbd  = regfile_scoreboard::type_id::create("sbd",  this);

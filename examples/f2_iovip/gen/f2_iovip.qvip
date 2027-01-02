@@ -30,3 +30,15 @@ agents:
         outputs:
         - name: dout
           width: 8
+      knobs:
+      - name: gap
+        enum:
+          none: 0
+          fixed: 1
+          random: 2
+        default: none
+        description: the pause after an item
+      - name: gap_cycles
+        width: 8
+        default: 4
+        description: its length, or the longest one

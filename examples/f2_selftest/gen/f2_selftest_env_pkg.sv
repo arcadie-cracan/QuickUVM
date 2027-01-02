@@ -30,6 +30,7 @@ package f2_selftest_env_pkg;
 
   // Environment
   `include "f2_selftest_env_cfg.svh"
+  `include "f2_selftest_plusargs.svh"
   `include "f2_selftest_env.svh"
   // pragma quickuvm custom sequences_additional begin
   // pragma quickuvm custom sequences_additional end

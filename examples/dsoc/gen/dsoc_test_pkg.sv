@@ -48,6 +48,7 @@ package dsoc_test_pkg;
 
   // Top environment + coordination
   `include "dsoc_env_cfg.svh"
+  `include "dsoc_plusargs.svh"
   `include "dsoc_virtual_sequencer.svh"
   `include "dsoc_env.svh"
   `include "dsoc_base_vseq.svh"
@@ -56,6 +57,7 @@ package dsoc_test_pkg;
   // Tests
   `include "dsoc_base_test.svh"
   `include "dsoc_test.svh"
+  `include "paced_test.svh"
   `include "dsoc_l2r_reference_model.svh"
   `include "dsoc_r2l_reference_model.svh"
 

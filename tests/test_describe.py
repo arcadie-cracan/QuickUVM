@@ -45,7 +45,9 @@ def _files(answer: dict) -> dict[str, dict]:
     return {f["file"]: f for f in answer["status"]["files"]}
 
 
-@pytest.mark.parametrize("name", ["alu", "soc", "nested", "f2_con", "wbx", "vip"])
+@pytest.mark.parametrize(
+    "name", ["alu", "soc", "nested", "f2_con", "wbx", "vip", "dsoc"]
+)
 def test_the_parts_are_what_the_commands_print(name):
     cfg = EXAMPLES / name / f"{name}.yaml"
     out = EXAMPLES / name / "gen"

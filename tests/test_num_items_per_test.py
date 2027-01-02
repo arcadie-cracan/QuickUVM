@@ -285,7 +285,7 @@ def test_a_bench_that_consumes_a_vip_always_sets_it(tmp_path):
     vip = ProjectConfig.from_yaml(tmp_path / "f2_iovip" / "f2_iovip.yaml")
     Generator(vip).generate_all(tmp_path / "f2_iovip" / "gen", backup=False)
     cfg = ProjectConfig.from_yaml(tmp_path / "f2_con" / "f2_con.yaml")
-    assert [t.num_items for t in cfg.tests] == [10]
+    assert {t.num_items for t in cfg.tests} == {10}  # one count in all the tests
     assert cfg.per_test_items
     out = tmp_path / "f2_con" / "gen"
     Generator(cfg).generate_all(out, backup=False)

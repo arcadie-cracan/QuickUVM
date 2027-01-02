@@ -24,12 +24,27 @@ class {{ dut.name }}_env_cfg extends uvm_object;
   {{ agent.name }}_cfg {{ agent.name }}_cfg_h;
 {% endfor %}
 {% endif %}
+{% if env_knobs %}
+
+  // Declared in the YAML (`knobs: env:`)
+{% for line in env_knobs | map(attribute='sv_lines') | sum(start=[]) %}
+  {{ line }}
+{% endfor %}
+{% endif %}
+{% if test_knobs %}
+
+  // What a test decides for itself (`knobs: test:`)
+  {{ dut.name }}_test_cfg test_cfg;
+{% endif %}
 
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 
   function new (string name = "{{ dut.name }}_env_cfg");
     super.new(name);
+{% if test_knobs %}
+    test_cfg = {{ dut.name }}_test_cfg::type_id::create("test_cfg");
+{% endif %}
   endfunction
 
 endclass

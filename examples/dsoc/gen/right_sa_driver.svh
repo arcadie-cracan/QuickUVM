@@ -44,6 +44,7 @@ class right_sa_driver extends uvm_driver #(right_src_item);
     vif.cb1.din <= tr.din;
     @vif.cb1;
     // pragma quickuvm custom drive_item_additional begin
+    repeat (cfg.idle_cycles) @vif.cb1;
     // pragma quickuvm custom drive_item_additional end
   endtask
 

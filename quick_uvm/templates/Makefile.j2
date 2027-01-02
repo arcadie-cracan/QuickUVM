@@ -126,6 +126,16 @@ endif
 # The folder of a run does not carry them: the next run of the same {{ 'name' if regress.runs else 'test' }} and seed
 # writes over it. A default of your own goes in the section above.
 PLUSARGS  ?=
+{% if knob_views %}
+# `make run +knob.a.b=3`, without PLUSARGS or its quotes, gives make a variable and the
+# simulator nothing: the runs would pass with the value they had.
+# (`+knobs.a.b=3` and `+knob=3` are the same mistake: the prefix is `+knob.`)
+STRAY := $(foreach v,$(filter +knob.% knob.% +knobs.% knobs.% +knob,$(.VARIABLES)),$(v)=$(value $(v)))
+ifneq ($(strip $(STRAY)),)
+  STRAY := $(patsubst knob.%,+knob.%,$(patsubst knobs.%,+knob.%,$(patsubst +knobs.%,+knob.%,$(STRAY))))
+  $(error write it inside PLUSARGS, in quotes: PLUSARGS="$(strip $(patsubst +knob=%,+knob.<address>=%,$(STRAY)))"$(if $(filter +knob=%,$(STRAY)), (the addresses: {{ knob_views | map(attribute='address') | sort | join(' ') }})))
+endif
+{% endif %}
 # a text as ONE word of the shell, whatever quotes it has
 sq = '$(subst ','\'',$(1))'
 

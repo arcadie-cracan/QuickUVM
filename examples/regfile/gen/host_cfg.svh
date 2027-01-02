@@ -21,6 +21,9 @@ class host_cfg extends uvm_object;
   // Virtual interface handle (set by regfile_base_test from the config DB)
   virtual host_if vif;
 
+  // Declared in the YAML (`knobs:` of this agent)
+  bit [7:0] idle_cycles = 8'd0;  // clock periods after an access
+
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 

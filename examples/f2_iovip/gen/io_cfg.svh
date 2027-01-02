@@ -21,6 +21,11 @@ class io_cfg extends uvm_object;
   // Virtual interface handle (set by f2_iovip_base_test from the config DB)
   virtual io_if vif;
 
+  // Declared in the YAML (`knobs:` of this agent)
+  typedef enum {none = 0, fixed = 1, random = 2} gap_e;
+  gap_e gap = none;  // the pause after an item
+  bit [7:0] gap_cycles = 8'd4;  // its length, or the longest one
+
   // pragma quickuvm custom config_var_additional begin
   // pragma quickuvm custom config_var_additional end
 

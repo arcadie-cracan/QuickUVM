@@ -46,7 +46,13 @@ package {{ dut.name }}_env_pkg;
 {% endif %}
 
   // Environment
+{% if test_knobs %}
+  `include "{{ dut.name }}_test_cfg.svh"
+{% endif %}
   `include "{{ dut.name }}_env_cfg.svh"
+{% if knob_views %}
+  `include "{{ dut.name }}_plusargs.svh"
+{% endif %}
 {% if register_model %}
   `include "{{ register_model.adapter }}.svh"
 {% if register_model.coverage %}

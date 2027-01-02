@@ -59,6 +59,7 @@ class host_driver extends uvm_driver #(host_seq_item);
     vif.cb1.en <= 1'b0;
     @vif.cb1;
     tr.rdata = vif.cb1.rdata;
+    repeat (cfg.idle_cycles) @vif.cb1;
     // pragma quickuvm custom drive_item_additional end
   endtask
 

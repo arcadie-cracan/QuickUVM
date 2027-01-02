@@ -80,6 +80,23 @@ xrun -f xrun.f +UVM_TESTNAME=regfile_csr_rw_test
 ```
 All four are GREEN on Xcelium (0 UVM_WARNING / 0 UVM_ERROR / 0 UVM_FATAL).
 
+## Settings in the YAML (`knobs:`)
+
+`host.idle_cycles` is a field of the agent's configuration: the driver waits so many clock
+periods after an access (`repeat (cfg.idle_cycles) @vif.cb1;` in `drive_item_additional`).
+`test.bursts` and `test.sweeps` belong to the tests: `mix_test` sends its random sequence,
+repeats it `bursts` times and then sweeps all registers `sweeps` times. The YAML gives the
+test its values, and the command line changes them for one run, in every test:
+
+```sh
+xrun -f xrun.f +UVM_TESTNAME=mix_test +knob.test.bursts=10 +knob.test.sweeps=0
+xrun -f xrun.f +UVM_TESTNAME=regfile_csr_rw_test +knob.host.idle_cycles=2
+```
+
+The log prints them (`[KNOB] test.bursts = 10 (default 0, from the command line)`).
+`regress.runs` in `regfile.yaml` has two such runs; `cd gen && make regress` runs the
+tests and the runs.
+
 ## V2 — register functional coverage from the RAL
 
 `register_model.coverage: true` generates a coverage collector (`regfile_reg_cov`) that installs a

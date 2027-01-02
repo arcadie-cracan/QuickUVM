@@ -262,6 +262,25 @@ for key, n in (
     if key != "block":
         text = RAL.replace("bus_agent", f"{key}: {n}, bus_agent")
     REFUSED[f"register_model.{key} '{n}'"] = _two() + text + TESTS
+# the block's class comes from the user's package, next to the ones the bench makes
+CLASH = {
+    "ag_seq": "the default sequence of agent 'ag' is a class",
+    "ag_driver": "a class of agent 'ag' is a class",
+    "ag_cfg": "a class of agent 'ag' is a class",
+    "t1": "test 't1' is a class",
+    "lib": "sequence 'lib' is a class",
+    "v1": "virtual sequence 'v1' is a class",
+    "b_env": "the class 'b_env' of the environment is a class",
+    "b_base_test": "the class 'b_base_test' of the environment is a class",
+    "reg_test": "the class 'reg_test' of the environment is a class",
+}
+for n, whose in CLASH.items():
+    text = (
+        _two(_library("lib"))
+        + _virtual("lib")
+        + RAL.replace("block: blk", f"block: {n}")
+    )
+    REFUSED[f"register_model.block '{n}': {whose} of that name too"] = text + TESTS
 TWO = "{inputs: [{name: d, width: 1, enum: {idle: 0, burst: 1}}, "
 TWO += "{name: q, width: 1, enum: {lo: 0, hi: 1}}], outputs: [{name: o}]}"
 for n in ("d_e", "q_e"):
@@ -342,6 +361,13 @@ LEGAL = {
     "a sequence factory that nothing starts": _two(_library("factory")) + TESTS,
     **{f"a port {n}": _port(n) for n in "clone get_name record pack initiator".split()},
     "a value drv": _valued("drv"),
+    # near the names of classes, and none of them
+    **{
+        f"a register block {n}": _two()
+        + RAL.replace("block: blk", f"block: {n}")
+        + TESTS
+        for n in ("t1_block", "ag_seq_block", "t2", "b_reg_cov", "b_regs")
+    },
 }
 
 

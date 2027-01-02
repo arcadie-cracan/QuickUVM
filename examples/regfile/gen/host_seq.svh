@@ -9,6 +9,11 @@
 class host_seq extends uvm_sequence #(host_seq_item);
   `uvm_object_utils(host_seq)
 
+  // How many items `body` sends: the running test's `num_items`, which each
+  // test puts in the config DB (QuickUVM#132) and which `body` reads over this
+  // value; without one, the first test's.
+  int unsigned count = 100;
+
   // with `uvm_declare_p_sequencer, `p_sequencer.cfg` is the agent's configuration
   // pragma quickuvm custom class_item_additional begin
   `uvm_declare_p_sequencer(host_sequencer)
@@ -21,7 +26,8 @@ class host_seq extends uvm_sequence #(host_seq_item);
   task body;
     host_seq_item tr = host_seq_item::type_id::create("tr");
     `uvm_info("body", "host_seq: about to start do_item loop", UVM_FULL)
-    repeat(100) do_item(tr);
+    void'(uvm_config_db#(int unsigned)::get(null, get_full_name(), "num_items", count));
+    repeat(count) do_item(tr);
   endtask
 
   task do_item (host_seq_item tr);

@@ -37,6 +37,10 @@ class dsoc_env extends uvm_env;
     super.build_phase(phase);
     if (!uvm_config_db#(dsoc_env_cfg)::get(this, "", "env_cfg", env_cfg))
       `uvm_fatal("NOCFG", {"No dsoc_env_cfg set for: ", get_full_name()})
+    // The fields declared in the YAML: what the command line gives, over what the test
+    // has set, then the values the bench is built with
+    dsoc_plusargs::read(env_cfg);
+    dsoc_plusargs::show(env_cfg);
     left = left_lane_env::type_id::create("left", this);
     right = right_lane_env::type_id::create("right", this);
     vsqr = dsoc_virtual_sequencer::type_id::create("vsqr", this);

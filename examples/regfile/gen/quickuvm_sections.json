@@ -13,6 +13,10 @@
     "host_seq_item.svh": {
       "convert2string_additional": "354540845be99409"
     },
+    "host_sweep_seq.svh": {
+      "body": "3ecfbed3db7c5f85",
+      "class_item_additional": "d5eacfc5e8d12cae"
+    },
     "reg_adapter.svh": {
       "bus2reg": "1811245f891e74cd",
       "reg2bus": "cf34e53c637b037c"

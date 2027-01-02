@@ -36,7 +36,13 @@ package {{ dut.name }}_test_pkg;
 {% endif %}
 
   // {% if loop.last %}Top{% else %}{{ level.dut.name }}{% endif %} environment + coordination
+{% if loop.last and test_knobs %}
+  `include "{{ dut.name }}_test_cfg.svh"
+{% endif %}
   `include "{{ level.dut.name }}_env_cfg.svh"
+{% if loop.last and knob_views %}
+  `include "{{ dut.name }}_plusargs.svh"
+{% endif %}
   `include "{{ level.dut.name }}_virtual_sequencer.svh"
   `include "{{ level.dut.name }}_env.svh"
   `include "{{ level.dut.name }}_base_vseq.svh"
