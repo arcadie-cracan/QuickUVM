@@ -140,6 +140,8 @@ class f2_selftest_plusargs;
                           "<address>=<value>`, with one of the addresses of this bench:",
                           addresses})
     // The simulator has one and UVM does not: every value above kept what it had
+    // (only whether one is given: `+knob=` has no value for $value$plusargs to read)
+    // verilog_lint: waive plusarg-assignment
     if (!any && ($test$plusargs("knob.") || $test$plusargs("knobs.") || $test$plusargs("knob=")))
       `uvm_fatal("KNOB", {"a `+knob` is given, and this UVM cannot read the command line: it was",
                           " compiled with UVM_NO_DPI. Compile it without that define"})

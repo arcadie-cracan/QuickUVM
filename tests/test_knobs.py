@@ -402,7 +402,9 @@ def test_the_environment_reads_and_prints(tmp_path):
         '$sformatf("%s", unset_1.mode.name()));\n',
         '$sformatf("%0d", unset_1.offset));\n',
         # a UVM without the command line would leave every default in place
-        'if (!any && ($test$plusargs("knob.") || $test$plusargs("knobs.") || '
+        # (the linter of the CI refuses $test$plusargs without the line above it)
+        "    // verilog_lint: waive plusarg-assignment\n"
+        '    if (!any && ($test$plusargs("knob.") || $test$plusargs("knobs.") || '
         '$test$plusargs("knob=")))\n      `uvm_fatal("KNOB"',
         # `+knobs.<address>=` and `+knob=` stop the run like a mistyped address
         'if (meant.len() > 6 && meant.substr(0, 6) == "+knobs.")\n',
