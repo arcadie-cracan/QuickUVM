@@ -479,6 +479,28 @@ def not_utf8(path: Path, exc: UnicodeDecodeError) -> str:
     )
 
 
+def not_read(path: Path, exc: OSError) -> str:
+    """The same of one that may not be read, or that another program holds."""
+    return f"{path} cannot be read: {exc.strerror or exc}"
+
+
+def _check_record_is_read(output_dir: Path) -> None:
+    """A record that is there and cannot be read stops the generation before it writes:
+    without it every generated body would be taken for the user's and kept, and the
+    record could not be written again."""
+    path = Path(output_dir) / SECTIONS_RECORD
+    try:
+        if path.exists():
+            path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        said = not_read(path, exc) if isinstance(exc, OSError) else f"{path} is no text"
+        raise GenerationError(
+            f"{said}. It says what QuickUVM wrote in the sections, which tells your "
+            f"code from it. Make it readable or restore it; if it is lost, delete it, "
+            f"and every section is kept as it is. Nothing was written."
+        ) from exc
+
+
 def next_backup_path(path: Path) -> Path:
     """Return the first free rolling backup path ``<file>.bak.<N>``.
 
@@ -2333,8 +2355,7 @@ class Generator:
                 yield StatusEntry(spec.output, "unreadable", error=not_utf8(dest, exc))
                 continue
             except OSError as exc:  # no permission, or held by another program
-                error = f"{dest} cannot be read: {exc.strerror or exc}"
-                yield StatusEntry(spec.output, "unreadable", error=error)
+                yield StatusEntry(spec.output, "unreadable", error=not_read(dest, exc))
                 continue
             if found is not None and not found.clean:
                 yield StatusEntry(spec.output, "differs", found=found, refused=refused)
@@ -2403,6 +2424,7 @@ class Generator:
         self._check_no_stale_vip_copy(Path(output_dir))
         # What was generated in each marked section last time: it is what lets an
         # untouched generated body follow the configuration (merger.merge).
+        _check_record_is_read(output_dir)
         before = read_sections_record(Path(output_dir))
         record: dict[str, dict[str, str]] = dict(before or {})
         self.section_notes = []
@@ -2439,6 +2461,9 @@ class Generator:
                     )
                 except UnicodeDecodeError as exc:
                     raise GenerationError(not_utf8(path, exc)) from exc
+                except OSError as exc:
+                    said = f"{not_read(path, exc)}. Nothing was written."
+                    raise GenerationError(said) from exc
                 planned.append((spec, content, merged))
         except BaseException:
             # the notes are of merges that were planned and never made
